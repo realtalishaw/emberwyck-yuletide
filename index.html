@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Emberwyck Academy — a wand-waving adventure</title>
-<meta name="description" content="Enrol at Emberwyck Academy: get your wand, be sorted into a house, learn charms, potions, duelling and flying, and win points for the House Cup. Play with a finger or a wand in front of your webcam, or with the mouse.">
+<title>Emberwyck Academy: The Yuletide Term</title>
+<meta name="description" content="A holiday game to play after dinner. Spend the Yuletide Term at Emberwyck Academy: get your wand, be sorted into a house, learn winter charms, brew cocoa potions, duel and fly over the snow, and light your house’s tree in a House Cup that everyone playing shares, live. Play with the mouse, or wave a finger or a wand at your webcam.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;800&family=Cinzel+Decorative:wght@700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
@@ -15,6 +15,7 @@
 </head>
 <body>
 <div id="backdrop"></div>
+<canvas id="snow" aria-hidden="true"></canvas>
 <canvas id="world"></canvas>
 <div id="dark"></div>
 <div id="ui"></div>
@@ -49,15 +50,17 @@
   <button class="btn small" id="dlg-next" data-wand>Continue</button>
 </div>
 <div id="banner" role="status"></div>
+<div id="cheer" role="status" aria-live="polite"></div>
 <div id="fade"></div>
 
 <div id="desktop-only" hidden>
   <div>
     <h2>This adventure needs a bigger desk</h2>
-    <p>Emberwyck Academy is played on a desktop or laptop, with a webcam or a mouse. Open it there, in a window at least 900 pixels wide.</p>
+    <p>Emberwyck Academy: The Yuletide Term is played on a desktop or laptop, with a webcam or a mouse. Open it there, in a window at least 900 pixels wide.</p>
   </div>
 </div>
 
+<script type="module" src="js/snow.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

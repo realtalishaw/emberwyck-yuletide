@@ -1,0 +1,237 @@
+// Emberwyck Academy's records office: a Netlify Server.
+//
+// One long-lived Node.js process that every player's game talks to. It keeps each student's
+// standing (house, points and, once they choose to post it, their name and exam score) in memory,
+// answers with the House Cup and the honours board, and holds a connection open to every game
+// that is watching, so that the moment anyone wins or loses points the cup moves on every screen.
+//
+//   PUT /api/students/<id>   a student's standing: { house, points, [posted, name, score, grade] }
+//   GET /api/board           { houses: [...], scores: [...] }
+//   GET /api/live            the live feed: a WebSocket, or Server-Sent Events for plain requests.
+//                            Each message is JSON: { board, here } on arrival, then
+//                            { board, here, cheer: { house, n, by } } when points move,
+//                            and { here } when players come and go.
+//
+// Memory is the working copy; every change is also written to Netlify Blobs (store.mjs), because
+// instances stop when the school is empty and a new one must pick up where the last left off.
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { WebSocketServer } from 'ws';
+import { onShutdown, onStart } from '@netlify/server';
+import { openStore } from './store.mjs';
+
+const HOUSES = ['emberhart', 'quillmoor', 'hearthwell', 'duskthorn'];
+// Points the rest of the school has already earned, so the cup is a contest from the first lesson.
+const REST_OF_SCHOOL = { emberhart: 120, quillmoor: 135, hearthwell: 110, duskthorn: 125 };
+const STUDENT_URL = /^\/api\/students\/([a-f0-9-]{8,40})$/;
+const MAX_BODY = 4 * 1024;
+const MAX_STUDENTS = 20000;
+const HOUR = 60 * 60 * 1000;
+const WRITES_PER_STUDENT = 120, WRITES_PER_IP = 600;        // an hour
+const MAX_SOCKETS = 180, MAX_STREAMS = 12;                   // an instance serves 32 requests at once; a stream holds one of them
+const PING_EVERY = 25 * 1000;
+
+// ---------- the records ----------
+const students = new Map();                                 // id -> { house, points, posted, name, score, grade, t }
+let store = null, ready = null, cached = null;
+
+// Read the saved records once per instance. If that fails it is tried again on the next request,
+// and nothing is written until it has worked, so a bad moment can never wipe the records.
+function load() {
+  if (!ready) {
+    ready = (async () => {
+      store = store || await openStore();
+      const saved = await store.load();
+      for (const [id, s] of Object.entries((saved && saved.students) || {})) {
+        const ok = STUDENT_URL.test(`/api/students/${id}`) && clean(s);
+        if (ok) students.set(id, { ...ok, t: Number(s.t) || 0 });
+      }
+      cached = null;
+    })();
+    ready.catch(e => { ready = null; console.error('The records could not be read:', e); });
+  }
+  return ready;
+}
+
+// One write at a time; changes that arrive while one is under way go out together in the next.
+let writing = null, unsaved = false;
+function persist() {
+  unsaved = true;
+  if (!writing) {
+    writing = (async () => {
+      while (unsaved) {
+        unsaved = false;
+        try { await store.save({ v: 1, students: Object.fromEntries(students) }); }
+        catch (e) { unsaved = true; throw e; }
+      }
+    })().finally(() => { writing = null; });
+  }
+  return writing;
+}
+
+const whole = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
+const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
+
+// Checks a standing sent by a game and keeps only what belongs in it. null: not a standing.
+function clean(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return null;
+  if (!HOUSES.includes(b.house) || typeof b.points !== 'number' || !Number.isFinite(b.points)) return null;
+  const s = { house: b.house, points: whole(b.points, -500, 5000), posted: false, name: '', score: null, grade: '' };
+  if (b.posted === true) {
+    const name = text(b.name, 24);
+    if (!name || typeof b.score !== 'number' || !Number.isFinite(b.score)) return null;
+    Object.assign(s, { posted: true, name, score: whole(b.score, 0, 5000), grade: text(b.grade, 20) });
+  }
+  return s;
+}
+const same = (a, b) => a.house === b.house && a.points === b.points && a.posted === b.posted && a.name === b.name && a.score === b.score && a.grade === b.grade;
+
+// A student's id is also the key to their record, so it is never shown to other players. What
+// goes out instead is a fingerprint of it, which a game can match against its own.
+const publicId = id => createHash('sha256').update(id).digest('hex').slice(0, 16);
+
+function board() {
+  if (cached) return cached;
+  const all = [...students.entries()];
+  const houses = HOUSES.map(h => {
+    const mine = all.filter(([, s]) => s.house === h), players = mine.reduce((n, [, s]) => n + s.points, 0);
+    return { house: h, players, school: REST_OF_SCHOOL[h], points: players + REST_OF_SCHOOL[h], students: mine.length };
+  });
+  const scores = all.filter(([, s]) => s.posted)
+    .sort((a, b) => b[1].score - a[1].score || a[1].t - b[1].t).slice(0, 20)
+    .map(([id, s]) => ({ id: publicId(id), name: s.name, house: s.house, score: s.score, grade: s.grade }));
+  return (cached = { houses, scores });
+}
+
+// ---------- not too fast ----------
+const counts = new Map();                                   // "ip 1.2.3.4" / "st <id>" -> { n, since }
+function allow(key, max) {
+  const now = Date.now(), c = counts.get(key);
+  if (!c || now - c.since > HOUR) { counts.set(key, { n: 1, since: now }); return true; }
+  return ++c.n <= max;
+}
+setInterval(() => { const now = Date.now(); for (const [k, c] of counts) if (now - c.since > HOUR) counts.delete(k); }, 10 * 60 * 1000).unref();
+
+// ---------- the live feed ----------
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const streams = new Set();                                  // open Server-Sent Events responses
+const here = () => sockets.clients.size + streams.size;
+
+function send(message) {
+  const json = JSON.stringify(message);
+  for (const ws of sockets.clients) if (ws.readyState === ws.OPEN) ws.send(json);
+  for (const res of streams) res.write(`data: ${json}\n\n`);
+}
+// Players coming and going: say so once things settle, not once per arrival.
+let hereT = null, hereTold = -1;
+function tellHere() {
+  if (hereT) return;
+  hereT = setTimeout(() => { hereT = null; if (here() !== hereTold) { hereTold = here(); send({ here: hereTold }); } }, 1000);
+  hereT.unref();
+}
+
+sockets.on('connection', ws => {
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
+  ws.on('error', () => {});
+  ws.on('close', tellHere);
+  ws.send(JSON.stringify({ board: board(), here: here() }));
+  tellHere();
+});
+// Keep quiet connections open, and let go of ones whose player has gone.
+setInterval(() => {
+  for (const ws of sockets.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
+  for (const res of streams) res.write(': still here\n\n');
+}, PING_EVERY).unref();
+
+function openStream(req, res) {
+  if (streams.size >= MAX_STREAMS) { res.writeHead(503, { 'Retry-After': '30', 'Cache-Control': 'no-store' }); res.end(); return; }
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+  res.write(`retry: 3000\n\ndata: ${JSON.stringify({ board: board(), here: here() + 1 })}\n\n`);
+  streams.add(res);
+  req.on('close', () => { streams.delete(res); tellHere(); });
+  tellHere();
+}
+
+// ---------- requests ----------
+function json(res, status, body) {
+  const out = body === undefined ? '' : JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(out) });
+  res.end(out);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length']) > MAX_BODY) { reject(Object.assign(new Error('too big'), { status: 413 })); return; }
+    const parts = [];
+    let size = 0;
+    req.on('data', c => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('too big'), { status: 413 })); req.destroy(); } else parts.push(c); });
+    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+const ipOf = req => req.socket.remoteAddress || 'unknown';
+
+async function saveStanding(req, res, id) {
+  if (!allow(`ip ${ipOf(req)}`, WRITES_PER_IP) || !allow(`st ${id}`, WRITES_PER_STUDENT)) return json(res, 429, { error: 'Too many saves. Try again in a while.' });
+  let s;
+  try { s = clean(JSON.parse(await readBody(req))); }
+  catch (e) { return json(res, e.status || 400, { error: e.status === 413 ? 'That is too much to save.' : 'That is not a standing.' }); }
+  if (!s) return json(res, 400, { error: 'That is not a standing.' });
+  const had = students.get(id);
+  if (had && same(had, s)) return json(res, 204);
+  if (!had && students.size >= MAX_STUDENTS) return json(res, 503, { error: 'The register is full.' });
+  students.set(id, { ...s, t: had && had.posted === s.posted && had.score === s.score ? had.t : Date.now() });
+  cached = null;
+  let kept = true;
+  try { await persist(); } catch (e) { kept = false; console.error('The records could not be written:', e); }
+  // the points this student just won or lost (all of them, the first time they are heard of)
+  const n = s.points - (had && had.house === s.house ? had.points : 0);
+  send({ board: board(), here: here(), ...(n ? { cheer: { house: s.house, n, by: publicId(id) } } : {}) });
+  // not safely written: say so, and the game will send it again with its next save
+  return kept ? json(res, 204) : json(res, 503, { error: 'The records could not be written just now.' });
+}
+
+async function handle(req, res) {
+  const { pathname } = new URL(req.url, 'http://school');
+  if (!pathname.startsWith('/api/')) return json(res, 404, { error: 'Not found' });
+  try { await load(); } catch { return json(res, 503, { error: 'The records office is not open yet. Try again in a moment.' }); }
+  const student = STUDENT_URL.exec(pathname);
+  if (req.method === 'GET' && pathname === '/api/board') return json(res, 200, board());
+  if (req.method === 'GET' && pathname === '/api/live') return openStream(req, res);
+  if (req.method === 'PUT' && student) return saveStanding(req, res, student[1]);
+  return json(res, student || pathname === '/api/board' || pathname === '/api/live' ? 405 : 404, { error: 'Not found' });
+}
+
+const server = createServer((req, res) => {
+  handle(req, res).catch(e => { console.error(e); if (!res.headersSent) json(res, 500, { error: 'Something went wrong.' }); else res.end(); });
+});
+
+server.on('upgrade', (req, socket, head) => {
+  const { pathname } = new URL(req.url, 'http://school');
+  const refuse = status => { socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
+  if (pathname !== '/api/live') return refuse('404 Not Found');
+  if (sockets.clients.size >= MAX_SOCKETS) return refuse('503 Service Unavailable');
+  load().then(() => sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws, req)), () => refuse('503 Service Unavailable'));
+});
+
+// On Netlify: read the records before the instance takes any traffic...
+onStart(() => load());
+// ...and when it is being replaced, send everyone to the next instance at once rather than
+// holding them here (1012 = "the server is restarting"; the game reconnects straight away).
+onShutdown(async ({ drained }) => {
+  for (const ws of sockets.clients) ws.close(1012, 'Server restarting');
+  for (const res of streams) res.end();
+  await drained;
+  if (writing) await writing.catch(() => {});
+});
+
+// Netlify sends requests (and WebSocket upgrades) to the server this file exports; it must not
+// call listen() itself. dev-server.mjs does the same on your own computer.
+export default server;
+
+// One instance holds every connection, so everybody sees the same cup. (The free plan runs one
+// anyway; this keeps it so on plans that could run more.)
+export const config = {
+  path: '/api/*',
+  scale: { max: 1 },
+};

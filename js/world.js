@@ -2,6 +2,7 @@
 // Everything is built from simple shapes in code — no model files to load.
 import * as THREE from 'three';
 import { rand, lerp, clamp } from './core.js';
+import { dress } from './winter.js';
 
 const canvas = document.getElementById('world');
 let renderer = null;
@@ -182,17 +183,17 @@ function classroom() {
       }
     },
     act: {
-      lumos() { tween(.35, k => { lum.intensity = 70 * k; }).then(() => tween(3.2, k => { lum.intensity = 70 * (1 - k); })); },
-      leviosa() { state.float = 4; },
-      alohomora() {
+      candelume() { tween(.35, k => { lum.intensity = 70 * k; }).then(() => tween(3.2, k => { lum.intensity = 70 * (1 - k); })); },
+      driftaloft() { state.float = 4; },
+      ribbonundo() {
         lock.visible = false;
         tween(.8, k => { lid.rotation.x = -1.9 * k; treasure.scale.setScalar(.01 + k * .7); })
           .then(() => tween(2.2, () => {}))
           .then(() => tween(.7, k => { lid.rotation.x = -1.9 * (1 - k); treasure.scale.setScalar(.01 + (1 - k) * .7); }))
           .then(() => { lock.visible = true; });
       },
-      incendio() { state.lit = true; },
-      aguamenti() { state.lit = false; },
+      hearthflare() { state.lit = true; },
+      thawsplash() { state.lit = false; },
     },
   };
 }
@@ -402,28 +403,29 @@ function makeRider(color, hat = 0x241a2e) {
 
 function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   const scene = new THREE.Scene();
-  const SKY = 0x9fcdf2, HAZE = 0xcfe6f7;
-  scene.background = new THREE.Color(SKY); scene.fog = new THREE.Fog(HAZE, 45, 170);
+  const SKY = 0x0b1736, HAZE = 0x243c72;                  // a clear, frosty night
+  scene.background = new THREE.Color(SKY); scene.fog = new THREE.Fog(HAZE, 60, 230);
   const camera = new THREE.PerspectiveCamera(60, 1, .1, 320);
   const camBase = V(0, 4.6, 2);
   camera.position.copy(camBase); camera.lookAt(0, 4.1, -40); scene.add(camera);
-  scene.add(new THREE.HemisphereLight(0xe6f2ff, 0x54803c, 1.7));
-  const sun = new THREE.DirectionalLight(0xfff1d0, 1.7); sun.position.set(-18, 40, 12); scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xc9d8ff, 0x8ea2d2, 1.55));
+  const sun = new THREE.DirectionalLight(0xe4ecff, 1.35); sun.position.set(18, 40, -12); scene.add(sun);   // moonlight
 
-  // mown grass, scrolled underneath to give the feeling of speed
+  // fresh snow, scrolled underneath to give the feeling of speed
   const grassTex = canvasTex(64, 256, (g, w, h) => {
-    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#4f9a3f' : '#5aa848'; g.fillRect(0, i * h / 4, w, h / 4); }
-    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(20,60,20,${Math.random() * .12})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 3); }
+    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#b7c6e6' : '#c9d6f0'; g.fillRect(0, i * h / 4, w, h / 4); }
+    for (let i = 0; i < 500; i++) { g.fillStyle = Math.random() < .5 ? `rgba(255,255,255,${Math.random() * .5})` : `rgba(70,90,150,${Math.random() * .16})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 3); }
   }, 10, 10);
   add(scene, new THREE.PlaneGeometry(600, 400), std(0xffffff, { map: grassTex, roughness: 1 }), [0, 0, -150], [-Math.PI / 2, 0, 0]);
   const STRIDE = 400 / 10;                                  // metres of ground per repeat of the texture
 
   // far off: hills and the castle, which stay put
-  for (const [x, r, c] of [[-120, 60, 0x5d8f58], [-40, 80, 0x6a9a62], [70, 70, 0x5d8f58], [150, 55, 0x6a9a62]]) add(scene, new THREE.SphereGeometry(r, 18, 10), std(c, { roughness: 1 }), [x, -r * .55, -215]);
+  for (const [x, r, c] of [[-120, 60, 0x9fb2dc], [-40, 80, 0xb4c4e8], [70, 70, 0x9fb2dc], [150, 55, 0xb4c4e8]]) add(scene, new THREE.SphereGeometry(r, 18, 10), std(c, { roughness: 1 }), [x, -r * .55, -215]);
   const castle = new THREE.Group(); castle.position.set(-34, 0, -190); scene.add(castle);
-  const stone = std(0x6b6880, { roughness: 1 });
+  const stone = std(0x3a4064, { roughness: 1 });
   add(castle, new THREE.BoxGeometry(34, 20, 14), stone, [0, 14, 0]);
-  for (const [x, hgt] of [[-19, 40], [0, 50], [17, 34], [28, 24]]) { add(castle, new THREE.CylinderGeometry(4, 4.4, hgt, 10), stone, [x, hgt / 2 + 4, 0]); add(castle, new THREE.ConeGeometry(5.2, 12, 10), std(0x3c3a55, { roughness: 1 }), [x, hgt + 10, 0]); }
+  for (const [x, hgt] of [[-19, 40], [0, 50], [17, 34], [28, 24]]) { add(castle, new THREE.CylinderGeometry(4, 4.4, hgt, 10), stone, [x, hgt / 2 + 4, 0]); add(castle, new THREE.ConeGeometry(5.2, 12, 10), std(0xdfe8f8, { roughness: 1 }), [x, hgt + 10, 0]); }
+  for (const [x, y] of [[-19, 30], [-19, 18], [0, 40], [0, 26], [17, 26], [28, 18], [-8, 16], [8, 12], [-2, 9]]) { const w = glow(0xffc76a, 8, 1); w.material.fog = false; w.position.set(x, y, 7.6); castle.add(w); }   // lit windows
 
   // things that go past: banner poles along both sides, and clouds
   const movers = [];
@@ -435,9 +437,17 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
     add(g, new THREE.SphereGeometry(.34, 10, 8), std(0xe8c36a, { metalness: .5, roughness: .4 }), [0, 13.2, 0]);
     g.position.set(side * 13.5, 0, -i * (SPAN / 8)); scene.add(g); movers.push(g);
   }
+  // snow-laden pines behind the poles
+  const pineM = [std(0x1d5a3e, { flatShading: true, roughness: 1 }), std(0xeef4ff, { flatShading: true, roughness: 1 })];
+  for (let i = 0; i < 12; i++) for (const side of [-1, 1]) {
+    const g = new THREE.Group(), hgt = rand(7, 13);
+    add(g, new THREE.CylinderGeometry(.3, .4, hgt * .2, 6), std(0x4a3320, { roughness: 1 }), [0, hgt * .1, 0]);
+    for (let k = 0; k < 4; k++) { const r = hgt * .3 * (1 - k * .2), y = hgt * (.28 + k * .2); add(g, new THREE.ConeGeometry(r, hgt * .36, 8), pineM[0], [0, y, 0]); add(g, new THREE.ConeGeometry(r * .7, hgt * .2, 8), pineM[1], [0, y + hgt * .1, 0]); }
+    g.position.set(side * rand(20, 34), 0, -i * (SPAN / 12) - rand(0, 12)); scene.add(g); movers.push(g);
+  }
   const clouds = [];
   for (let i = 0; i < 10; i++) {
-    const c = glow(0xffffff, rand(26, 46), .55); c.material.blending = THREE.NormalBlending;
+    const c = glow(0x8ea4dc, rand(26, 46), .28); c.material.blending = THREE.NormalBlending;
     c.position.set(rand(-90, 90), rand(22, 44), -rand(20, 230)); scene.add(c); clouds.push(c);
   }
 
@@ -511,6 +521,9 @@ export const world = {
   set(name, opts) {
     this.clear();
     const s = STAGES[name](opts);
+    // deck the room for the Yuletide Term (garlands, trees, snow), and keep its lights twinkling
+    const festive = dress(name, s);
+    if (festive) { const own = s.update.bind(s); s.update = (dt, t) => { own(dt, t); festive(dt, t); }; }
     this.stage = s; this.name = name;
     this.playerWand = makeWandMesh(.5, this.wandColor, this.wandSpark);
     this.playerWand.position.set(.23, -.26, -.46);

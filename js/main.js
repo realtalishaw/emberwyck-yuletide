@@ -1,5 +1,6 @@
 // Boot, the frame loop, and moving between scenes.
-import { $, save, LOCAL } from './core.js';
+import { $, save, LOCAL, records } from './core.js';
+import { HOUSES } from './school.js';
 import { fx } from './fx.js';
 import { world } from './world.js';
 import * as tracker from './tracker.js';
@@ -94,6 +95,25 @@ function boot() {
   };
   addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 
+  // The House Cup is live: when another student, anywhere, wins or loses points, the whole school hears of it.
+  const cheerBox = $('#cheer'), waiting = [];
+  let showing = false;
+  const nextCheer = () => {
+    const c = waiting.shift();
+    if (!c) { showing = false; return; }
+    showing = true;
+    const h = HOUSES[c.house];
+    cheerBox.style.setProperty('--h', h.color);
+    cheerBox.textContent = c.n > 0 ? `✦ ${c.n} points to ${h.name}` : `${-c.n} points from ${h.name}`;
+    cheerBox.classList.add('on');
+    setTimeout(() => { cheerBox.classList.remove('on'); setTimeout(nextCheer, 450); }, 2600);
+  };
+  records.live(({ cheer }) => {
+    if (!cheer || cheer.mine || !HOUSES[cheer.house]) return;
+    if (waiting.length < 4) waiting.push(cheer);
+    if (!showing) nextCheer();
+  });
+
   // ?scene=charms jumps straight to a scene (handy when tinkering; only on this computer)
   const jump = LOCAL && params.get('scene');
   if (jump && scenes[jump]) {
@@ -101,7 +121,7 @@ function boot() {
     if (!d.name) d.name = 'Apprentice';
     if (!d.wand) d.wand = { wood: 'Hawthorn', hex: 0x7a4a2c, note: 'a wood that favours the bold of heart', core: 'phoenix feather', spark: '#ffe08a', length: '11½' };
     if (!d.house && !['sorting', 'title', 'letter', 'wandshop'].includes(jump)) d.house = 'emberhart';
-    if (params.has('all')) { d.grades = { charms: 90, potions: 90, dada: 90, flying: 90, ...d.grades }; d.spells = ['lumos', 'leviosa', 'alohomora', 'incendio', 'aguamenti', 'protego', 'stupefy', 'expelliarmus']; d.brews = { healing: 90, focus: 80, thunder: 90 }; Object.keys(d.done).forEach(k => { if (k !== 'exam') d.done[k] = true; }); }
+    if (params.has('all')) { d.grades = { charms: 90, potions: 90, dada: 90, flying: 90, ...d.grades }; d.spells = ['candelume', 'driftaloft', 'ribbonundo', 'hearthflare', 'thawsplash', 'frostguard', 'snowbolt', 'unmitten']; d.brews = { healing: 90, focus: 80, thunder: 90 }; Object.keys(d.done).forEach(k => { if (k !== 'exam') d.done[k] = true; }); }
     applyWand();
     go(jump);
   } else go('title');

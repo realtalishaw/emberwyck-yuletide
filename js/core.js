@@ -43,83 +43,160 @@ const fresh = () => ({
   posted: false,       // has the C.R.O.W. score been put on the leaderboard?
 });
 
-// Where is the game running? On this computer it is served by its own little server (server.py),
-// which keeps the school's records in a database file. Published on the web there is no server of
-// ours: the host keeps a shared list of records instead (see .herenow/data.json), and every
-// player's saved game stays in their own browser.
+// Where is the game running? Published, it lives on Netlify; while it is being worked on it is run
+// with `node dev-server.mjs` on this computer. Either way the same server stands behind it
+// (netlify/server/index.mjs): the school's records office.
 const HOST = location.hostname;
-export const LOCAL = (HOST === 'localhost' || HOST === '127.0.0.1' || HOST === '[::1]') && !new URLSearchParams(location.search).has('web');
+export const LOCAL = HOST === 'localhost' || HOST === '127.0.0.1' || HOST === '[::1]';
 
-const getJSON = path => fetch(path).then(r => (r.ok ? r.json() : null), () => null);
-
-// ----- on the web: one shared list, "standings". Nothing in it is ever changed: each time a
-// student's points move, a new line is added, and the newest line for each student is the one
-// that counts. A student's name is only sent once they choose to post their score.
-const STANDINGS = './.herenow/data/standings';
-const SENT_KEY = 'emberwyck-sent-v1';
+// ---------- the school's records ----------
+// Every player's saved game stays in their own browser. What goes to the records office is only a
+// student's "standing": their house and points and, once they choose to post their exam score,
+// their name and that score. The office adds everyone's up into the House Cup and the honours
+// board, and tells every game that is watching the moment anything changes.
 const HOUSE_IDS = ['emberhart', 'quillmoor', 'hearthwell', 'duskthorn'];
-// Points the rest of the school has already earned, so the cup is a contest from the first lesson.
-const REST_OF_SCHOOL = { emberhart: 120, quillmoor: 135, hearthwell: 110, duskthorn: 125 };
+const SENT_KEY = 'emberwyck-sent-v2';
 const whole = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
+const getJSON = path => fetch(path, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null), () => null);
+
 function standing(d) {
-  const s = { student: d.id, house: d.house, points: whole(d.points, -500, 5000) };
-  if (d.posted && d.exam && d.name) Object.assign(s, { posted: true, name: String(d.name).slice(0, 24), score: whole(d.exam.score, 0, 5000), grade: String(d.exam.grade || '').slice(0, 20) });
+  const s = { house: d.house, points: whole(d.points, -500, 5000) };
+  if (d.posted && d.exam && d.name && String(d.name).trim()) Object.assign(s, { posted: true, name: String(d.name).trim().slice(0, 24), score: whole(d.exam.score, 0, 5000), grade: String(d.exam.grade || '').slice(0, 20) });
   return s;
 }
-async function pushWeb(d) {
+async function push(d) {
   if (!HOUSE_IDS.includes(d.house)) return true;             // not sorted yet: nothing for the cup
-  const body = JSON.stringify(standing(d));
+  const body = JSON.stringify(standing(d)), mark = `${d.id} ${body}`;
   let sent = null;
   try { sent = localStorage.getItem(SENT_KEY); } catch { /* fine */ }
-  if (sent === body) return true;                            // the records already say this
-  const ok = await fetch(STANDINGS, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'Idempotency-Key': newId() }, keepalive: true }).then(r => r.ok, () => false);
-  if (ok) { try { localStorage.setItem(SENT_KEY, body); } catch { /* fine */ } }
+  if (sent === mark) return true;                            // the records already say this
+  const ok = await fetch(`/api/students/${d.id}`, { method: 'PUT', body, headers: { 'Content-Type': 'application/json' }, keepalive: true }).then(r => r.ok, () => false);
+  if (ok) { try { localStorage.setItem(SENT_KEY, mark); } catch { /* fine */ } }
   return ok;
 }
-async function boardWeb() {
-  const latest = new Map();
-  let cursor = '';
-  for (let page = 0; page < 30; page++) {                    // newest first, a hundred at a time
-    const r = await getJSON(`${STANDINGS}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-    if (!r || !Array.isArray(r.records)) { if (!page) return null; break; }
-    for (const rec of r.records) {
-      const s = rec && rec.data;
-      if (s && typeof s.student === 'string' && HOUSE_IDS.includes(s.house) && !latest.has(s.student)) latest.set(s.student, s);
-    }
-    cursor = r.nextCursor;
-    if (!cursor) break;
+
+// A student's id is the key to their record, so the office never shows it to other players: it
+// shows a fingerprint of it instead. This works out our own fingerprint, to spot ourselves.
+const prints = new Map(), known = new Map();
+function fingerprint(id) {
+  if (!prints.has(id)) {
+    const p = (crypto.subtle ? crypto.subtle.digest('SHA-256', new TextEncoder().encode(id)) : Promise.reject(new Error('no crypto')))
+      .then(buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('').slice(0, 16), () => null);
+    prints.set(id, p);
+    p.then(v => known.set(id, v));
   }
-  const all = [...latest.values()];
-  const houses = HOUSE_IDS.map(h => {
-    const mine = all.filter(s => s.house === h), players = mine.reduce((n, s) => n + whole(s.points, -500, 5000), 0);
-    return { house: h, players, school: REST_OF_SCHOOL[h], points: players + REST_OF_SCHOOL[h], students: mine.length };
+  return prints.get(id);
+}
+const isBoard = b => !!b && Array.isArray(b.houses) && Array.isArray(b.scores);
+// In a board from the office, put our own id back on our own line, so the game can mark it.
+const own = (b, print) => (print ? { ...b, scores: b.scores.map(s => (s.id === print ? { ...s, id: save.data.id } : s)) } : b);
+
+// ----- the live feed: one connection, shared by everything on screen that is watching
+const feed = { subs: new Set(), ws: null, es: null, pollT: 0, retryT: 0, hideT: 0, lingerT: 0, mode: 'ws', fails: 0, tries: 0, polls: 0, board: null, here: 0, watching: false };
+function hear(m) {
+  if (!m || typeof m !== 'object') return;
+  const print = known.get(save.data.id) || null;
+  if (isBoard(m.board)) feed.board = own(m.board, print);
+  if (Number.isFinite(m.here)) feed.here = m.here;
+  const c = m.cheer;
+  const cheer = c && HOUSE_IDS.includes(c.house) && Number.isFinite(c.n) && Math.round(c.n) ? { house: c.house, n: Math.round(c.n), mine: !!print && c.by === print } : null;
+  if (!feed.board) return;
+  for (const fn of [...feed.subs]) { try { fn({ board: feed.board, cheer, here: feed.here }); } catch (e) { console.warn(e); } }
+}
+const hearText = t => { try { hear(JSON.parse(t)); } catch { /* not for us */ } };
+function hangUp() {
+  clearTimeout(feed.retryT); clearInterval(feed.pollT); feed.retryT = feed.pollT = 0;
+  const { ws, es } = feed;
+  feed.ws = feed.es = null;
+  if (ws) { try { ws.close(); } catch { /* fine */ } }
+  if (es) es.close();
+}
+function again(now) {
+  clearTimeout(feed.retryT);
+  feed.retryT = setTimeout(connect, now ? 0 : Math.min(15000, 1000 * 2 ** Math.min(feed.tries++, 4)) * (.7 + Math.random() * .6));
+}
+// A WebSocket if it can be had; if not, Server-Sent Events; if not even that, ask every half minute.
+function connect() {
+  hangUp();
+  if ((!feed.subs.size && !feed.lingerT) || (document.hidden && !feed.hideT)) return;
+  fingerprint(save.data.id);
+  if (feed.mode === 'ws' && 'WebSocket' in window) {
+    let opened = false;
+    const ws = feed.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`);
+    ws.onopen = () => { opened = true; feed.fails = feed.tries = 0; };
+    ws.onmessage = e => { if (feed.ws === ws && typeof e.data === 'string') hearText(e.data); };
+    ws.onclose = e => {
+      if (feed.ws !== ws) return;
+      feed.ws = null;
+      if (!opened && ++feed.fails >= 2) { feed.mode = 'sse'; feed.fails = 0; again(true); } else again(e.code === 1012);   // 1012: the server is restarting
+    };
+  } else if (feed.mode !== 'poll' && 'EventSource' in window) {
+    let opened = false;
+    const es = feed.es = new EventSource('/api/live');
+    es.onopen = () => { opened = true; feed.fails = feed.tries = 0; };
+    es.onmessage = e => { if (feed.es === es) hearText(e.data); };
+    es.onerror = () => {                                     // (once open, the browser reconnects by itself)
+      if (feed.es !== es || (opened && es.readyState !== 2)) return;
+      if (++feed.fails >= 2 || es.readyState === 2) { feed.mode = 'poll'; feed.fails = 0; connect(); }
+    };
+  } else {
+    const ask = async () => {
+      const b = await getJSON('/api/board');
+      if (isBoard(b)) hear({ board: b });
+      if (++feed.polls >= 10) { feed.polls = 0; feed.mode = 'ws'; connect(); }   // every so often, try for a live line again
+    };
+    feed.pollT = setInterval(ask, 30000);
+    ask();
+  }
+}
+// A game left in a background tab lets go of its connection after a minute, and picks it up again
+// when it is looked at, so an idle tab does not keep the records office awake.
+function watchTab() {
+  if (feed.watching) return;
+  feed.watching = true;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(feed.hideT); feed.hideT = 0;
+    if (document.hidden) feed.hideT = setTimeout(() => { feed.hideT = 0; hangUp(); }, 60000);
+    else if (feed.subs.size && !feed.ws && !feed.es && !feed.pollT) { feed.tries = 0; connect(); }
   });
-  const scores = all.filter(s => s.posted === true && typeof s.name === 'string' && s.name.trim() && Number.isFinite(s.score))
-    .map(s => ({ id: s.student, name: s.name.trim().slice(0, 24), house: s.house, score: whole(s.score, 0, 5000), grade: typeof s.grade === 'string' ? s.grade.slice(0, 20) : '' }))
-    .sort((a, b) => b.score - a.score).slice(0, 20);
-  return { houses, scores };
 }
 
-// ----- on this computer: the game's own server and its database
-const pushLocal = d => fetch(`/api/students/${d.id}`, { method: 'PUT', body: JSON.stringify(d), headers: { 'Content-Type': 'application/json' }, keepalive: true })
-  .then(r => r.ok, () => false);
-
-// The copy of the save in this browser is what the game plays from; every change is also sent on
-// to the school's records.
+// The copy of the save in this browser is what the game plays from; every change to the student's
+// standing is also sent on to the records office.
 let syncT = 0, syncing = Promise.resolve();
-const push = d => (LOCAL ? pushLocal(d) : pushWeb(d));
 export const records = {
-  shared: !LOCAL,      // are these records shared with everyone who plays (the published game)?
+  shared: true,        // the records are shared by everyone who plays
   ok: null,            // did the last save reach the records? (null: nothing sent yet)
   // Send any waiting save now, and wait until it has landed.
   flush() {
     if (syncT) { clearTimeout(syncT); syncT = 0; const d = save.data; if (d.name) syncing = syncing.then(() => push(d)).then(ok => { records.ok = ok; }); }
     return syncing;
   },
-  // Saved students can only be listed and picked up again on this computer's own server.
-  students() { return LOCAL ? getJSON('/api/students') : Promise.resolve(null); },
-  student(id) { return LOCAL && /^[a-f0-9-]{8,40}$/.test(id) ? getJSON(`/api/students/${id}`) : Promise.resolve(null); },
-  board() { return LOCAL ? getJSON('/api/board') : boardWeb(); },
+  // Saved games stay in each player's own browser, so there are none to list or pick up here.
+  students() { return Promise.resolve(null); },
+  student() { return Promise.resolve(null); },
+  // { houses: [{ house, players, school, points, students }], scores: [{ id, name, house, score, grade }] }, or null
+  async board() {
+    const [b, print] = await Promise.all([getJSON('/api/board'), fingerprint(save.data.id)]);
+    return isBoard(b) ? own(b, print) : null;
+  },
+  // Watch the House Cup as it happens. fn({ board, cheer, here }) is called with the standings as
+  // they are now, then again whenever they change: `cheer` is { house, n, mine } when a student
+  // has just won (or lost) n points, `mine` being true if it was this player; `here` is how many
+  // players are in the school right now. Returns a function that stops the watching.
+  live(fn) {
+    feed.subs.add(fn);
+    watchTab();
+    clearTimeout(feed.lingerT); feed.lingerT = 0;
+    if (!feed.ws && !feed.es && !feed.pollT && !feed.retryT) { feed.tries = 0; connect(); }
+    else if (feed.board) queueMicrotask(() => { if (feed.subs.has(fn)) fn({ board: feed.board, cheer: null, here: feed.here }); });
+    // (the line is kept a few seconds after the last watcher leaves, so walking from one room to
+    // the next does not mean hanging up and ringing again)
+    return () => {
+      feed.subs.delete(fn);
+      if (!feed.subs.size && !feed.lingerT) feed.lingerT = setTimeout(() => { feed.lingerT = 0; if (!feed.subs.size) hangUp(); }, 5000);
+    };
+  },
 };
 
 export const save = {

@@ -1,18 +1,12 @@
-# Private: my own photos, videos and their labels, the trained wand finders made from them,
-# and the local database with saved games. These never go to GitHub or the web.
+# Private: photos and videos used to teach the optional wand finder, and the finders made from
+# them. These never go to GitHub or the web.
 training-data/
-training/cloud-out/
-training/weights/
 models/
-data/
 
-# Built or local-only
-web/site/
-.herenow/
-.claude/
+# Local only: installed packages, the built site, and the records the local server keeps
 node_modules/
-__pycache__/
+dist/
+.data/
+.netlify/
+.claude/
 .DS_Store
-
-# The Christmas version lives in its own repository (emberwyck-yuletide), checked out here
-yuletide/

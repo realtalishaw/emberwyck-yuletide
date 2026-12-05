@@ -7,7 +7,7 @@ import * as tracker from './tracker.js';
 import { wand } from './tracker.js';
 import { sfx } from './sfx.js';
 import { hudTitle, setBackdrop, banner, choice, reach } from './ui.js';
-import { HOUSES, HOUSE_IDS, houseOf, crestSVG, classAward, CLASS_WORTH, ADVANCED_MARK } from './school.js';
+import { HOUSES, HOUSE_IDS, houseOf, crestSVG, classAward, CLASS_WORTH, ADVANCED_MARK, treeSVG, treeLights } from './school.js';
 
 const SCHOOL = 'Emberwyck Academy';
 const MAKER = 'Mr. Alderwick';
@@ -171,10 +171,10 @@ async function title(ctx) {
     onclick: () => { sfx.unlock(); sfx.click(); pick(w.id); },
   }, el('b', { text: w.title }), el('span', { text: w.text }))));
   const wrap = el('div', { class: 'title-wrap' },
-    el('div', { class: 'crest', html: '<svg viewBox="0 0 100 110" width="92"><path d="M50 4 92 18v38c0 26-18 42-42 50C26 98 8 82 8 56V18Z" fill="#4a0e14" stroke="#e8c36a" stroke-width="3"/><path d="M50 26c9 12 15 19 15 30a15 15 0 0 1-30 0c0-6 3-10 7-14 0 6 2 9 5 9 4 0 5-9 3-25Z" fill="#f1cf7c"/><path d="M26 84 74 84" stroke="#e8c36a" stroke-width="2"/></svg>' }),
+    el('div', { class: 'crest', html: '<svg viewBox="0 0 100 118" width="96"><path d="M50 4 92 18v38c0 26-18 42-42 50C26 98 8 82 8 56V18Z" fill="#123b2c" stroke="#e8c36a" stroke-width="3"/><path d="M50 12 84 23v33c0 21-14 34-34 41Z" fill="#1c5a41" opacity=".55"/><path d="M50 24c9 12 15 19 15 30a15 15 0 0 1-30 0c0-6 3-10 7-14 0 6 2 9 5 9 4 0 5-9 3-25Z" fill="#f1cf7c"/><path d="M50 40c4 6 7 10 7 15a7 7 0 0 1-14 0c0-3 1-5 3-7 0 3 1 4 2 4 2 0 3-4 2-12Z" fill="#fff6cf"/><g transform="translate(18 76) scale(1)"><path fill="#1f6a48" d="M30 14c-3-9-11-9-13-16-4 4-10 1-13 5 2 4-2 8 1 12 4 0 5 6 10 5 3-4 9-1 15-6z"/><path fill="#288257" d="M33 14c3-9 11-9 13-16 4 4 10 1 13 5-2 4 2 8-1 12-4 0-5 6-10 5-3-4-9-1-15-6z"/><circle cx="31.5" cy="17" r="4.6" fill="#d5283a"/><circle cx="26" cy="22" r="4.2" fill="#b81c2d"/><circle cx="36" cy="23" r="4.4" fill="#c8222f"/><circle cx="30" cy="15.6" r="1.2" fill="#ffb3b3"/></g></svg>' }),
     el('h1', { class: 'foil title', text: SCHOOL }),
-    el('p', { class: 'subtitle', text: 'of Magical Arts' }),
-    el('p', { class: 'tagline', text: 'A first-year adventure, played with a wave of your wand.' }),
+    el('p', { class: 'subtitle', text: 'The Yuletide Term' }),
+    el('p', { class: 'tagline', text: 'A holiday adventure, played with a wave of your wand.' }),
     el('p', { class: 'ways-head', text: 'How would you like to play?' }),
     ways,
     el('p', { class: 'ways-note', text: 'For a desktop or laptop. You can change your mind at any time, from the top of the screen.' }),
@@ -182,7 +182,7 @@ async function title(ctx) {
       d.done.letter ? el('button', { class: 'btn', text: `Continue as ${d.name}`, onclick: () => (d.done.wand ? cont() : (sfx.unlock(), ctx.go('wandshop'))) }) : null,
       el('button', { class: 'btn' + (d.done.letter ? ' ghost' : ''), text: d.done.letter ? 'New student' : 'Begin', onclick: () => { sfx.unlock(); sfx.click(); startNew(); } })),
     others,
-    records.shared ? el('p', { class: 'title-fine', text: 'Your progress is saved in this browser. The camera picture never leaves your computer. An unofficial, fan-made game.' }) : null);
+    records.shared ? el('p', { class: 'title-fine', text: 'Your progress is saved in this browser. Your house and points join the shared House Cup; your name is only shared if you choose to post your score. The camera picture never leaves your computer.' }) : null);
   ctx.ui.append(wrap);
 }
 
@@ -194,7 +194,7 @@ async function letter(ctx) {
     el('span', { class: 'env-flap' }),
     el('span', { class: 'env-address', html: `${esc(name)}<br><i>The Chair in Front of the Glowing Screen</i>` }),
     el('span', { class: 'env-seal', text: 'E' }));
-  const hint = el('p', { class: 'env-hint', text: 'A raven drops something on your desk. Break the seal.' });
+  const hint = el('p', { class: 'env-hint', text: 'A snowy raven drops something on your desk. Break the seal.' });
   const wrap = el('div', { class: 'letter-wrap' }, env, hint);
   ctx.ui.append(wrap);
   await new Promise(res => { env.onclick = () => { sfx.unlock(); sfx.page(); env.classList.add('open'); setTimeout(res, 650); }; });
@@ -202,15 +202,16 @@ async function letter(ctx) {
   wrap.remove(); sfx.chime();
   const accept = el('button', { class: 'btn', text: 'Accept my place' });
   ctx.ui.append(el('article', { class: 'panel parchment letter' },
-    el('header', { html: `<div class="letter-crest">E</div><h2>${SCHOOL.toUpperCase()}</h2><p class="sub">of Magical Arts</p><p class="head">Headmistress: Professor Isolde Marrowmere</p>` }),
+    el('header', { html: `<div class="letter-crest">E</div><h2>${SCHOOL.toUpperCase()}</h2><p class="sub">The Yuletide Term</p><p class="head">Headmistress: Professor Isolde Marrowmere</p>` }),
     el('div', { class: 'letter-body', html: `
 <p>Dear ${esc(name)},</p>
-<p>It is my great pleasure to tell you that a seat has been saved for you at ${SCHOOL} of Magical Arts. We have been expecting you for some time.</p>
+<p>It is my great pleasure to tell you that a seat has been saved for you at ${SCHOOL} for the <b>Yuletide Term</b>. The castle is under snow, the halls are hung with pine, and each of our four houses has put up its tree.</p>
+<p>Every house point won this term lights a house’s tree a little more, and the house with the brightest tree at the Midwinter Feast takes the <b>House Cup</b>. Students everywhere are playing for the same cup, at the same time. Do not let your house down.</p>
 <p>Before term begins you will need to be fitted for <b>a wand</b> at Alderwick’s, on Lantern Row. ${wand.play === 'finger' ? 'Bring your wand hand' : wand.play === 'wand' ? 'Bring something wand-shaped from home' : 'Bring a steady hand'} — ${MAKER} will do the rest.</p>
-<p>Your first-year timetable is as follows:</p>
-<ol><li><b>Charms</b> — wand shapes and the words that go with them</li><li><b>Potions</b> — measuring, pouring, and stirring the right way round</li><li><b>Defence Against the Dark Arts</b> — shields, stunners, and the proper way to duel</li></ol>
-<p>Students who pass all three may sit their <b>C.R.O.W.</b> (Certified Rank of Ordinary Wizardry) examination and, with luck, graduate.</p>
-<p>Yours in magic,</p><p class="sig">Thistle Underhill</p><p class="fine">Deputy Headmistress</p>` }),
+<p>Your timetable is as follows:</p>
+<ol><li><b>Charms</b> — wand shapes and the words that go with them</li><li><b>Potions</b> — measuring, pouring, and stirring the right way round</li><li><b>Duelling and Defence</b> — frost shields, snow bolts, and the proper way to duel</li><li><b>Flying</b> — over the snow by broom, and through the rings</li></ol>
+<p>Students who pass the first three may sit their <b>C.R.O.W.</b> (Certified Rank of Ordinary Wizardry) examination and, with luck, graduate.</p>
+<p>Yours in magic and mince pies,</p><p class="sig">Thistle Underhill</p><p class="fine">Deputy Headmistress</p>` }),
     el('div', { class: 'row' }, accept)));
   accept.onclick = () => { sfx.click(); save.data.done.letter = true; save.store(); ctx.go('wandshop'); };
 }
@@ -475,12 +476,12 @@ async function hub(ctx) {
       { id: 'advCharms', title: 'Advanced Charms', prof: 'Professor Quillby', desc: 'Longer chains, no chalk, less sand.', open: top('charms'), lock: need('charms', 'Charms') },
       { id: 'advPotions', title: 'Advanced Potions', prof: 'Professor Nettlewort', desc: 'Master recipes. An extra dose each.', open: top('potions'), lock: need('potions', 'Potions') },
       { id: 'advDada', title: 'Advanced Defence', prof: 'Professor Ironwood', desc: 'No hints, and your spells come back.', open: top('dada'), lock: need('dada', 'Defence') },
-      { id: 'exam', title: 'The C.R.O.W.', prof: 'Examiner Vane', desc: 'One duel. Everything you have learned.', open: d.done.dada, core: true, lock: 'After Defence' },
+      { id: 'exam', title: 'The C.R.O.W.', prof: 'Examiner Vane', desc: 'One duel. All you have learned.', open: d.done.dada, core: true, lock: 'After Defence' },
     ]],
     ['Clubs and the cup', [
       { id: 'duelclub', title: 'Duelling Club', prof: 'Extracurricular', desc: 'Practise against a partner you choose.', open: d.done.dada, lock: 'After Defence', stat: d.club.duels ? `${d.club.wins} won of ${d.club.duels}` : null },
       { id: 'galehoop', title: 'Galehoop', prof: 'Extracurricular', desc: 'The broom sport. Play for your house.', open: d.done.flying, lock: 'After Flying', stat: d.club.matches ? `${d.club.matchWins} won of ${d.club.matches}` : null },
-      { id: 'cup', title: 'The House Cup', prof: 'Trophy room', desc: 'House standings and the honours board.', open: true, stat: `${d.points} points earned` },
+      { id: 'cup', title: 'The House Cup', prof: 'Trophy room', desc: 'The four house trees, lit live.', open: true, stat: `${d.points} points earned` },
       d.done.exam ? { id: 'graduation', title: 'Graduation', prof: 'Great Hall', desc: 'Your certificate, and the leaderboard.', open: true, stat: 'Open' } : null,
     ]],
   ];
@@ -494,14 +495,25 @@ async function hub(ctx) {
       onclick: () => { sfx.click(); ctx.go(c.id); },
     }, el('h3', { text: c.title }), el('p', { class: 'card-prof', text: c.prof }), el('p', { class: 'card-desc', text: c.desc }), el('span', { class: 'card-status', text: status }));
   };
-  const satchel = ['healing', 'focus', 'thunder'].filter(id => d.brews[id]).map(id => ({ healing: 'Healing Draught', focus: 'Focus Tonic', thunder: 'Thunderbrew' }[id] + ' ×' + doses(id)));
+  // the four house trees, lit by everyone's points as they are won (the House Cup, live)
+  const strip = el('button', { class: 'cup-strip', 'data-wand': true, 'aria-label': 'The House Cup: open the trophy room', onclick: () => { sfx.click(); ctx.go('cup'); } },
+    el('span', { class: 'cup-strip-wait', text: 'Lighting the house trees…' }));
+  ctx.cleanups.push(records.live(({ board, here }) => {
+    if (!ctx.alive) return;
+    const T = treeLights(board);
+    strip.replaceChildren(
+      el('div', { class: 'cup-strip-trees' }, HOUSE_IDS.map(id => el('div', { class: 'cup-strip-tree' + (id === d.house ? ' mine' : ''), style: `--h:${HOUSES[id].color}`, html: `${treeSVG(id, T[id].lit, { size: 46, star: T[id].star })}<b>${T[id].points}</b><span>${HOUSES[id].name}</span>` }))),
+      el('p', { class: 'cup-strip-note', html: `<i class="live-dot"></i>The House Cup, live${here > 1 ? ` · ${here} students in the castle` : ''}` }));
+  }));
+  const satchel = ['healing', 'focus', 'thunder'].filter(id => d.brews[id]).map(id => ({ healing: 'Peppermint Cocoa', focus: 'Gingerbread Tonic', thunder: 'Thunderbrew' }[id] + ' ×' + doses(id)));
   ctx.ui.append(el('div', { class: 'hub' },
     el('header', { class: 'hub-head' },
       el('div', { class: 'hub-house', style: `--h:${h.color}`, html: `${crestSVG(d.house, 58)}<div><b>${h.name}</b><span>${d.points} house point${d.points === 1 ? '' : 's'} earned</span></div>` }),
       el('div', { class: 'hub-who' },
         el('h1', { class: 'foil', text: `${d.name || 'Student'}’s Timetable` }),
         d.wand ? el('p', { class: 'hub-wand', html: `${wandSVG(d.wand.hex, 120)}<span>${esc(wandLabel(d.wand))}</span>` }) : null,
-        el('p', { class: 'hub-meta', text: [d.spells.length ? `${d.spells.length} spells learned` : 'No spells yet', satchel.length ? `Satchel: ${satchel.join(', ')}` : null].filter(Boolean).join('  ·  ') }))),
+        el('p', { class: 'hub-meta', text: [d.spells.length ? `${d.spells.length} spells learned` : 'No spells yet', satchel.length ? `Satchel: ${satchel.join(', ')}` : null].filter(Boolean).join('  ·  ') })),
+      strip),
     rows.map(([label, cs]) => el('section', { class: 'hub-row' }, el('h2', { text: label }), el('div', { class: 'cards' }, cs.filter(Boolean).map(card)))),
     el('p', { class: 'hub-tip', text: wand.mode === 'camera' ? 'Hold your wand over a card to walk in.' : 'Click a card to walk in.' })));
 }
@@ -511,7 +523,7 @@ async function graduation(ctx) {
   setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · Graduation`);
   const d = save.data, ex = d.exam || { score: 0, grade: 'Passable' };
   sfx.fanfare();
-  const rows = [['Charms', d.grades.charms], ['Potions', d.grades.potions], ['Defence Against the Dark Arts', d.grades.dada]]
+  const rows = [['Charms', d.grades.charms], ['Potions', d.grades.potions], ['Duelling and Defence', d.grades.dada]]
     .map(([n, g]) => `<tr><td>${n}</td><td>${gradeOf(g || 60)}</td></tr>`).join('');
   ctx.ui.append(el('article', { class: 'panel parchment diploma' },
     el('div', { class: 'letter-crest', text: 'E' }),
@@ -549,37 +561,52 @@ async function cup(ctx, params = {}) {
   if (!b) {
     ctx.ui.append(el('div', { class: 'panel parchment center-panel' },
       el('h2', { text: 'The trophy room is locked' }),
-      el('div', { class: 'panel-body', html: `<p>The school’s records could not be reached, so the House Cup and the leaderboard cannot be shown. ${records.shared ? 'Try again in a little while.' : 'They are kept by the game’s own server — start the game with <b>play.command</b> and they will be here.'}</p>${d.house ? `<p>Your own tally is safe: <b>${d.points} points</b> for ${HOUSES[d.house].name}.</p>` : ''}` }),
+      el('div', { class: 'panel-body', html: `<p>The school’s records could not be reached, so the House Cup and the leaderboard cannot be shown. Try again in a little while.</p>${d.house ? `<p>Your own tally is safe: <b>${d.points} points</b> for ${HOUSES[d.house].name}.</p>` : ''}` }),
       el('div', { class: 'row' }, back)));
     return;
   }
-  const houses = [...b.houses].sort((x, y) => y.points - x.points), max = Math.max(1, ...houses.map(x => x.points));
-  const lead = houses[0], tie = houses[1] && houses[1].points === lead.points;
-  const bars = houses.map((x, i) => {
-    const h = HOUSES[x.house];
-    return el('li', { class: x.house === d.house ? 'mine' : '', style: `--h:${h.color}` },
-      el('span', { class: 'cup-rank', text: String(i + 1) }),
-      el('span', { class: 'cup-crest', html: crestSVG(x.house, 40) }),
-      el('div', { class: 'cup-bar' },
-        el('b', { text: h.name + (x.house === d.house ? ' — your house' : '') }),
-        el('div', { class: 'cup-track' }, el('i', { style: `width:${Math.max(2, x.points / max * 100)}%` })),
-        el('small', { text: `${x.students} ${records.shared ? 'player' : 'student'}${x.students === 1 ? '' : 's'} ${records.shared ? '' : 'here '}earned ${x.players} · rest of the school ${x.school}` })),
-      el('span', { class: 'cup-pts', text: String(x.points) }));
-  });
-  const rowsHTML = b.scores.length
-    ? b.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
-    : '<tr><td colspan="5" class="empty">No scores posted yet. Pass the C.R.O.W. and post yours from your graduation certificate.</td></tr>';
-  ctx.ui.append(el('div', { class: 'cup' },
-    el('section', { class: 'panel parchment cup-houses' },
-      el('h2', { text: 'The House Cup' }),
-      el('p', { class: 'cup-lead', html: tie ? 'It is neck and neck at the top.' : `<b style="color:${HOUSES[lead.house].dark}">${HOUSES[lead.house].name}</b> is winning the cup.` }),
-      el('ol', { class: 'cup-list' }, bars),
-      d.house ? el('p', { class: 'fine', text: `You have earned ${d.points} points for ${HOUSES[d.house].name}.` }) : null),
-    el('section', { class: 'panel parchment cup-scores' },
-      el('h2', { text: 'C.R.O.W. Honours Board' }),
-      el('table', { class: 'board', html: `<thead><tr><th></th><th>Student</th><th>House</th><th>Rank</th><th>Score</th></tr></thead><tbody>${rowsHTML}</tbody>` }),
-      d.exam && !d.posted ? el('p', { class: 'fine', text: `Your best score, ${d.exam.score}, is not on the board yet — post it from your graduation certificate.` }) : null),
-    el('div', { class: 'row cup-back' }, back)));
+  let shown = null;
+  const draw = (b, here = 0) => {
+    const key = JSON.stringify(b) + here;
+    if (key === shown) return;
+    const v = view(b, here);
+    if (shown) v.classList.add('steady');          // a live update: no entrance, just the new numbers
+    shown = key;
+    ctx.ui.replaceChildren(v);
+  };
+  draw(b);
+  ctx.cleanups.push(records.live(ev => { if (ctx.alive) draw(ev.board, ev.here); }));
+
+  function view(b, here) {
+    const T = treeLights(b);
+    const houses = [...b.houses].sort((x, y) => y.points - x.points), max = Math.max(1, ...houses.map(x => x.points));
+    const lead = houses[0], tie = houses[1] && houses[1].points === lead.points;
+    const bars = houses.map((x, i) => {
+      const h = HOUSES[x.house];
+      return el('li', { class: x.house === d.house ? 'mine' : '', style: `--h:${h.color}` },
+        el('span', { class: 'cup-rank', text: String(i + 1) }),
+        el('span', { class: 'cup-crest', html: treeSVG(x.house, T[x.house].lit, { size: 44, star: T[x.house].star }) }),
+        el('div', { class: 'cup-bar' },
+          el('b', { text: h.name + (x.house === d.house ? ' — your house' : '') }),
+          el('div', { class: 'cup-track' }, el('i', { style: `width:${Math.max(2, x.points / max * 100)}%` })),
+          el('small', { text: `${x.students} ${records.shared ? 'player' : 'student'}${x.students === 1 ? '' : 's'} ${records.shared ? '' : 'here '}earned ${x.players} · rest of the school ${x.school}` })),
+        el('span', { class: 'cup-pts', text: String(x.points) }));
+    });
+    const rowsHTML = b.scores.length
+      ? b.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="empty">No scores posted yet. Pass the C.R.O.W. and post yours from your graduation certificate.</td></tr>';
+    return el('div', { class: 'cup' },
+      el('section', { class: 'panel parchment cup-houses' },
+        el('h2', { html: 'The House Cup <span class="live-tag"><i class="live-dot"></i>live</span>' }),
+        el('p', { class: 'cup-lead', html: tie ? 'It is neck and neck at the top.' : `<b style="color:${HOUSES[lead.house].dark}">${HOUSES[lead.house].name}</b> is winning the cup.` }),
+        el('ol', { class: 'cup-list' }, bars),
+        d.house ? el('p', { class: 'fine', text: `You have earned ${d.points} points for ${HOUSES[d.house].name}.${here > 1 ? ` ${here} students are in the castle right now.` : ''} Every point lights a house’s tree a little more, for everyone, the moment it is won.` }) : null),
+      el('section', { class: 'panel parchment cup-scores' },
+        el('h2', { text: 'C.R.O.W. Honours Board' }),
+        el('table', { class: 'board', html: `<thead><tr><th></th><th>Student</th><th>House</th><th>Rank</th><th>Score</th></tr></thead><tbody>${rowsHTML}</tbody>` }),
+        d.exam && !d.posted ? el('p', { class: 'fine', text: `Your best score, ${d.exam.score}, is not on the board yet — post it from your graduation certificate.` }) : null),
+      el('div', { class: 'row cup-back' }, back));
+  }
 }
 
 export const scenes = { title, letter, wandshop, sorting, hub, graduation, cup };

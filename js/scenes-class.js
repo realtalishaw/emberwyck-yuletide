@@ -95,11 +95,11 @@ export async function combo(ctx, seq, { hints = true, recall = true, time = 0, e
 export function charmEffects(st) {
   const at = name => world.project(st.anchors[name].position.clone().add(V(0, .15, 0)));
   return {
-    lumos() { st.act.lumos(); fx.sparkle(fx.W / 2, fx.H * .4, { n: 40, color: '#fff1b8', speed: 320 }); },
-    leviosa() { st.act.leviosa(); const p = at('feather'); fx.sparkle(p.x, p.y, { n: 24, color: '#bfe3ff' }); },
-    alohomora() { st.act.alohomora(); const p = at('chest'); fx.sparkle(p.x, p.y, { n: 30, color: '#ffd27a' }); sfx.plop(); },
-    incendio() { st.act.incendio(); const p = at('brazier'); fx.sparkle(p.x, p.y, { n: 30, color: '#ff9a4a', grav: -60 }); },
-    aguamenti() { st.act.aguamenti(); const p = at('brazier'); fx.sparkle(p.x, p.y, { n: 36, color: '#7fd0ff', grav: 160 }); },
+    candelume() { st.act.candelume(); fx.sparkle(fx.W / 2, fx.H * .4, { n: 40, color: '#fff1b8', speed: 320 }); },
+    driftaloft() { st.act.driftaloft(); const p = at('feather'); fx.sparkle(p.x, p.y, { n: 24, color: '#bfe3ff' }); },
+    ribbonundo() { st.act.ribbonundo(); const p = at('chest'); fx.sparkle(p.x, p.y, { n: 30, color: '#ffd27a' }); sfx.plop(); },
+    hearthflare() { st.act.hearthflare(); const p = at('brazier'); fx.sparkle(p.x, p.y, { n: 30, color: '#ff9a4a', grav: -60 }); },
+    thawsplash() { st.act.thawsplash(); const p = at('brazier'); fx.sparkle(p.x, p.y, { n: 36, color: '#7fd0ff', grav: 160 }); },
   };
 }
 
@@ -118,9 +118,9 @@ async function charms(ctx) {
     byMouse() ? 'I shall chalk each shape on the board. Click the glowing dot, follow the line, and say the incantation aloud. Three clean castings and the charm is yours.'
       : 'I shall chalk each shape on the board. Touch the glowing dot with the tip of your wand, follow the line, and say the incantation aloud. Three clean castings and the charm is yours.',
   ]);
-  await teach(ctx, 'lumos', effects.lumos, stats);
+  await teach(ctx, 'candelume', effects.candelume, stats);
   await ctx.say(Q, ['Lovely. Now something with a little lift to it. On the desk in front of you is a feather.']);
-  await teach(ctx, 'leviosa', effects.leviosa, stats);
+  await teach(ctx, 'driftaloft', effects.driftaloft, stats);
 
   await ctx.say(Q, [
     'Now a small test — without my chalk.',
@@ -128,21 +128,21 @@ async function charms(ctx) {
       : 'Hold your wand still for a moment. Draw the shape in one flowing motion. Then hold still again, and the spell is released.',
     'If the wand sputters, simply try again.',
   ]);
-  await combo(ctx, ['lumos', 'leviosa'], { effects, stats });
+  await combo(ctx, ['candelume', 'driftaloft'], { effects, stats });
   await ctx.say(Q, ['Just so! Two more. That little chest on your desk is locked — let us fix that.']);
-  await teach(ctx, 'alohomora', effects.alohomora, stats);
+  await teach(ctx, 'ribbonundo', effects.ribbonundo, stats);
   await ctx.say(Q, ['And now, carefully: fire. Aim it at the brazier, not at me.']);
-  await teach(ctx, 'incendio', effects.incendio, stats);
+  await teach(ctx, 'hearthflare', effects.hearthflare, stats);
   await ctx.say(Q, ['A longer test. Three charms, one after another.']);
-  await combo(ctx, ['alohomora', 'incendio', 'lumos'], { effects, stats });
+  await combo(ctx, ['ribbonundo', 'hearthflare', 'candelume'], { effects, stats });
   await ctx.say(Q, ['The brazier is still burning, I notice. Every student who learns fire must also learn water.']);
-  await teach(ctx, 'aguamenti', effects.aguamenti, stats);
+  await teach(ctx, 'thawsplash', effects.thawsplash, stats);
 
   await ctx.say(Q, [
     'Your end-of-term test. Three rounds of three charms.',
     'This time I shall only name them — and you will be racing my sand-timer. If you are truly stuck, the shape will come back to you after a couple of tries.',
   ]);
-  const rounds = [['lumos', 'incendio', 'aguamenti'], ['leviosa', 'alohomora', 'lumos'], ['incendio', 'aguamenti', 'leviosa']];
+  const rounds = [['candelume', 'hearthflare', 'thawsplash'], ['driftaloft', 'ribbonundo', 'candelume'], ['hearthflare', 'thawsplash', 'driftaloft']];
   for (let r = 0; r < rounds.length; r++) {
     for (;;) {
       const ok = await combo(ctx, rounds[r], { hints: false, time: 40, effects, stats, title: `Round ${r + 1} of 3` });
@@ -167,29 +167,29 @@ async function charms(ctx) {
 // ====================================================================
 export const ING = {
   moondew: { name: 'Moondew', color: 0x9fd8ff },
-  emberroot: { name: 'Emberroot', color: 0xff7a2a },
-  silverleaf: { name: 'Silverleaf', color: 0xbfe8c8 },
-  glimmer: { name: 'Glimmerwing', color: 0xe58aff },
-  bognettle: { name: 'Bog-nettle', color: 0x3f8a4a },
-  sunpetal: { name: 'Sunpetal Honey', color: 0xffd24a },
+  emberroot: { name: 'Ember Cinnamon', color: 0xff7a2a },
+  silverleaf: { name: 'Frostmint Leaf', color: 0xbfe8c8 },
+  glimmer: { name: 'Sugarplum Dust', color: 0xe58aff },
+  bognettle: { name: 'Pine Needle', color: 0x3f8a4a },
+  sunpetal: { name: 'Winter Honey', color: 0xffd24a },
 };
 const RECIPES = [
   {
-    id: 'healing', name: 'Healing Draught', color: 0xe0344a, use: 'In a duel: restores your health.',
-    steps: [{ t: 'cast', spell: 'incendio' }, { t: 'add', ing: 'moondew', n: 2 }, { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'sunpetal', n: 1 }, { t: 'stir', dir: -1, n: 2 }],
+    id: 'healing', name: 'Peppermint Cocoa', color: 0xe0344a, use: 'In a duel: restores your health.',
+    steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'moondew', n: 2 }, { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'sunpetal', n: 1 }, { t: 'stir', dir: -1, n: 2 }],
   },
   {
-    id: 'focus', name: 'Focus Tonic', color: 0x36d6c8, use: 'In a duel: slows your opponent.',
-    steps: [{ t: 'add', ing: 'silverleaf', n: 1 }, { t: 'cast', spell: 'incendio' }, { t: 'add', ing: 'glimmer', n: 2 }, { t: 'stir', dir: -1, n: 3 }, { t: 'add', ing: 'moondew', n: 1 }, { t: 'stir', dir: 1, n: 2 }, { t: 'cast', spell: 'aguamenti' }],
+    id: 'focus', name: 'Gingerbread Tonic', color: 0x36d6c8, use: 'In a duel: slows your opponent.',
+    steps: [{ t: 'add', ing: 'silverleaf', n: 1 }, { t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'glimmer', n: 2 }, { t: 'stir', dir: -1, n: 3 }, { t: 'add', ing: 'moondew', n: 1 }, { t: 'stir', dir: 1, n: 2 }, { t: 'cast', spell: 'thawsplash' }],
   },
   {
     id: 'thunder', name: 'Thunderbrew', color: 0xffc23a, use: 'In a duel: doubles your spell power.',
-    steps: [{ t: 'cast', spell: 'incendio' }, { t: 'add', ing: 'emberroot', n: 2 }, { t: 'stir', dir: 1, n: 4 }, { t: 'add', ing: 'bognettle', n: 1 }, { t: 'add', ing: 'glimmer', n: 1 }, { t: 'stir', dir: -1, n: 3 }, { t: 'cast', spell: 'aguamenti' }],
+    steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'emberroot', n: 2 }, { t: 'stir', dir: 1, n: 4 }, { t: 'add', ing: 'bognettle', n: 1 }, { t: 'add', ing: 'glimmer', n: 1 }, { t: 'stir', dir: -1, n: 3 }, { t: 'cast', spell: 'thawsplash' }],
   },
 ];
 const stepHTML = s => s.t === 'add' ? `Add <b>${s.n}</b> measure${s.n > 1 ? 's' : ''} of <b>${ING[s.ing].name}</b>`
   : s.t === 'stir' ? `Stir <b>${s.dir > 0 ? 'clockwise ↻' : 'anticlockwise ↺'}</b> ${s.n} time${s.n > 1 ? 's' : ''}`
-    : s.spell === 'incendio' ? 'Light the fire — cast <b>Incendio</b>' : 'Put out the fire — cast <b>Aguamenti</b>';
+    : s.spell === 'hearthflare' ? 'Light the fire — cast <b>Hearthflare</b>' : 'Put out the fire — cast <b>Thawsplash</b>';
 const mix = (a, b, k) => new world.THREE.Color(a).lerp(new world.THREE.Color(b), k).getHex();
 
 // One brew. Resolves with the quality (0-100).
@@ -248,10 +248,10 @@ export function brew(ctx, st, rec, { strict = false } = {}) {
     }
 
     const caster = makeCaster(ctx, {
-      allowed: ['incendio', 'aguamenti'],
+      allowed: ['hearthflare', 'thawsplash'],
       onCast(id) {
         if (finished) return;
-        const s = cur(), lit = id === 'incendio';
+        const s = cur(), lit = id === 'hearthflare';
         st.setFire(lit);
         const p = world.project(st.cauldron.pos); fx.sparkle(p.x, p.y, { n: 24, color: SPELLS[id].color, grav: lit ? -60 : 120 });
         if (s.t === 'cast' && s.spell === id) advance();
@@ -393,7 +393,7 @@ async function potions(ctx) {
 }
 
 // ====================================================================
-// Defence Against the Dark Arts
+// Duelling and Defence
 // ====================================================================
 export const satchel = generous => ({ healing: doses('healing', generous), focus: doses('focus', generous), thunder: doses('thunder', generous) });
 export const knownSpells = extra => [...new Set([...save.data.spells, ...extra])];
@@ -411,7 +411,7 @@ export async function duelUntilWon(ctx, who, cfg, lossLines) {
 }
 
 async function dada(ctx) {
-  setBackdrop(''); hudTitle('Defence Against the Dark Arts · Professor Ironwood');
+  setBackdrop(''); hudTitle('Duelling and Defence · Professor Ironwood');
   const st = world.set('hall');
   const I = 'Professor Ironwood', stats = { slips: 0 };
   const zap = id => () => {
@@ -424,26 +424,26 @@ async function dada(ctx) {
     'Welcome to the duelling hall. You will not see me in here — only my wand. In a duel, the wand is what you watch.',
     'Rule one: before you learn to hit anything, you learn not to be hit.',
   ]);
-  await teach(ctx, 'protego', () => flashShield(ctx), stats);
+  await teach(ctx, 'frostguard', () => flashShield(ctx), stats);
   await ctx.say(I, ['A shield lasts only a moment, so timing is everything. Raise it just before a hex lands and you will knock your opponent off balance.', 'Now, your answer.']);
-  await teach(ctx, 'stupefy', zap('stupefy'), stats);
+  await teach(ctx, 'snowbolt', zap('snowbolt'), stats);
   await ctx.say(I, [
     'The proper way to duel: salute, bow, and only then begin. Anyone who skips the bow is a brawler, not a duellist.',
-    'My wand will glow before it strikes, and the ring above it shows how long you have. Block with Protego. Strike back with Stupefy between my attacks.',
+    'My wand will glow before it strikes, and the ring above it shows how long you have. Block with Frostguard. Strike back with Snowbolt between my attacks.',
     wand.mode === 'camera' ? 'Your potions are on your belt, bottom left — hold your wand over one to drink it.' : 'Your potions are on your belt, bottom left — click one to drink it.',
   ]);
-  const base = { spells: knownSpells(['protego', 'stupefy']), hints: true, reflect: false, shieldDur: 2.3, staggerDur: 3.2, dmg: { bolt: 14, fire: 18, rubble: 22 } };
+  const base = { spells: knownSpells(['frostguard', 'snowbolt']), hints: true, reflect: false, shieldDur: 2.3, staggerDur: 3.2, dmg: { bolt: 14, fire: 18, rubble: 22 } };
   const results = [];
   results.push(await duelUntilWon(ctx, I, { ...base, oppName: 'Ironwood’s wand · first duel', oppHP: 60, phases: [{ below: 1, windup: 3.6, gap: [2.4, 3.6], attacks: { bolt: 1 }, shieldChance: 0 }] },
-    ['On your feet. Watch the ring above my wand, and slash straight down for Protego before it closes. Again.']));
+    ['On your feet. Watch the ring above my wand, and slash straight down for Frostguard before it closes. Again.']));
   await ctx.say(I, ['Good. One down. When you block perfectly, or turn my own spell against me, my wand staggers. That is your opening — and this is what you do with it.']);
-  await teach(ctx, 'expelliarmus', zap('expelliarmus'), stats);
+  await teach(ctx, 'unmitten', zap('unmitten'), stats);
   await ctx.say(I, [
-    'Expelliarmus only bites when your opponent is off balance. Use Stupefy the rest of the time.',
+    'Unmitten only bites when your opponent is off balance. Use Snowbolt the rest of the time.',
     'This time I will also throw fire. A shield only half stops it — but you know a charm for putting fires out, and countering a spell staggers me just as well as a perfect block.',
     'I may raise a shield of my own, too. Do not waste spells on it.',
   ]);
-  base.spells = knownSpells(['protego', 'stupefy', 'expelliarmus']);
+  base.spells = knownSpells(['frostguard', 'snowbolt', 'unmitten']);
   results.push(await duelUntilWon(ctx, I, { ...base, oppName: 'Ironwood’s wand · second duel', oppHP: 85, phases: [{ below: 1, windup: 3.3, gap: [2.1, 3.2], attacks: { bolt: 3, fire: 2 }, shieldChance: .2 }] },
     ['Fire wants water — the rolling wave. And remember your potions. Again.']));
   await ctx.say(I, [
@@ -460,7 +460,7 @@ async function dada(ctx) {
   save.data.done.dada = true; save.store();
   sfx.fanfare();
   classAward('dada', pct, { label: 'Defence' });
-  await ctx.say(I, [`Three duels won. Defence Against the Dark Arts: passed — ${gradeOf(pct)}.`, 'You are ready to sit your C.R.O.W. Examiner Vane does not give hints, and does not go easy. Brew well, block early, and bow properly.']);
+  await ctx.say(I, [`Three duels won. Duelling and Defence: passed — ${gradeOf(pct)}.`, 'You are ready to sit your C.R.O.W. Examiner Vane does not give hints, and does not go easy. Brew well, block early, and bow properly.']);
   ctx.go('hub');
 }
 
@@ -491,7 +491,7 @@ async function exam(ctx) {
     const r = await runDuel(ctx, { ...cfg, potions: satchel(true) });
     if (!r.won) {
       givePoints(-10, 'a failed examination');
-      const again = await choice(ctx, { title: 'Not this time', html: '<p>Examiner Vane lowers her wand. “You may resit — most do.”</p><p class="fine">Tip: block first, strike in the gaps, and save Expelliarmus for when her wand is staggered.</p>', options: ['Resit the exam', 'Back to the Great Hall'] });
+      const again = await choice(ctx, { title: 'Not this time', html: '<p>Examiner Vane lowers her wand. “You may resit — most do.”</p><p class="fine">Tip: block first, strike in the gaps, and save Unmitten for when her wand is staggered.</p>', options: ['Resit the exam', 'Back to the Great Hall'] });
       if (again === 1) { ctx.go('hub'); return; }
       continue;
     }

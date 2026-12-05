@@ -58,3 +58,31 @@ export const CLASS_WORTH = {
 };
 // Advanced classes open to students who earned this mark or better in the first-year class.
 export const ADVANCED_MARK = 75;
+
+// ---------- the four house trees ----------
+// In the Great Hall each house has a tree, and every point a house wins lights it a little more.
+// `lit` is 0..1 (how much of the tree is lit); the leading house's tree wears the gold star.
+const TREE_LIGHTS = [[30, 22], [24, 31], [36, 33], [30, 41], [19, 46], [41, 47], [27, 54], [35, 60], [13, 64], [47, 65], [22, 67], [39, 69]];
+export function treeSVG(id, lit = 0, { size = 54, star = false } = {}) {
+  const h = HOUSES[id];
+  if (!h) return '';
+  const n = Math.max(0, Math.min(TREE_LIGHTS.length, Math.round(lit * TREE_LIGHTS.length)));
+  const order = [0, 3, 6, 1, 7, 4, 2, 10, 5, 8, 11, 9];          // the order the lights come on
+  const on = new Set(order.slice(0, n));
+  const bulbs = TREE_LIGHTS.map(([x, y], i) => (on.has(i)
+    ? `<circle cx="${x}" cy="${y}" r="5" fill="${h.color}" opacity=".28"/><circle class="bulb b${i % 3}" cx="${x}" cy="${y}" r="2.3" fill="${i % 4 === 3 ? '#fff3c4' : h.color}"/>`
+    : `<circle cx="${x}" cy="${y}" r="1.6" fill="#ffffff" opacity=".14"/>`)).join('');
+  return `<svg class="tree-svg" viewBox="0 0 60 84" width="${size}" aria-hidden="true">
+<rect x="26.5" y="70" width="7" height="10" rx="1" fill="#5a3a22"/>
+<path d="M30 34 57 72H3Z" fill="#134733"/><path d="M30 20 50 51H10Z" fill="#185a40"/><path d="M30 6 43 32H17Z" fill="#1f6d4c"/>
+<path d="M30 6 36 18q-3-2-6 0t-6 0zM13 46q4-3 8 0t9 0 9 0 8 0l3 5H10zM7 66q5-3 9 0t9 0 10 0 9 0 9 0l4 6H3z" fill="#eef4ff" opacity=".9"/>
+${bulbs}
+<path d="M30 0l2 4.3 4.7.5-3.5 3.2 1 4.7L30 10.300l-4.200 2.400 1-4.700-3.500-3.200 4.700-.5z" fill="${star ? '#ffe08a' : 'none'}" stroke="${star ? '#fff6cf' : 'rgba(255,255,255,.35)'}" stroke-width=".8"${star ? ' class="tree-star"' : ''}/>
+</svg>`;
+}
+// How lit each house's tree should be, from a board ({ houses: [{ house, points }] }): the leader's is fully lit.
+export function treeLights(board) {
+  const top = Math.max(1, ...board.houses.map(x => x.points));
+  const lead = [...board.houses].sort((a, b) => b.points - a.points)[0];
+  return Object.fromEntries(board.houses.map(x => [x.house, { lit: Math.max(.1, x.points / top), star: x.house === lead.house, points: x.points }]));
+}

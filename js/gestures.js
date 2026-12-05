@@ -11,50 +11,50 @@ const wave = Array.from({ length: 41 }, (_, i) => { const t = i / 40; return [t 
 
 // Paths are drawn in a loose unit box, y pointing down, in the direction the wand travels.
 export const SPELLS = {
-  lumos: {
-    name: 'Lumos', say: 'LOO-moss', kind: 'charm', color: '#fff1b8',
-    does: 'Lights the tip of your wand.', hint: 'Up to a peak, then down again — like a candle flame.',
+  candelume: {
+    name: 'Candelume', say: 'CAN-deh-loom', kind: 'charm', color: '#fff1b8',
+    does: 'Lights the tip of your wand like a candle.', hint: 'Up to a peak, then down again — like a candle flame.',
     path: [[0, 1], [.5, 0], [1, 1]],
   },
-  leviosa: {
-    name: 'Wingardium Leviosa', say: 'win-GAR-dee-um levi-OH-sa', kind: 'charm', color: '#bfe3ff',
-    does: 'Makes objects float.', hint: 'Swish down, then flick up and away.',
+  driftaloft: {
+    name: 'Driftaloft', say: 'DRIFT-ah-loft', kind: 'charm', color: '#bfe3ff',
+    does: 'Makes objects float, light as a snowflake.', hint: 'Swish down, then flick up and away.',
     path: [[0, .25], [.38, 1], [1.05, 0]],
   },
-  alohomora: {
-    name: 'Alohomora', say: 'al-LOW-ho-MOR-ah', kind: 'charm', color: '#ffd27a',
-    does: 'Opens locks.', hint: 'A full circle, then straight down through it — a key in a keyhole.',
+  ribbonundo: {
+    name: 'Ribbonundo', say: 'RIB-on-UN-doh', kind: 'charm', color: '#ffd27a',
+    does: 'Unties ribbons and opens locks.', hint: 'A full circle, then straight down through it — a bauble on its ribbon.',
     path: [...arc(.5, .5, .5, -PI / 2, 1.5 * PI), [.5, 1.5]],
   },
-  incendio: {
-    name: 'Incendio', say: 'in-SEN-dee-oh', kind: 'charm', color: '#ff9a4a',
-    does: 'Conjures fire.', hint: 'Draw a flame: up, down, and close the triangle.',
+  hearthflare: {
+    name: 'Hearthflare', say: 'HARTH-flair', kind: 'charm', color: '#ff9a4a',
+    does: 'Conjures a warm fire.', hint: 'Draw a flame: up, down, and close the triangle.',
     path: [[0, 1], [.5, 0], [1, 1], [0, 1]],
   },
-  aguamenti: {
-    name: 'Aguamenti', say: 'AH-gwah-MEN-tee', kind: 'charm', color: '#7fd0ff',
-    does: 'Conjures a jet of water.', hint: 'A rolling wave, from left to right.',
+  thawsplash: {
+    name: 'Thawsplash', say: 'THAW-splash', kind: 'charm', color: '#7fd0ff',
+    does: 'Melts snow into a jet of water.', hint: 'A rolling wave, from left to right.',
     path: wave,
   },
-  protego: {
-    name: 'Protego', say: 'pro-TAY-go', kind: 'defence', color: '#9fd0ff',
-    does: 'Raises a shield.', hint: 'One firm slash, straight down.',
+  frostguard: {
+    name: 'Frostguard', say: 'FROST-gard', kind: 'defence', color: '#9fd0ff',
+    does: 'Raises a shield of ice.', hint: 'One firm slash, straight down.',
     path: [[.5, 0], [.5, 1]],
   },
-  stupefy: {
-    name: 'Stupefy', say: 'STOO-puh-fye', kind: 'defence', color: '#ff6a6a',
-    does: 'Stuns your opponent.', hint: 'Slash down to the left, then strike across to the right.',
+  snowbolt: {
+    name: 'Snowbolt', say: 'SNOW-bolt', kind: 'defence', color: '#ff6a6a',
+    does: 'Knocks your opponent back with a bolt of snow.', hint: 'Slash down to the left, then strike across to the right.',
     path: [[1, 0], [0, 1], [1.1, 1]],
   },
-  expelliarmus: {
-    name: 'Expelliarmus', say: 'ex-PELL-ee-AR-mus', kind: 'defence', color: '#ff8ad6',
-    does: 'Disarms a staggered opponent.', hint: 'Across, then sharply down.',
+  unmitten: {
+    name: 'Unmitten', say: 'un-MIT-en', kind: 'defence', color: '#ff8ad6',
+    does: 'Knocks the wand from a staggered opponent’s mittens.', hint: 'Across, then sharply down.',
     path: [[0, 0], [1, 0], [1, 1]],
   },
 };
 for (const [id, s] of Object.entries(SPELLS)) s.id = id;
-export const CHARMS = ['lumos', 'leviosa', 'alohomora', 'incendio', 'aguamenti'];
-export const DEFENCE = ['protego', 'stupefy', 'expelliarmus'];
+export const CHARMS = ['candelume', 'driftaloft', 'ribbonundo', 'hearthflare', 'thawsplash'];
+export const DEFENCE = ['frostguard', 'snowbolt', 'unmitten'];
 
 // ---------- geometry ----------
 const d2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

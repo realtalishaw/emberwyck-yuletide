@@ -44,7 +44,7 @@ async function flying(ctx) {
   const GROUND = [0, .55, st.PLANE - 9];                   // a little way off, where the grass is in view
   st.rider.position.set(...GROUND);
   await ctx.say(G, [
-    'Right, you lot — out on the grass. A broom is not a wand. It does not care how clever you are. It cares whether you mean it.',
+    'Right, you lot — out on the snow, and mind the drifts. A broom is not a wand. It does not care how clever you are. It cares whether you mean it.',
     'Hold your hand over your broom, and say “UP!” as though there were no question of it staying down.',
   ]);
   const p0 = world.project(st.rider.position);
@@ -230,19 +230,19 @@ async function advCharms(ctx) {
 // ====================================================================
 const MASTER = [
   {
-    id: 'healing', name: 'Greater Healing Draught', color: 0xff5a78, use: 'Master recipe: one more dose of Healing in your satchel.',
-    steps: [{ t: 'cast', spell: 'incendio' }, { t: 'add', ing: 'moondew', n: 3 }, { t: 'stir', dir: 1, n: 4 }, { t: 'add', ing: 'sunpetal', n: 2 }, { t: 'stir', dir: -1, n: 3 },
-      { t: 'cast', spell: 'aguamenti' }, { t: 'add', ing: 'silverleaf', n: 1 }, { t: 'cast', spell: 'incendio' }, { t: 'stir', dir: 1, n: 2 }, { t: 'cast', spell: 'aguamenti' }],
+    id: 'healing', name: 'Greater Peppermint Cocoa', color: 0xff5a78, use: 'Master recipe: one more dose of Healing in your satchel.',
+    steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'moondew', n: 3 }, { t: 'stir', dir: 1, n: 4 }, { t: 'add', ing: 'sunpetal', n: 2 }, { t: 'stir', dir: -1, n: 3 },
+      { t: 'cast', spell: 'thawsplash' }, { t: 'add', ing: 'silverleaf', n: 1 }, { t: 'cast', spell: 'hearthflare' }, { t: 'stir', dir: 1, n: 2 }, { t: 'cast', spell: 'thawsplash' }],
   },
   {
-    id: 'focus', name: 'Clearwater Focus Tonic', color: 0x5af0e0, use: 'Master recipe: one more dose of Focus in your satchel.',
-    steps: [{ t: 'cast', spell: 'incendio' }, { t: 'add', ing: 'silverleaf', n: 2 }, { t: 'add', ing: 'glimmer', n: 1 }, { t: 'stir', dir: 1, n: 3 }, { t: 'cast', spell: 'aguamenti' },
-      { t: 'add', ing: 'moondew', n: 2 }, { t: 'stir', dir: -1, n: 4 }, { t: 'cast', spell: 'incendio' }, { t: 'add', ing: 'sunpetal', n: 1 }, { t: 'stir', dir: 1, n: 2 }, { t: 'cast', spell: 'aguamenti' }],
+    id: 'focus', name: 'Clearwater Gingerbread Tonic', color: 0x5af0e0, use: 'Master recipe: one more dose of Focus in your satchel.',
+    steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'silverleaf', n: 2 }, { t: 'add', ing: 'glimmer', n: 1 }, { t: 'stir', dir: 1, n: 3 }, { t: 'cast', spell: 'thawsplash' },
+      { t: 'add', ing: 'moondew', n: 2 }, { t: 'stir', dir: -1, n: 4 }, { t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'sunpetal', n: 1 }, { t: 'stir', dir: 1, n: 2 }, { t: 'cast', spell: 'thawsplash' }],
   },
   {
     id: 'thunder', name: 'Stormglass Thunderbrew', color: 0xffd65a, use: 'Master recipe: one more dose of Thunderbrew in your satchel.',
-    steps: [{ t: 'add', ing: 'emberroot', n: 1 }, { t: 'cast', spell: 'incendio' }, { t: 'add', ing: 'bognettle', n: 2 }, { t: 'stir', dir: -1, n: 4 }, { t: 'add', ing: 'glimmer', n: 2 },
-      { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'emberroot', n: 2 }, { t: 'cast', spell: 'aguamenti' }, { t: 'add', ing: 'moondew', n: 1 }, { t: 'stir', dir: -1, n: 2 }],
+    steps: [{ t: 'add', ing: 'emberroot', n: 1 }, { t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'bognettle', n: 2 }, { t: 'stir', dir: -1, n: 4 }, { t: 'add', ing: 'glimmer', n: 2 },
+      { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'emberroot', n: 2 }, { t: 'cast', spell: 'thawsplash' }, { t: 'add', ing: 'moondew', n: 1 }, { t: 'stir', dir: -1, n: 2 }],
   },
 ];
 async function advPotions(ctx) {

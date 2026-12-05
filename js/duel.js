@@ -11,19 +11,19 @@ import { makeCaster, floatText, reach, flashVignette } from './ui.js';
 const V = world.V;
 
 export const ATTACKS = {
-  bolt: { name: 'Hex!', color: 0xff4a5a, counter: 'protego', tip: 'Block it — Protego' },
-  fire: { name: 'Fire curse!', color: 0xff8a2a, counter: 'aguamenti', tip: 'Douse it — Aguamenti' },
-  dark: { name: 'Shadow hex!', color: 0x8a6aff, counter: 'lumos', tip: 'Dispel it — Lumos' },
-  lock: { name: 'Sealing jinx!', color: 0xd0d0e0, counter: 'alohomora', tip: 'Break it — Alohomora' },
-  rubble: { name: 'Falling stone!', color: 0xc0a888, counter: 'leviosa', tip: 'Catch it — Wingardium Leviosa' },
+  bolt: { name: 'Hex!', color: 0xff4a5a, counter: 'frostguard', tip: 'Block it — Frostguard' },
+  fire: { name: 'Fire curse!', color: 0xff8a2a, counter: 'thawsplash', tip: 'Douse it — Thawsplash' },
+  dark: { name: 'Shadow hex!', color: 0x8a6aff, counter: 'candelume', tip: 'Dispel it — Candelume' },
+  lock: { name: 'Sealing jinx!', color: 0xd0d0e0, counter: 'ribbonundo', tip: 'Break it — Ribbonundo' },
+  rubble: { name: 'Falling stone!', color: 0xc0a888, counter: 'driftaloft', tip: 'Catch it — Driftaloft' },
 };
 export const POTIONS = {
-  healing: { name: 'Healing Draught', color: '#e0344a', key: '1', does: 'Restores 40 health' },
-  focus: { name: 'Focus Tonic', color: '#36d6c8', key: '2', does: 'Slows your opponent for 10s' },
+  healing: { name: 'Peppermint Cocoa', color: '#e0344a', key: '1', does: 'Restores 40 health' },
+  focus: { name: 'Gingerbread Tonic', color: '#36d6c8', key: '2', does: 'Slows your opponent for 10s' },
   thunder: { name: 'Thunderbrew', color: '#ffc23a', key: '3', does: 'Doubles your spell power for 12s' },
 };
 
-// A brief shield shimmer, used when Protego is cast (in class and in duels).
+// A brief shield shimmer, used when Frostguard is cast (in class and in duels).
 export function shieldDrawer(getAlpha) {
   return g => {
     const a = getAlpha();
@@ -85,7 +85,7 @@ export function runDuel(ctx, cfg) {
     const stats = { perfect: 0, counters: 0, used: new Set(), potions: 0, hits: 0 };
     const stock = { ...cfg.potions };
     const bolts = [];
-    const canDisarm = cfg.spells.includes('expelliarmus');
+    const canDisarm = cfg.spells.includes('unmitten');
     let T = 0, over = false, phaseIx = 0, msgT = 0, rockFly = null;
     const phase = () => cfg.phases[phaseIx];
 
@@ -124,8 +124,8 @@ export function runDuel(ctx, cfg) {
       sfx.gulp();
       const r = potionBtns[id].b.getBoundingClientRect();
       fx.sparkle(r.left + r.width / 2, r.top, { n: 26, color: POTIONS[id].color, speed: 220 });
-      if (id === 'healing') { P.hp = Math.min(P.max, P.hp + 40); P.burn = 0; msg('Healing Draught — you feel mended.'); flashVignette('heal'); }
-      if (id === 'focus') { P.focus = T + 10; msg('Focus Tonic — the world slows down.'); }
+      if (id === 'healing') { P.hp = Math.min(P.max, P.hp + 40); P.burn = 0; msg('Peppermint Cocoa — you feel mended.'); flashVignette('heal'); }
+      if (id === 'focus') { P.focus = T + 10; msg('Gingerbread Tonic — the world slows down.'); }
       if (id === 'thunder') { P.strong = T + 12; msg('Thunderbrew — your wand crackles!'); }
     }
     const onKey = e => { const id = Object.keys(POTIONS).find(k => POTIONS[k].key === e.key); if (id) drink(id); };
@@ -149,7 +149,7 @@ export function runDuel(ctx, cfg) {
     }
     function stagger(text) {
       O.state = 'stagger'; O.stagger = cfg.staggerDur; O.A = null;
-      msg(text + (canDisarm ? ' Now — Expelliarmus!' : ' Strike now!'), 2.2);
+      msg(text + (canDisarm ? ' Now — Unmitten!' : ' Strike now!'), 2.2);
       sfx.block();
     }
 
@@ -196,14 +196,14 @@ export function runDuel(ctx, cfg) {
         } else hurtPlayer(dmg.bolt, 'The hex strikes you!');
       } else if (A.type === 'fire') {
         if (shielded) hurtPlayer(5, 'Your shield holds, but the heat gets through.');
-        else { hurtPlayer(dmg.fire, 'You are scorched! Aguamenti douses fire.'); P.burn = 3; }
+        else { hurtPlayer(dmg.fire, 'You are scorched! Thawsplash douses fire.'); P.burn = 3; }
       } else if (A.type === 'rubble') {
         st.rock.visible = false;
         if (shielded) hurtPlayer(8, 'Your shield buckles under the stone.');
         else hurtPlayer(dmg.rubble, 'The stone crashes down on you!');
         sfx.boom();
-      } else if (A.type === 'dark') { P.dark = T + 9; sfx.dark(); msg('Darkness! Cast Lumos.', 2.4); }
-      else if (A.type === 'lock') { P.lock = T + 10; sfx.dark(); msg('Your attacks are sealed! Cast Alohomora.', 2.4); }
+      } else if (A.type === 'dark') { P.dark = T + 9; sfx.dark(); msg('Darkness! Cast Candelume.', 2.4); }
+      else if (A.type === 'lock') { P.lock = T + 10; sfx.dark(); msg('Your attacks are sealed! Cast Ribbonundo.', 2.4); }
       settle();
     }
     function counter(A, text) {
@@ -214,7 +214,7 @@ export function runDuel(ctx, cfg) {
 
     // ----- your spells -----
     function strike(id) {
-      if (T < P.lock) { sfx.fizz(); msg('Your wand is sealed — Alohomora first!'); return; }
+      if (T < P.lock) { sfx.fizz(); msg('Your wand is sealed — Ribbonundo first!'); return; }
       shoot(myWandTip(), O3.group.position.clone(), new world.THREE.Color(SPELLS[id].color).getHex(), .42, false, () => land(id), .7);
     }
     function land(id) {
@@ -223,7 +223,7 @@ export function runDuel(ctx, cfg) {
       if (T < O.shield) {
         sfx.block();
         const p = oppScreen(); fx.sparkle(p.x, p.y, { n: 24, color: '#9fd0ff', speed: 300 });
-        if (cfg.reflect && id === 'stupefy' && O.state === 'idle') {
+        if (cfg.reflect && id === 'snowbolt' && O.state === 'idle') {
           msg('Reflected — block it!', 1.6);
           O.A = { type: 'bolt', t: 0, windup: 0, launched: true, fly: 0, travel: .9, resolved: false, reflected: true };
           O.A.bolt = shoot(O3.group.position.clone(), myFace(), 0xff6a6a, .9, true, null, .8);
@@ -232,14 +232,14 @@ export function runDuel(ctx, cfg) {
         return;
       }
       const strong = T < P.strong ? 2 : 1;
-      let dmg = { stupefy: 12, incendio: 7, expelliarmus: 5 }[id] * strong;
+      let dmg = { snowbolt: 12, hearthflare: 7, unmitten: 5 }[id] * strong;
       if (O.state === 'stagger') {
-        if (id === 'expelliarmus') {
+        if (id === 'unmitten') {
           dmg = 30 * strong; O.state = 'away'; O.away = 1.7; O.stagger = 0;
           msg('Disarmed! Their wand spins away.', 1.8); sfx.success();
         } else dmg *= 1.5;
-      } else if (id === 'expelliarmus') msg('Parried. Expelliarmus needs an opening — block or counter first.', 2.2);
-      if (id === 'incendio') O.burn = 4;
+      } else if (id === 'unmitten') msg('Parried. Unmitten needs an opening — block or counter first.', 2.2);
+      if (id === 'hearthflare') O.burn = 4;
       hurtOpp(dmg);
     }
     function cast(id) {
@@ -247,24 +247,24 @@ export function runDuel(ctx, cfg) {
       stats.used.add(id); glowBook(id);
       const A = O.A && !O.A.resolved ? O.A : null;
       switch (id) {
-        case 'protego': P.shieldUntil = T + cfg.shieldDur; P.shieldAt = T; sfx.shield(); break;
-        case 'stupefy': case 'incendio': case 'expelliarmus': strike(id); break;
-        case 'aguamenti':
+        case 'frostguard': P.shieldUntil = T + cfg.shieldDur; P.shieldAt = T; sfx.shield(); break;
+        case 'snowbolt': case 'hearthflare': case 'unmitten': strike(id); break;
+        case 'thawsplash':
           if (A && A.type === 'fire') { counter(A, 'Doused!'); fx.sparkle(fx.W / 2, fx.H * .45, { n: 50, color: '#7fd0ff', speed: 380 }); }
           else if (P.burn > 0) { P.burn = 0; msg('The flames on your robes go out.'); }
           else msg('Water splashes across the flagstones.', 1.2);
           break;
-        case 'lumos':
+        case 'candelume':
           if (A && A.type === 'dark') counter(A, 'The shadow burns away!');
           else if (T < P.dark) { P.dark = -9; msg('Light returns.'); }
           flashVignette('light');
           break;
-        case 'alohomora':
+        case 'ribbonundo':
           if (A && A.type === 'lock') counter(A, 'The seal shatters!');
           else if (T < P.lock) { P.lock = -9; msg('Your wand is free.'); }
           else msg('Nothing here is locked.', 1.2);
           break;
-        case 'leviosa':
+        case 'driftaloft':
           if (A && A.type === 'rubble') {
             A.resolved = true; stats.counters++;
             rockFly = { t: 0, from: st.rock.position.clone() };
@@ -352,13 +352,13 @@ export function runDuel(ctx, cfg) {
         if (cfg.hints) { const e = book.querySelector(`[data-id="${ATTACKS[A.type].counter}"]`); if (e) e.classList.add('want'); }
       } else book.querySelectorAll('.want').forEach(e => e.classList.remove('want'));
       const chips = [];
-      if (T < P.dark) chips.push(['Darkness — cast Lumos', 'bad']);
-      if (T < P.lock) chips.push(['Attacks sealed — cast Alohomora', 'bad']);
-      if (P.burn > 0) chips.push(['Burning — cast Aguamenti', 'bad']);
+      if (T < P.dark) chips.push(['Darkness — cast Candelume', 'bad']);
+      if (T < P.lock) chips.push(['Attacks sealed — cast Ribbonundo', 'bad']);
+      if (P.burn > 0) chips.push(['Burning — cast Thawsplash', 'bad']);
       if (T < P.strong) chips.push([`Thunderbrew ${Math.ceil(P.strong - T)}s`, 'good']);
       if (T < P.focus) chips.push([`Focus ${Math.ceil(P.focus - T)}s`, 'good']);
       if (T < O.shield) chips.push(['Opponent is shielded', '']);
-      if (O.state === 'stagger') chips.push([canDisarm ? 'Opening! Expelliarmus' : 'Opening! Strike now', 'good']);
+      if (O.state === 'stagger') chips.push([canDisarm ? 'Opening! Unmitten' : 'Opening! Strike now', 'good']);
       const key = chips.map(c => c[0]).join('|');
       if (statusEl.dataset.k !== key) { statusEl.dataset.k = key; statusEl.replaceChildren(...chips.map(c => el('span', { class: 'chip ' + c[1], text: c[0] }))); }
       book.classList.toggle('sealed', T < P.lock);
