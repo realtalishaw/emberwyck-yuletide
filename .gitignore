@@ -13,3 +13,6 @@ web/site/
 node_modules/
 __pycache__/
 .DS_Store
+
+# The Christmas version lives in its own repository (emberwyck-yuletide), checked out here
+yuletide/
