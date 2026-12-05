@@ -205,7 +205,9 @@ function footsteps(stage, N, at, scale) {
   }
   const fromHere = id => edges.filter(e => e.from === id);
   const STEP = N.step && N.step.length ? N.step : [[0, 9], [1, 16]];
-  const footPx = y => { // the length of a foot at this height of the map, in map pixels
+  const BIG = 7.5;      // the map is at life size, where a foot is a few pixels: enchanted footprints are larger than life
+  const footPx = y => BIG * footLen(y);
+  const footLen = y => { // the length of a real foot at this height of the map, in map pixels
     for (let i = 1; i < STEP.length; i++) if (y <= STEP[i][0]) { const [y0, a] = STEP[i - 1], [y1, b] = STEP[i]; return a + (b - a) * (y - y0) / Math.max(1e-6, y1 - y0); }
     return STEP.at(-1)[1];
   };
@@ -249,17 +251,19 @@ function footsteps(stage, N, at, scale) {
         f.age += dt;
         if (f.age > LIFE) { prints.splice(i, 1); continue; }
         const o = f.age < .35 ? f.age / .35 : f.age > LIFE - 1.6 ? (LIFE - f.age) / 1.6 : 1;
-        const [sx, sy] = at(f.x, f.y), L = Math.max(5, f.len * k);
+        const [sx, sy] = at(f.x, f.y), L = Math.max(14, f.len * k);
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         g.translate(sx, sy);
         g.scale(1, .62);                                         // the ground is seen at a slant
         g.rotate(f.a + Math.PI / 2);
         g.translate(f.side * L * .22, 0);
-        g.globalAlpha = o * .9;
-        g.shadowColor = 'rgba(255, 196, 92, .9)'; g.shadowBlur = L * .7;
-        g.fillStyle = '#ffd98a';
-        g.beginPath(); g.ellipse(0, -L * .16, L * .2, L * .3, 0, 0, Math.PI * 2); g.fill();      // the sole
-        g.beginPath(); g.ellipse(0, L * .32, L * .14, L * .17, 0, 0, Math.PI * 2); g.fill();     // the heel
+        g.globalAlpha = o;
+        const foot = () => { g.beginPath(); g.ellipse(0, -L * .16, L * .2, L * .3, 0, 0, Math.PI * 2); g.ellipse(0, L * .32, L * .14, L * .17, 0, 0, Math.PI * 2); };
+        g.shadowColor = 'rgba(255, 170, 40, .95)'; g.shadowBlur = L * .9;                       // the glow round the ink
+        g.fillStyle = '#e09a1c'; foot(); g.fill();
+        g.shadowBlur = 0;
+        g.lineWidth = Math.max(1, L * .07); g.strokeStyle = 'rgba(92, 46, 6, .85)'; g.stroke();   // a dark edge, so it shows on bright snow
+        g.fillStyle = '#ffd772'; g.save(); g.scale(.62, .62); foot(); g.fill(); g.restore();      // a bright core
       }
       g.globalAlpha = 1;
     },
