@@ -5,14 +5,15 @@ import { fx } from './fx.js';
 import { world } from './world.js';
 import * as tracker from './tracker.js';
 import { wand } from './tracker.js';
-import { sfx, voice } from './sfx.js';
+import { sfx, voice, sound } from './sfx.js';
 import { makeCtx, dwellTick, dwell, banner } from './ui.js';
 import { scenes as intro, applyWand, switchPlay } from './scenes-intro.js';
+import { scenes as arrival } from './arrival.js';
 import { scenes as classes } from './scenes-class.js';
 import { scenes as extra } from './scenes-extra.js';
 import { scenes as live } from './versus.js';
 
-const scenes = { ...intro, ...classes, ...extra, ...live };
+const scenes = { ...intro, ...arrival, ...classes, ...extra, ...live };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 
@@ -99,11 +100,11 @@ async function boot() {
     switching = false;
     if (ok && document.body.dataset.scene === 'hub') go('hub');      // its hints depend on how you play
   };
-  $('#btn-mic').onclick = async () => {
-    if (voice.enabled) return;
-    try { await voice.enable(); $('#btn-mic').textContent = 'Voice: listening'; $('#btn-mic').classList.add('on'); banner('Say each incantation aloud as you cast.', 2600); }
-    catch { banner('The microphone was blocked — voice is optional, so carry on without it.', 3200); }
-  };
+  // Sound on or off: the music, the spoken lines and every sound effect (remembered on this computer)
+  const soundBtn = $('#btn-sound');
+  const showSound = () => { soundBtn.textContent = sound.on ? 'Sound: on' : 'Sound: off'; soundBtn.classList.toggle('on', sound.on); soundBtn.setAttribute('aria-pressed', String(!sound.on)); };
+  soundBtn.onclick = () => { sound.set(!sound.on); showSound(); };
+  showSound();
   addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 
   // The House Cup is live: when another student, anywhere, wins or loses points, the whole school hears of it.
@@ -125,13 +126,17 @@ async function boot() {
     if (!showing) nextCheer();
   });
 
+  // Wand cores were renamed to the school's own (December 2026); wands made before keep working.
+  { const w = save.data.wand, was = { 'dragon heartstring': 'hearthfire ember', 'phoenix feather': 'midwinter starlight', 'unicorn hair': 'snow-owl feather' };
+    if (w && was[w.core]) { w.core = was[w.core]; save.store(); } }
+
   // ?scene=charms jumps straight to a scene (handy when tinkering; only on this computer)
   const jump = LOCAL && params.get('scene');
   if (jump && scenes[jump]) {
     const d = save.data;
     if (!d.name) d.name = 'Apprentice';
-    if (!d.wand) d.wand = { wood: 'Hawthorn', hex: 0x7a4a2c, note: 'a wood that favours the bold of heart', core: 'phoenix feather', spark: '#ffe08a', length: '11½' };
-    if (!d.house && !['sorting', 'title', 'letter', 'wandshop'].includes(jump)) d.house = 'emberhart';
+    if (!d.wand) d.wand = { wood: 'Hawthorn', hex: 0x7a4a2c, note: 'a wood that favours the bold of heart', core: 'midwinter starlight', spark: '#ffe08a', length: '11½' };
+    if (!d.house && !['sorting', 'title', 'letter', 'schoollist', 'wandshop'].includes(jump)) d.house = 'emberhart';
     if (params.has('all')) { d.grades = { charms: 90, potions: 90, dada: 90, flying: 90, ...d.grades }; d.spells = ['candelume', 'driftaloft', 'ribbonundo', 'hearthflare', 'thawsplash', 'frostguard', 'snowbolt', 'unmitten']; d.brews = { healing: 90, focus: 80, thunder: 90 }; Object.keys(d.done).forEach(k => { if (k !== 'exam') d.done[k] = true; }); }
     applyWand();
     go(jump);

@@ -3,8 +3,9 @@
 import { $, el, clamp } from './core.js';
 import { fx } from './fx.js';
 import { wand } from './tracker.js';
-import { sfx, voice } from './sfx.js';
+import { sfx, voice, sound } from './sfx.js';
 import { SPELLS, fitPath, densify, recognize, StrokeCapture, ACCEPT, MARGIN } from './gestures.js';
+import { CASTLE } from './castle.js';
 
 const dlg = $('#dialogue');
 
@@ -26,31 +27,11 @@ export function makeCtx(go) {
 
 // ---------- small bits ----------
 export function hudTitle(t) { $('#hud-title').textContent = t || ''; }
-
-const CASTLE = `<svg viewBox="0 0 1200 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-<defs><linearGradient id="snowA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ea6d6"/><stop offset=".35" stop-color="#4c6296"/><stop offset="1" stop-color="#1f2a52"/></linearGradient>
-<linearGradient id="snowB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c6d6f2"/><stop offset=".3" stop-color="#6f86ba"/><stop offset="1" stop-color="#2a376a"/></linearGradient>
-<radialGradient id="win" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient></defs>
-<path fill="#1a2750" opacity=".9" d="M0 400V250L90 196l70 44 110-92 96 80 60-40 120 96h320l90-84 84 60 96-92 110 104 74-44V400Z"/>
-<path fill="#c9d8f4" opacity=".5" d="M270 148l34 28-22-6-16 14-10-12-26 10zM990 136l30 28-18-8-14 12-10-12-20 6z"/>
-<path fill="url(#snowA)" d="M0 400V318Q150 280 300 304T600 284T900 312T1200 290V400Z"/>
-<g fill="#0c1430"><rect x="470" y="170" width="260" height="150"/><rect x="440" y="120" width="50" height="200"/><polygon points="430,122 465,48 500,122"/>
-<rect x="710" y="100" width="56" height="220"/><polygon points="700,102 738,18 776,102"/><rect x="570" y="92" width="60" height="100"/><polygon points="558,94 600,8 642,94"/>
-<rect x="380" y="205" width="70" height="115"/><polygon points="370,207 415,150 460,207"/><rect x="790" y="215" width="84" height="105"/>
-<path d="M790 215v-14h14v14h14v-14h14v14h14v-14h14v14h14v-14h0z"/><rect x="520" y="150" width="14" height="22"/><rect x="666" y="150" width="14" height="22"/></g>
-<g fill="#e4edfb"><path d="M465,48 L482,85 Q474,79 465,86 Q456,79 448,85 Z"/><path d="M738,18 L757,60 Q748,53 738,62 Q728,53 719,60 Z"/><path d="M600,8 L621,51 Q610,44 600,53 Q590,44 579,51 Z"/><path d="M415,150 L438,178 Q426,174 415,180 Q404,174 392,178 Z"/><path d="M470 170h260v5q-65 7-130 3t-130 1z"/><path d="M790 201h14v3h-14zM818 201h14v3h-14zM846 201h14v3h-14zM520 150h14v3h-14zM666 150h14v3h-14z"/></g>
-<path fill="none" stroke="#0a1024" stroke-width="1" d="M470 168Q600 190 730 168"/><circle cx="482" cy="171" r="2.6" fill="#ff6a5a" class="bulb b0"/><circle cx="505" cy="176" r="2.6" fill="#ffd98a" class="bulb b1"/><circle cx="528" cy="179" r="2.6" fill="#7fe0a0" class="bulb b2"/><circle cx="551" cy="180" r="2.6" fill="#ff6a5a" class="bulb b0"/><circle cx="574" cy="179" r="2.6" fill="#ffd98a" class="bulb b1"/><circle cx="626" cy="179" r="2.6" fill="#7fe0a0" class="bulb b2"/><circle cx="649" cy="180" r="2.6" fill="#ff6a5a" class="bulb b0"/><circle cx="672" cy="179" r="2.6" fill="#ffd98a" class="bulb b1"/><circle cx="695" cy="176" r="2.6" fill="#7fe0a0" class="bulb b2"/><circle cx="718" cy="171" r="2.6" fill="#ff6a5a" class="bulb b0"/>
-<g fill="url(#win)"><circle cx="461" cy="156" r="16"/><circle cx="738" cy="137" r="18"/><circle cx="738" cy="187" r="18"/><circle cx="600" cy="125" r="18"/><circle cx="512" cy="217" r="18"/><circle cx="564" cy="243" r="18"/><circle cx="644" cy="221" r="18"/><circle cx="694" cy="257" r="18"/><circle cx="412" cy="242" r="16"/><circle cx="830" cy="256" r="16"/><circle cx="600" cy="290" r="30"/></g>
-<g fill="#ffd98a"><rect x="458" y="150" width="7" height="12"/><rect x="734" y="130" width="8" height="14"/><rect x="734" y="180" width="8" height="14"/><rect x="596" y="118" width="8" height="14"/>
-<rect x="508" y="210" width="8" height="14"/><rect x="560" y="236" width="8" height="14"/><rect x="640" y="214" width="8" height="14"/><rect x="690" y="250" width="8" height="14"/><rect x="408" y="236" width="8" height="12"/><rect x="826" y="250" width="8" height="12"/>
-<path d="M590 320v-34q10-14 20 0v34z"/></g>
-<g transform="translate(60 330)"><polygon fill="#0b1a2b" points="0,-95 28,-52 13,-52 36,-19 19,-19 44,0 -44,0 -19,-19 -36,-19 -13,-52 -28,-52"/><path fill="#dfe9fb" opacity=".85" d="M0,-95 l15,23 q-8,-5 -15,0 q-8,5 -15,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-28,-52 q28,-11 57,0 q-28,-4 -57,0z M-36,-19 q36,-11 72,0 q-36,-4 -72,0z"/></g><g transform="translate(130 340)"><polygon fill="#0b1a2b" points="0,-70 21,-38 10,-38 27,-14 14,-14 32,0 -32,0 -14,-14 -27,-14 -10,-38 -21,-38"/><path fill="#dfe9fb" opacity=".85" d="M0,-70 l11,17 q-6,-4 -11,0 q-6,4 -11,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-21,-38 q21,-8 42,0 q-21,-3 -42,0z M-27,-14 q27,-8 53,0 q-27,-3 -53,0z"/></g><g transform="translate(215 345)"><polygon fill="#0b1a2b" points="0,-110 33,-61 15,-61 42,-22 22,-22 51,0 -51,0 -22,-22 -42,-22 -15,-61 -33,-61"/><path fill="#dfe9fb" opacity=".85" d="M0,-110 l18,26 q-9,-6 -18,0 q-9,6 -18,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-33,-61 q33,-13 66,0 q-33,-4 -66,0z M-42,-22 q42,-13 84,0 q-42,-4 -84,0z"/></g><g transform="translate(300 338)"><polygon fill="#0b1a2b" points="0,-62 19,-34 9,-34 24,-12 12,-12 29,0 -29,0 -12,-12 -24,-12 -9,-34 -19,-34"/><path fill="#dfe9fb" opacity=".85" d="M0,-62 l10,15 q-5,-3 -10,0 q-5,3 -10,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-19,-34 q19,-7 37,0 q-19,-2 -37,0z M-24,-12 q24,-7 47,0 q-24,-2 -47,0z"/></g><g transform="translate(905 338)"><polygon fill="#0b1a2b" points="0,-80 24,-44 11,-44 30,-16 16,-16 37,0 -37,0 -16,-16 -30,-16 -11,-44 -24,-44"/><path fill="#dfe9fb" opacity=".85" d="M0,-80 l13,19 q-6,-4 -13,0 q-6,4 -13,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-24,-44 q24,-10 48,0 q-24,-3 -48,0z M-30,-16 q30,-10 61,0 q-30,-3 -61,0z"/></g><g transform="translate(985 345)"><polygon fill="#0b1a2b" points="0,-118 35,-65 17,-65 45,-24 24,-24 54,0 -54,0 -24,-24 -45,-24 -17,-65 -35,-65"/><path fill="#dfe9fb" opacity=".85" d="M0,-118 l19,28 q-9,-6 -19,0 q-9,6 -19,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-35,-65 q35,-14 71,0 q-35,-5 -71,0z M-45,-24 q45,-14 90,0 q-45,-5 -90,0z"/></g><g transform="translate(1070 334)"><polygon fill="#0b1a2b" points="0,-72 22,-40 10,-40 27,-14 14,-14 33,0 -33,0 -14,-14 -27,-14 -10,-40 -22,-40"/><path fill="#dfe9fb" opacity=".85" d="M0,-72 l12,17 q-6,-4 -12,0 q-6,4 -12,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-22,-40 q22,-9 43,0 q-22,-3 -43,0z M-27,-14 q27,-9 55,0 q-27,-3 -55,0z"/></g><g transform="translate(1150 340)"><polygon fill="#0b1a2b" points="0,-100 30,-55 14,-55 38,-20 20,-20 46,0 -46,0 -20,-20 -38,-20 -14,-55 -30,-55"/><path fill="#dfe9fb" opacity=".85" d="M0,-100 l16,24 q-8,-5 -16,0 q-8,5 -16,0 z"/><path fill="#dfe9fb" opacity=".6" d="M-30,-55 q30,-12 60,0 q-30,-4 -60,0z M-38,-20 q38,-12 76,0 q-38,-4 -76,0z"/></g>
-<path fill="url(#snowB)" d="M0 400V352Q120 322 260 340T560 330T860 348T1200 326V400Z"/>
-<path fill="#eef4ff" opacity=".35" d="M0 352Q120 322 260 340T560 330T860 348T1200 326v6Q1040 338 860 356T560 338T260 348T0 362Z"/></svg>`;
 export function setBackdrop(name) {
   const b = $('#backdrop');
   b.className = name || '';
-  b.innerHTML = name === 'night' ? CASTLE : '';
+  // by night the castle is drawn in 3D (castle3d.js); the flat picture is only for a computer that cannot
+  b.innerHTML = name === 'night' && !document.body.dataset.gl ? CASTLE : '';
 }
 
 let bannerT = 0;
@@ -89,13 +70,51 @@ export function choice(ctx, { title, html, options, cls = '' }) {
 }
 
 // ---------- dialogue ----------
+// Recordings (media/<name>.mp3) played one after another, outside the dialogue box (a remark made while
+// the player is busy). Returns a function that stops them. Quiet if Sound is off or a file is missing.
+export function voiceOver(names) {
+  let a = null, stopped = false;
+  const go = k => {
+    if (stopped || k >= names.length) return;
+    a = sound.track(new Audio('media/' + names[k] + '.mp3'));
+    a.onended = a.onerror = () => go(k + 1);
+    a.play().catch(() => {});
+  };
+  go(0);
+  return () => { stopped = true; if (a) a.pause(); };
+}
+
+// A line is a string, or { text, voice: ['alderwick/hello', …] }: recordings in media/ played one after
+// another while the line is on screen (see alderwick.js). Going on to the next line stops the voice.
 function say(ctx, who, lines) {
   lines = [].concat(lines);
   return new Promise(res => {
     const sp = $('#dlg-speaker'), tx = $('#dlg-text'), nx = $('#dlg-next');
-    let i = 0, shown = 0, full = '';
-    const set = () => { full = lines[i]; shown = 0; sp.textContent = who; tx.textContent = ''; dlg.hidden = false; };
-    const finish = () => { dlg.hidden = true; off(); removeEventListener('keydown', key); nx.onclick = null; res(); };
+    let i = 0, shown = 0, full = '', clip = null, turn = 0, rate = 60;   // letters a second
+    const hush = () => { turn++; if (clip) { clip.pause(); clip = null; } };
+    const speak = names => {
+      hush();
+      const mine = turn;
+      const play = k => {
+        if (mine !== turn || k >= names.length || !ctx.alive) return;
+        const a = sound.track(new Audio('media/' + names[k] + '.mp3'));
+        clip = a;
+        a.onended = () => play(k + 1);
+        a.onerror = () => play(k + 1);
+        a.play().catch(() => {});
+      };
+      play(0);
+      // type the words at the pace they are spoken: the line's length over the recordings' total length
+      Promise.all(names.map(n => new Promise(r => { const m = new Audio(); m.preload = 'metadata'; m.onloadedmetadata = () => r(m.duration); m.onerror = () => r(0); m.src = 'media/' + n + '.mp3'; })))
+        .then(ds => { const t = ds.reduce((a, b) => a + b, 0); if (mine === turn && t > .5 && ds.every(Boolean)) rate = Math.max(8, full.length / (t * .92)); });
+    };
+    const set = () => {
+      const l = lines[i];
+      full = typeof l === 'string' ? l : l.text; shown = 0; rate = l && l.voice ? 16 : 60; sp.textContent = who; tx.textContent = ''; dlg.hidden = false;
+      if (l && l.voice) speak(l.voice); else hush();
+    };
+    const finish = () => { hush(); dlg.hidden = true; off(); removeEventListener('keydown', key); nx.onclick = null; res(); };
+    ctx.cleanups.push(hush);
     const next = () => {
       if (!ctx.alive) return;
       nx.blur();
@@ -107,7 +126,7 @@ function say(ctx, who, lines) {
       if ((e.code === 'Space' || e.code === 'Enter') && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); next(); }
     };
     const off = ctx.onUpdate(dt => {
-      if (shown < full.length) { shown = Math.min(full.length, shown + dt * 60); tx.textContent = full.slice(0, Math.floor(shown)); }
+      if (shown < full.length) { shown = Math.min(full.length, shown + dt * rate); tx.textContent = full.slice(0, Math.floor(shown)); }
     });
     addEventListener('keydown', key);
     ctx.cleanups.push(() => removeEventListener('keydown', key));

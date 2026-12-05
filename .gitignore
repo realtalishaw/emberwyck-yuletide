@@ -10,3 +10,11 @@ dist/
 .netlify/
 .claude/
 .DS_Store
+
+# Blender: rendered frames and saved scenes are rebuilt from the scripts in blender/
+blender/frames/
+blender/out/
+__pycache__/
+audio/.elevenlabs-key
+audio/audition-*.mp3
+audio/sample-*.mp3

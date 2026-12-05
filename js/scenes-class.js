@@ -115,8 +115,8 @@ async function charms(ctx) {
   await ctx.say(Q, [
     'Welcome, welcome! Wands out, sleeves up.',
     'A charm is two things at once: a shape drawn with the wand, and a word spoken as if you mean it.',
-    byMouse() ? 'I shall chalk each shape on the board. Click the glowing dot, follow the line, and say the incantation aloud. Three clean castings and the charm is yours.'
-      : 'I shall chalk each shape on the board. Touch the glowing dot with the tip of your wand, follow the line, and say the incantation aloud. Three clean castings and the charm is yours.',
+    byMouse() ? 'I shall chalk each shape on the board. Click the glowing dot and follow the line. Three clean castings and the charm is yours.'
+      : 'I shall chalk each shape on the board. Touch the glowing dot with the tip of your wand and follow the line. Three clean castings and the charm is yours.',
   ]);
   await teach(ctx, 'candelume', effects.candelume, stats);
   await ctx.say(Q, ['Lovely. Now something with a little lift to it. On the desk in front of you is a feather.']);

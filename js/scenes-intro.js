@@ -1,4 +1,4 @@
-// Title, acceptance letter, the wand shop (quiz + camera fitting), the school
+// Title, how to play, the wand shop (quiz + camera fitting), the school
 // timetable, and graduation.
 import { $, el, esc, save, records, gradeOf, doses, clamp, pick } from './core.js';
 import { fx } from './fx.js';
@@ -6,7 +6,10 @@ import { world } from './world.js';
 import * as tracker from './tracker.js';
 import { wand } from './tracker.js';
 import { sfx } from './sfx.js';
-import { hudTitle, setBackdrop, banner, choice, reach } from './ui.js';
+import { hudTitle, setBackdrop, banner, choice, reach, voiceOver } from './ui.js';
+import { storefront, shopfloor, wandBox, boxTip, glint, mishap, blaze } from './shop.js';
+import { LINES, line, WOOD_KEY, CORE_KEY } from './alderwick.js';
+import { playArt } from './play-art.js';
 import { HOUSES, HOUSE_IDS, houseOf, crestSVG, classAward, CLASS_WORTH, ADVANCED_MARK, treeSVG, treeLights } from './school.js';
 
 const SCHOOL = 'Emberwyck Academy';
@@ -19,9 +22,9 @@ const WOODS = {
   C: { name: 'Ebony', hex: 0x2f272c, note: 'a wood that favours the sharp and resourceful' },
 };
 const CORES = {
-  B: { name: 'dragon heartstring', spark: '#ffb070' },
-  W: { name: 'phoenix feather', spark: '#ffe08a' },
-  K: { name: 'unicorn hair', spark: '#d6ecff' },
+  B: { name: 'hearthfire ember', spark: '#ffb070' },
+  W: { name: 'midwinter starlight', spark: '#ffe08a' },
+  K: { name: 'snow-owl feather', spark: '#d6ecff' },
   C: { name: 'nightjar feather', spark: '#d3b0ff' },
 };
 // The Lantern's questions at the Sorting. Each answer leans toward one house: B Emberhart, W Quillmoor, K Hearthwell, C Duskthorn.
@@ -51,9 +54,9 @@ const wandLabel = w => `${w.wood} and ${w.core}, ${w.length} inches`;
 // ---------- getting ready to play ----------
 // Three ways to play: with a finger or a wand (both through the webcam), or with the mouse (no camera).
 const WAYS = [
-  { id: 'finger', title: 'With your finger', text: 'Point at your webcam — your finger is the wand. No props needed.' },
-  { id: 'wand', title: 'With a wand', text: 'Wave a stick, pencil, chopstick or toy wand at your webcam.' },
-  { id: 'mouse', title: 'With the mouse', text: 'No camera at all. The pointer is your wand.' },
+  { id: 'finger', title: 'Finger', text: 'Point at your webcam', camera: true },
+  { id: 'wand', title: 'Wand', text: 'Wave any stick or pencil', camera: true },
+  { id: 'mouse', title: 'Mouse', text: 'Just move the pointer', camera: false },
 ];
 const cameraOn = () => wand.mode === 'camera';
 const fingerOn = () => cameraOn() && wand.style === 'finger';
@@ -116,26 +119,38 @@ export function cameraTrouble(e) {
 
 // ---------- title ----------
 async function title(ctx) {
-  setBackdrop('night'); world.clear(); hudTitle('');
+  setBackdrop('night'); world.night('title'); hudTitle('');
   const d = save.data;
+  // Begin: first how you would like to play (three moving pictures to choose from), then the letter (arrival.js).
   const startNew = () => {
-    wrap.remove();
-    const input = el('input', { class: 'name-input', type: 'text', maxlength: '24', placeholder: 'Your name', autocomplete: 'off', spellcheck: 'false' });
-    const goBtn = el('button', { class: 'btn', text: 'Send for my letter' });
-    const submit = () => {
-      const name = input.value.trim();
-      if (!name) { input.focus(); return; }
-      sfx.unlock(); sfx.click();
-      save.reset(); save.data.name = name; save.store();
-      ctx.go('letter');
+    wrap.remove(); world.night('aside');
+    const pick = async way => {
+      if (wand.mode === 'none') tracker.prefer(way); else await switchPlay(way);
+      for (const b of cards.children) b.setAttribute('aria-pressed', String(b.dataset.way === wand.play));
     };
-    goBtn.onclick = submit;
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
-    ctx.ui.append(el('div', { class: 'panel parchment center-panel' },
-      el('h2', { text: 'The Register of New Students' }),
-      el('div', { class: 'panel-body', html: '<p>Every student signs the register before term. What name shall the quill write?</p>' }),
-      input, el('div', { class: 'row' }, goBtn)));
-    input.focus();
+    const cards = el('div', { class: 'choose-cards', role: 'group', 'aria-label': 'How would you like to play?' }, WAYS.map(w => el('button', {
+      class: 'pick', 'data-way': w.id, 'aria-pressed': String(w.id === wand.play), 'aria-label': `${w.title}. ${w.text}. ${w.camera ? 'Uses your webcam.' : 'No camera.'}`,
+      onclick: () => { sfx.unlock(); sfx.click(); pick(w.id); },
+    },
+      el('span', { class: 'pick-art', html: playArt(w.id) }),
+      el('span', { class: 'pick-cam' + (w.camera ? '' : ' off'), html: `<svg viewBox="0 0 18 12" width="15" height="10" aria-hidden="true"><rect x="1" y="1.500" width="11" height="9" rx="2.200" fill="currentColor"/><path d="M12.500 5 17 2.200v7.600L12.500 7z" fill="currentColor"/></svg>${w.camera ? 'Webcam' : 'No camera'}` }),
+      el('span', { class: 'pick-text' }, el('b', { text: w.title }), el('span', { text: w.text })))));
+    const screen = el('div', { class: 'choose' },
+      el('h2', { class: 'foil', text: 'How would you like to play?' }),
+      cards,
+      el('p', { class: 'choose-note' }, 'You can switch at any time. The camera picture never leaves your computer.',
+        records.shared ? el('details', { class: 'privacy' },
+          el('summary', { text: 'How your information is used' }),
+          el('ul', {},
+            el('li', { text: 'Your game is saved in this browser.' }),
+            el('li', { text: 'If you ask for a student pass, the school keeps a copy too.' }),
+            el('li', { text: 'Your house and points join the shared House Cup.' }),
+            el('li', { text: 'Your name is shared only if you post your score.' }),
+            el('li', { text: 'The camera picture never leaves your computer.' }))) : null),
+      el('div', { class: 'row' },
+        el('button', { class: 'btn', text: 'Continue', onclick: () => { sfx.unlock(); sfx.click(); ctx.go('letter'); } }),
+        el('button', { class: 'btn ghost', text: 'Back', onclick: () => { sfx.click(); ctx.go('title'); } })));
+    ctx.ui.append(screen);
   };
   // a student pass brings a game here from another computer
   const showPass = () => {
@@ -163,85 +178,30 @@ async function title(ctx) {
       el('div', { class: 'row' }, fetchBtn, el('button', { class: 'btn ghost', text: 'Back', onclick: () => { sfx.click(); ctx.go('title'); } }))));
     input.focus();
   };
-  // other students saved in the school's records (the database) can be picked up from here
-  const others = el('div', { class: 'others' });
-  records.students().then(list => {
-    if (!ctx.alive || !Array.isArray(list)) return;
-    const rest = list.filter(s => s.id !== d.id || !d.done.letter).slice(0, 6);
-    if (!rest.length) return;
-    others.append(el('span', { text: d.done.letter ? 'Other students:' : 'Saved students:' }), ...rest.map(s => el('button', {
-      class: 'chip-btn', text: s.name + (HOUSES[s.house] ? ` · ${HOUSES[s.house].name}` : ''),
-      onclick: async () => {
-        sfx.unlock(); sfx.click();
-        const got = await records.student(s.id);
-        if (!got || !ctx.alive) { banner('That student’s record could not be opened.', 2600); return; }
-        save.adopt(got); save.store();
-        ctx.go('title');
-      },
-    })));
-  });
   const cont = async () => {
-    sfx.unlock(); sfx.click(); wrap.remove();
+    sfx.unlock(); sfx.click(); wrap.remove(); world.night('aside');
     await ensureCamera(ctx);
     if (d.calib && cameraOn()) tracker.setOffset(d.calib);
     applyWand();
     // only a real wand needs measuring again; a finger or the pointer is where it is
     ctx.go(cameraOn() && wand.style === 'wand' && !d.calib ? 'wandshop' : 'hub', { recal: true });
   };
-  const pick = async way => {
-    if (wand.mode === 'none') tracker.prefer(way); else await switchPlay(way);
-    for (const b of ways.children) b.setAttribute('aria-pressed', String(b.dataset.way === wand.play));
-  };
-  const ways = el('div', { class: 'ways', role: 'group', 'aria-label': 'How would you like to play?' }, WAYS.map(w => el('button', {
-    class: 'way', 'data-way': w.id, 'aria-pressed': String(w.id === wand.play),
-    onclick: () => { sfx.unlock(); sfx.click(); pick(w.id); },
-  }, el('b', { text: w.title }), el('span', { text: w.text }))));
+  // The welcome: the school's name, the Yuletide Ball, and a way in. Everything else waits until you begin.
   const wrap = el('div', { class: 'title-wrap' },
-    el('div', { class: 'crest', html: '<svg viewBox="0 0 100 118" width="96"><path d="M50 4 92 18v38c0 26-18 42-42 50C26 98 8 82 8 56V18Z" fill="#123b2c" stroke="#e8c36a" stroke-width="3"/><path d="M50 12 84 23v33c0 21-14 34-34 41Z" fill="#1c5a41" opacity=".55"/><path d="M50 24c9 12 15 19 15 30a15 15 0 0 1-30 0c0-6 3-10 7-14 0 6 2 9 5 9 4 0 5-9 3-25Z" fill="#f1cf7c"/><path d="M50 40c4 6 7 10 7 15a7 7 0 0 1-14 0c0-3 1-5 3-7 0 3 1 4 2 4 2 0 3-4 2-12Z" fill="#fff6cf"/><g transform="translate(18 76) scale(1)"><path fill="#1f6a48" d="M30 14c-3-9-11-9-13-16-4 4-10 1-13 5 2 4-2 8 1 12 4 0 5 6 10 5 3-4 9-1 15-6z"/><path fill="#288257" d="M33 14c3-9 11-9 13-16 4 4 10 1 13 5-2 4 2 8-1 12-4 0-5 6-10 5-3-4-9-1-15-6z"/><circle cx="31.5" cy="17" r="4.6" fill="#d5283a"/><circle cx="26" cy="22" r="4.2" fill="#b81c2d"/><circle cx="36" cy="23" r="4.4" fill="#c8222f"/><circle cx="30" cy="15.6" r="1.2" fill="#ffb3b3"/></g></svg>' }),
-    el('h1', { class: 'foil title', text: SCHOOL }),
-    el('p', { class: 'subtitle', text: 'The Yuletide Term' }),
-    el('p', { class: 'tagline', text: 'A holiday adventure, played with a wave of your wand.' }),
-    el('p', { class: 'ways-head', text: 'How would you like to play?' }),
-    ways,
-    el('p', { class: 'ways-note', text: 'For a desktop or laptop. You can change your mind at any time, from the top of the screen.' }),
-    el('div', { class: 'row' },
-      d.done.letter ? el('button', { class: 'btn', text: `Continue as ${d.name}`, onclick: () => (d.done.wand ? cont() : (sfx.unlock(), ctx.go('wandshop'))) }) : null,
-      el('button', { class: 'btn' + (d.done.letter ? ' ghost' : ''), text: d.done.letter ? 'New student' : 'Begin', onclick: () => { sfx.unlock(); sfx.click(); startNew(); } }),
-      el('button', { class: 'btn ghost', text: 'I have a student pass', onclick: () => { sfx.unlock(); sfx.click(); wrap.remove(); showPass(); } })),
-    others,
-    records.shared ? el('p', { class: 'title-fine', text: 'Your game is saved in this browser, and kept by the school too if you ask for a student pass. Your house and points join the shared House Cup; your name is shared only if you post your score. The camera picture never leaves your computer.' }) : null);
+    el('div', { class: 'title-top' },
+      el('h1', { class: 'foil title', text: SCHOOL }),
+      el('p', { class: 'subtitle', text: 'The Yuletide Ball' })),
+    el('div', { class: 'title-bottom' },
+      el('div', { class: 'row' },
+        d.done.letter
+          ? el('button', { class: 'btn', text: `Continue as ${d.name}`, onclick: () => (d.done.wand ? cont() : (sfx.unlock(), ctx.go('wandshop'))) })
+          : el('button', { class: 'btn', text: 'Begin', onclick: () => { sfx.unlock(); sfx.click(); startNew(); } }),
+        el('button', { class: 'btn ghost', text: 'I have a student pass', onclick: () => { sfx.unlock(); sfx.click(); wrap.remove(); world.night('aside'); showPass(); } })),
+      d.done.letter ? el('button', { class: 'title-link', text: 'Start a new student', onclick: () => { sfx.unlock(); sfx.click(); startNew(); } }) : null));
   ctx.ui.append(wrap);
 }
 
-// ---------- acceptance letter ----------
-async function letter(ctx) {
-  setBackdrop('night'); world.clear(); hudTitle('');
-  const name = save.data.name || 'New Student';
-  const env = el('button', { class: 'envelope', 'aria-label': 'Open the letter' },
-    el('span', { class: 'env-flap' }),
-    el('span', { class: 'env-address', html: `${esc(name)}<br><i>The Chair in Front of the Glowing Screen</i>` }),
-    el('span', { class: 'env-seal', text: 'E' }));
-  const hint = el('p', { class: 'env-hint', text: 'A snowy raven drops something on your desk. Break the seal.' });
-  const wrap = el('div', { class: 'letter-wrap' }, env, hint);
-  ctx.ui.append(wrap);
-  await new Promise(res => { env.onclick = () => { sfx.unlock(); sfx.page(); env.classList.add('open'); setTimeout(res, 650); }; });
-  if (!ctx.alive) return;
-  wrap.remove(); sfx.chime();
-  const accept = el('button', { class: 'btn', text: 'Accept my place' });
-  ctx.ui.append(el('article', { class: 'panel parchment letter' },
-    el('header', { html: `<div class="letter-crest">E</div><h2>${SCHOOL.toUpperCase()}</h2><p class="sub">The Yuletide Term</p><p class="head">Headmistress: Professor Isolde Marrowmere</p>` }),
-    el('div', { class: 'letter-body', html: `
-<p>Dear ${esc(name)},</p>
-<p>It is my great pleasure to tell you that a seat has been saved for you at ${SCHOOL} for the <b>Yuletide Term</b>. The castle is under snow, the halls are hung with pine, and each of our four houses has put up its tree.</p>
-<p>Every house point won this term lights a house’s tree a little more, and the house with the brightest tree at the Midwinter Feast takes the <b>House Cup</b>. Students everywhere are playing for the same cup, at the same time. Do not let your house down.</p>
-<p>Before term begins you will need to be fitted for <b>a wand</b> at Alderwick’s, on Lantern Row. ${wand.play === 'finger' ? 'Bring your wand hand' : wand.play === 'wand' ? 'Bring something wand-shaped from home' : 'Bring a steady hand'} — ${MAKER} will do the rest.</p>
-<p>Your timetable is as follows:</p>
-<ol><li><b>Charms</b> — wand shapes and the words that go with them</li><li><b>Potions</b> — measuring, pouring, and stirring the right way round</li><li><b>Duelling and Defence</b> — frost shields, snow bolts, and the proper way to duel</li><li><b>Flying</b> — over the snow by broom, and through the rings</li></ol>
-<p>Students who pass the first three may sit their <b>C.R.O.W.</b> (Certified Rank of Ordinary Wizardry) examination and, with luck, graduate.</p>
-<p>Yours in magic and mince pies,</p><p class="sig">Thistle Underhill</p><p class="fine">Deputy Headmistress</p>` }),
-    el('div', { class: 'row' }, accept)));
-  accept.onclick = () => { sfx.click(); save.data.done.letter = true; save.store(); ctx.go('wandshop'); };
-}
+// (The acceptance letter and the school list are in arrival.js.)
 
 // ---------- wand shop ----------
 function runQuiz(ctx, who = 'The Lantern asks') {
@@ -275,12 +235,13 @@ function chooseWand(name) {
 
 // The fitting: touch the wand tip to three stars in the mirror. Each touch tells
 // us where the tip is relative to the hand, which is all the tracking needs.
-async function fitting(ctx, tries) {
+async function fitting(ctx, tries, hooks = null) {
   const cv = el('canvas', { class: 'mirror', width: 640, height: 480 });
-  const head = el('h3'), body = el('p'), tip = el('p', { class: 'fine' });
+  const head = el('h3'), said = el('p', { class: 'said' }), body = el('p'), tip = el('p', { class: 'fine' });
   const wandArt = el('div', { class: 'wand-art-wrap' });
-  const side = el('div', { class: 'panel parchment mirror-side' }, head, wandArt, body, tip);
-  const wrap = el('div', { class: 'mirror-wrap' }, el('div', { class: 'mirror-frame' }, cv), side);
+  const side = el('div', { class: 'panel parchment mirror-side' }, head, said, wandArt, body, tip);
+  const wrap = el('div', { class: 'mirror-wrap' + (hooks ? ' in-shop' : '') }, el('div', { class: 'mirror-frame' }, cv), side);
+  const card = { said, body, tip };
   ctx.ui.append(wrap);
   const g = cv.getContext('2d'), video = $('#cam');
   const targets = [[.5, .3], [.32, .42], [.68, .42]];
@@ -295,12 +256,16 @@ async function fitting(ctx, tries) {
   const off = ctx.onUpdate(dt => {
     age += dt;
     if (told && toldFor !== wand.play) { told(); hold = 0; acc = { a: 0, b: 0, c: [0, 0, 0], n: 0 }; }
+    // in the shop without a camera there is no mirror: the stars hang in the air over the counter
+    const bare = !!hooks && wand.mode !== 'camera';
+    if (wrap.classList.contains('bare') !== bare) wrap.classList.toggle('bare', bare);
     g.save();
     if (wand.mode === 'camera' && video.readyState >= 2) { g.translate(640, 0); g.scale(-1, 1); g.drawImage(video, 0, 0, 640, 480); }
+    else if (bare) g.clearRect(0, 0, 640, 480);
     else { const gr = g.createLinearGradient(0, 0, 640, 480); gr.addColorStop(0, '#2a2433'); gr.addColorStop(1, '#0e0b14'); g.fillStyle = gr; g.fillRect(0, 0, 640, 480); }
     g.restore();
-    g.fillStyle = 'rgba(24,8,12,.22)'; g.fillRect(0, 0, 640, 480);
-    if (glowT > 0) { glowT -= dt; g.fillStyle = glowColor; g.globalAlpha = clamp(glowT, 0, 1) * .45; g.fillRect(0, 0, 640, 480); g.globalAlpha = 1; }
+    if (!bare) { g.fillStyle = 'rgba(24,8,12,.22)'; g.fillRect(0, 0, 640, 480); }
+    if (glowT > 0) { glowT -= dt; if (!bare) { g.fillStyle = glowColor; g.globalAlpha = clamp(glowT, 0, 1) * .45; g.fillRect(0, 0, 640, 480); g.globalAlpha = 1; } }
 
     const h = wand.hand;
     let mx = 0, my = 0;
@@ -356,14 +321,17 @@ async function fitting(ctx, tries) {
   });
 
   const react = [
-    { text: 'A shelf of wand boxes shoots across the shop. “No, no — definitely not.”', color: '#ff5a4a', sound: 'boom' },
-    { text: 'The lamps flicker and a vase cracks. “Closer… but it isn’t sure about you.”', color: '#7fb0ff', sound: 'fizz' },
-    { text: 'Warm light pours from the tip and every candle in the shop leans toward you. “Ah. There we are.”', color: '#ffe08a', sound: 'success' },
+    { text: 'A whole shelf of wand boxes bursts across the shop.', color: '#ff5a4a', sound: 'boom' },
+    { text: 'The lamps stutter, and every order slip in the shop takes flight.', color: '#7fb0ff', sound: 'fizz' },
+    { text: 'Warm light pours from the tip, and every lamp in the shop blazes up.', color: '#ffe08a', sound: 'success' },
   ];
   for (let i = 0; i < 3; i++) {
     const w = tries[i];
     head.textContent = `Wand ${i + 1} of 3`;
-    wandArt.innerHTML = wandSVG(w.hex, 240);
+    said.textContent = '';
+    const boxed = hooks ? await hooks.onTry(i, w, card) : false;      // its box opens on the counter
+    if (!ctx.alive) return null;
+    wandArt.innerHTML = boxed ? '' : wandSVG(w.hex, 240);
     told = () => {
       body.innerHTML = `<b>${esc(w.wood)}</b> and ${esc(w.core)}.<br>Touch ${fingerOn() ? 'your <b>fingertip</b>' : cameraOn() ? 'the <b>tip of your wand</b>' : 'the <b>pointer</b>'} to the glowing star in the mirror, and hold it perfectly still until the ring closes.`;
       tip.textContent = fingerOn() ? 'Point with one finger, as if it were the wand, and keep your whole hand in the picture. The gold line is the finger the mirror is following.'
@@ -375,8 +343,10 @@ async function fitting(ctx, tries) {
     paused = false;
     await new Promise(r => { step = r; });
     told = null;
-    sfx[react[i].sound](); glowT = 1; glowColor = react[i].color;
+    if (!hooks || i === 2) sfx[react[i].sound]();             // in the shop, a wrong wand's sounds come with its mishap
+    glowT = 1; glowColor = react[i].color;
     body.textContent = react[i].text; tip.textContent = '';
+    if (hooks) { await hooks.onReact(i, w, card); continue; }
     if (i === 2) { const r = cv.getBoundingClientRect(); fx.sparkle(r.left + r.width / 2, r.top + r.height * .4, { n: 80, speed: 380, life: 1.6, color: w.spark }); }
     await ctx.wait(i === 2 ? 2.6 : 2.2);
   }
@@ -392,43 +362,103 @@ async function fitting(ctx, tries) {
 async function wandshop(ctx, params = {}) {
   setBackdrop('shop'); world.clear(); hudTitle('Lantern Row · Alderwick’s Wands');
   const d = save.data;
+  const stage = el('div', { class: 'arrival shop' });
+  ctx.ui.append(stage);
+  let hush = () => {};                                      // Mr. Alderwick's remarks during the fitting
+  ctx.cleanups.push(() => hush());
+  const say = (k, show) => { hush(); hush = voiceOver(line(k).voice); if (show) show.textContent = LINES[k]; };
+
+  // Outside on Lantern Row, then in through the door (not when you come back to have it fitted again).
+  const flash = params.recal ? null : await storefront(ctx, stage);
+  if (!ctx.alive) return;
+  const shop = await shopfloor(ctx, stage);                 // the inside of the shop (null if it has not been rendered)
+  if (!ctx.alive) return;
+  if (flash) { flash.classList.remove('on'); setTimeout(() => flash.remove(), 700); }
+
   if (!params.recal) {
     d.wand = chooseWand(d.name || 'x'); save.store();
-    await ctx.say(MAKER, [
-      `Ah — ${d.name || 'a new student'}. I had a feeling about today.`,
-      'I shall not ask you a single question. A wand chooses its owner, and it has usually made up its mind before the shop bell stops ringing.',
-      'I have three in mind. Let us see which of them agrees with you.',
-    ]);
-    if (wand.play === 'finger') await ctx.say(MAKER, ['An Alderwick wand answers to the hand, not the grip. Point one finger as though you already held it — where your finger points, the wand will follow.']);
+    await ctx.say(MAKER, [line('hello'), line('noQuestions'), line('three')]);
+    if (wand.play === 'finger') await ctx.say(MAKER, [line('finger')]);
   } else if (!d.wand) d.wand = chooseWand(d.name || 'x');
   await ensureCamera(ctx);
 
-  const decoys = Object.values(WOODS).filter(w => w.name !== d.wand.wood);
-  const cores = Object.values(CORES).filter(c => c.name !== d.wand.core);
+  // the two wrong wands: any two of the other woods and cores, so they differ from one fitting to the next
+  const shuffled = list => list.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+  const decoys = shuffled(Object.values(WOODS).filter(w => w.name !== d.wand.wood));
+  const cores = shuffled(Object.values(CORES).filter(c => c.name !== d.wand.core));
   const tries = [
     { wood: decoys[0].name, hex: decoys[0].hex, core: cores[0].name, spark: cores[0].spark },
     { wood: decoys[1].name, hex: decoys[1].hex, core: cores[1].name, spark: cores[1].spark },
     d.wand,
   ];
+  // In the shop, each wand comes out of its own box on the counter and into your hand (drawn in 3D over
+  // the shop, as in class). You test it with a flick: the wrong ones sputter and make a mess of the place;
+  // the right one rises straight up in your hand, blazing, and lights the whole shop.
+  let box = null, sparkle = () => {}, unblaze = () => {};
+  if (shop) {
+    world.set('hand'); world.showWand(false, 0);
+    ctx.cleanups.push(() => { if (world.name === 'hand') world.clear(); });
+  }
+  const hex = c => new world.THREE.Color(c).getHex();
+  const hooks = shop && {
+    async onTry(i, w, card) {
+      unblaze(); unblaze = () => {};
+      world.raiseWand(false); world.showWand(false);                 // the last one goes back in its box
+      say('try' + (i + 1), card.said);
+      sparkle(); box = await wandBox(ctx, stage, w.wood, box, shop); sparkle = glint(ctx, box, w.spark);
+      // it floats up out of its box… and into your hand
+      if (box) await ctx.wait(2.1);
+      if (!ctx.alive) return false;
+      const from = box ? box.getBoundingClientRect() : null;
+      sparkle(); sparkle = () => {};
+      world.holdWand(w.hex, hex(w.spark)); world.showWand(true, 0);
+      if (from) {
+        const n = boxTip(box) || [from.left + from.width / 2, from.top + from.height * .4], to = [innerWidth * .78, innerHeight * .82];
+        for (let k = 0; k <= 8; k++) setTimeout(() => fx.sparkle(n[0] + (to[0] - n[0]) * k / 8, n[1] + (to[1] - n[1]) * k / 8, { n: 6, speed: 50, life: .8, size: 2, color: w.spark }), k * 30);
+        box.classList.add('gone');
+      }
+      sfx.chime();
+      await ctx.wait(.4);
+      return !!box;
+    },
+    async onReact(i, w, card) {
+      // the test: a flick of the wrist
+      world.flickWand(i < 2 ? 1 : 1.2, i < 2);
+      if (i < 2) setTimeout(() => sfx.misfire(i ? .7 : 1), 160); else sfx.cast();
+      await ctx.wait(i < 2 ? .5 : .22);                              // a wrong one sputters for a beat… then the shop goes
+      const tip = world.wandTip();
+      if (tip) fx.sparkle(tip.x, tip.y, i < 2 ? { n: 14, speed: 160, life: .6, size: 2, grav: 200, color: i ? '#7fb0ff' : '#ff6a4a' } : { n: 40, speed: 300, life: 1.2, color: w.spark });
+      say(['no1', 'no2', 'yes'][i], card.said);
+      if (i < 2) { await Promise.all([mishap(ctx, stage, shop, i ? 'papers' : 'boxes'), ctx.wait(2.4)]); return; }
+      // the one: up it goes, and the light pours out of it
+      world.raiseWand(true);
+      await ctx.wait(.45);
+      const top = world.wandTip() || { x: innerWidth / 2, y: innerHeight * .4 };
+      const undo = blaze(ctx, stage, shop, [top.x, top.y], w.spark, () => world.wandTip());
+      unblaze = () => { undo(); world.raiseWand(false); };
+      sfx.fanfare();
+      await ctx.wait(3.4);
+    },
+  };
+  ctx.cleanups.push(() => { sparkle(); unblaze(); });
+
   for (let attempt = 0; ; attempt++) {
     tracker.setOffset(null);
-    const fit = await fitting(ctx, tries);
+    const fit = await fitting(ctx, tries, hooks);
+    if (!ctx.alive || !fit) return;
     if (fit.spread > 1.1 && attempt < 1 && wand.mode === 'camera') {
-      await ctx.say(MAKER, ['It wobbled a good deal between tries. Hold it the same way each time — once more, from the top.']);
+      await ctx.say(MAKER, [line('wobble')]);
       continue;
     }
     tracker.setOffset(fit.offset); applyWand();
     if (cameraOn()) { d.calib = fit.offset; save.store(); }           // a fitting done with the mouse measures nothing about the camera
-    if (wand.mode === 'camera' && wand.style === 'wand' && !fit.seen) {
-      await ctx.say(MAKER, [
-        'I could feel the wand in your hand, but the mirror could not pick it out from what is behind you. It will follow your hand for now, and take up the wand itself whenever it can see it.',
-        'A wand that stands out — lighter or darker than the wall behind you — or a plainer background will serve you better. You can have it fitted again whenever you like.',
-      ]);
-    }
-    await ctx.say(MAKER, [
-      `${d.wand.wood} and ${d.wand.core}, ${d.wand.length} inches — ${d.wand.note}. The wand has chosen you.`,
-      'Now give it a wave. Catch the four lights with the tip of your wand.',
-    ]);
+    if (wand.mode === 'camera' && wand.style === 'wand' && !fit.seen) await ctx.say(MAKER, [line('unseen1'), line('unseen2')]);
+    // the wand that chose you, read out: its wood, its core, and the verdict
+    const named = WOOD_KEY[d.wand.wood] && CORE_KEY[d.wand.core]
+      ? line([WOOD_KEY[d.wand.wood], CORE_KEY[d.wand.core], 'chosen'])
+      : `${d.wand.wood} and ${d.wand.core} — ${d.wand.note}. The wand has chosen you.`;
+    await ctx.say(MAKER, [named, line('wave')]);
+    unblaze(); unblaze = () => {};
     const again = el('button', { class: 'btn ghost small corner-btn', 'data-wand': true, text: 'It feels off — fit it again' });
     ctx.ui.append(again);
     let redo = false;
@@ -441,15 +471,15 @@ async function wandshop(ctx, params = {}) {
   }
   d.done.wand = true; save.store();
   sfx.success();
-  if (!params.recal) await ctx.say(MAKER, [cameraOn() ? 'Splendid. One last thing: you can press any button in this game by holding your wand over it. Off to school with you.' : 'Splendid. One last thing: your pointer is the wand now — click any button to press it. Off to school with you.']);
+  if (!params.recal) await ctx.say(MAKER, [line(cameraOn() ? 'byeCamera' : 'byeMouse')]);
   ctx.go(d.house ? 'hub' : 'sorting');
 }
 
 // ---------- the Sorting ----------
 // At school, not in the shop: the Lantern of Four Flames asks five questions and names a house.
 async function sorting(ctx) {
-  setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · The Sorting`);
-  const d = save.data, HM = 'Headmistress Marrowmere';
+  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · The Sorting`);
+  const d = save.data, HM = 'Headmaster Marrowmere';
   const flame = el('i');
   const lantern = el('div', { class: 'lantern' }, el('span', { class: 'lantern-top' }), el('div', { class: 'lantern-glass' }, flame), el('span', { class: 'lantern-foot' }));
   ctx.ui.append(lantern);
@@ -487,7 +517,7 @@ async function sorting(ctx) {
 async function hub(ctx) {
   const d = save.data;
   if (!d.house) { ctx.go('sorting'); return; }            // students from before the Sorting existed are sorted now
-  setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · Great Hall`);
+  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Great Hall`);
   $('#btn-recal').hidden = false; $('#btn-pass').hidden = false;
   ctx.cleanups.push(() => { $('#btn-recal').hidden = true; $('#btn-pass').hidden = true; });
   const h = houseOf(d), g = id => d.grades[id] || 0, top = id => g(id) >= ADVANCED_MARK;
@@ -548,7 +578,7 @@ async function hub(ctx) {
 
 // ---------- graduation ----------
 async function graduation(ctx) {
-  setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · Graduation`);
+  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Graduation`);
   const d = save.data, ex = d.exam || { score: 0, grade: 'Passable' };
   sfx.fanfare();
   const rows = [['Charms', d.grades.charms], ['Potions', d.grades.potions], ['Duelling and Defence', d.grades.dada]]
@@ -562,7 +592,7 @@ async function graduation(ctx) {
     el('p', { class: 'dip-line', html: `bearer of a wand of ${esc(d.wand ? wandLabel(d.wand) : 'unknown make')},<br>has completed the first-year course and earned the rank of` }),
     el('h3', { class: 'dip-rank', text: `C.R.O.W. — ${ex.grade}` }),
     el('table', { class: 'dip-table', html: rows + `<tr><td>Examination score</td><td>${ex.score}</td></tr>` }),
-    el('p', { class: 'sig', text: 'Isolde Marrowmere' }), el('p', { class: 'fine', text: 'Headmistress' }),
+    el('p', { class: 'sig', text: 'Ambrose Marrowmere' }), el('p', { class: 'fine', text: 'Headmaster' }),
     el('p', { class: 'dip-line noprint', html: d.house ? `${crestSVG(d.house, 26)} <b>${HOUSES[d.house].name}</b> · ${d.points} house points earned` : '' }),
     el('div', { class: 'row noprint' },
       el('button', { class: 'btn', 'data-wand': true, text: d.posted ? 'See the leaderboard' : 'Post my score on the leaderboard', onclick: async () => { sfx.click(); d.posted = true; save.store(); await records.flush(); ctx.go('cup', { from: 'graduation' }); } }),
@@ -580,7 +610,7 @@ async function graduation(ctx) {
 // ---------- the House Cup and the honours board ----------
 // Read from the school's records (the database): every student's house points, and posted C.R.O.W. scores.
 async function cup(ctx, params = {}) {
-  setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · Trophy Room`);
+  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Trophy Room`);
   const d = save.data;
   await records.flush();
   const b = await records.board();
@@ -641,7 +671,7 @@ async function cup(ctx, params = {}) {
 // A short code that picks this game up on another computer. Asking for one is what sends the game
 // to the school's records; until then it lives only in this browser.
 async function pass(ctx) {
-  setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · Records Office`);
+  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Records Office`);
   const d = save.data;
   const back = () => el('button', { class: 'btn ghost', 'data-wand': true, text: 'Back to the Great Hall', onclick: () => { sfx.click(); ctx.go('hub'); } });
   const show = () => {
@@ -677,5 +707,5 @@ async function pass(ctx) {
   show();
 }
 
-export const scenes = { title, letter, wandshop, sorting, hub, graduation, cup, pass };
+export const scenes = { title, wandshop, sorting, hub, graduation, cup, pass };
 

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Emberwyck Academy: The Yuletide Term</title>
-<meta name="description" content="A holiday game to play after dinner. Spend the Yuletide Term at Emberwyck Academy: get your wand, be sorted into a house, learn winter charms, brew cocoa potions, duel and fly over the snow, and light your house’s tree in a House Cup that everyone playing shares, live. Play with the mouse, or wave a finger or a wand at your webcam.">
+<title>Emberwyck Academy: The Yuletide Ball</title>
+<meta name="description" content="A holiday game to play after dinner. Come to the Yuletide Ball at Emberwyck Academy: get your wand, be sorted into a house, learn winter charms, brew cocoa potions, duel and fly over the snow, and light your house’s tree in a House Cup that everyone playing shares, live. Play with the mouse, or wave a finger or a wand at your webcam.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;800&family=Cinzel+Decorative:wght@700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;800&family=Cinzel+Decorative:wght@700&family=IM+Fell+English:ital@0;1&family=Alegreya:ital,wght@0,500;0,700;1,500;1,700&family=Pinyon+Script&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 </head>
 <body>
@@ -36,7 +36,7 @@
         <button role="menuitemradio" data-way="mouse"><b>Mouse</b><span>camera off · the pointer is your wand</span></button>
       </div>
     </div>
-    <button id="btn-mic" class="chip-btn" title="Optional: the game listens for you saying the incantation. Nothing is recorded.">Voice: off</button>
+    <button id="btn-sound" class="chip-btn on" title="Turn the music, the spoken lines and the sound effects on or off.">Sound: on</button>
     <div id="cam-box" hidden>
       <video id="cam" playsinline muted></video>
       <canvas id="cam-overlay" width="176" height="132"></canvas>
@@ -57,7 +57,7 @@
 <div id="desktop-only" hidden>
   <div>
     <h2>This adventure needs a bigger desk</h2>
-    <p>Emberwyck Academy: The Yuletide Term is played on a desktop or laptop, with a webcam or a mouse. Open it there, in a window at least 900 pixels wide.</p>
+    <p>Emberwyck Academy: The Yuletide Ball is played on a desktop or laptop, with a webcam or a mouse. Open it there, in a window at least 900 pixels wide.</p>
   </div>
 </div>
 

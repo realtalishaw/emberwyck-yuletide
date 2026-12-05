@@ -1,4 +1,4 @@
-# Emberwyck Academy: The Yuletide Term
+# Emberwyck Academy: The Yuletide Ball
 
 **Play it: https://emberwyck-yuletide.netlify.app**
 
@@ -92,6 +92,12 @@ the Netlify CLI (27.17 or later, run with Node.js 24 or later): `netlify deploy 
 | `index.html`, `css/`, `js/` | the game (plain JavaScript modules, Three.js, MediaPipe hand tracking) |
 | `js/winter.js`, `js/snow.js` | the decorations: garlands, wreaths, trees, presents and the snow |
 | `js/versus.js`, `js/duel.js` | the live duel: finding a rival, and the duel itself |
+| `js/arrival.js` | the flying letter, read aloud by the Headmaster, signing your name, and the school list |
+| `js/shop.js`, `js/alderwick.js` | Alderwick's wand shop: the street, the door, the shop, the wand boxes, mishaps and the blaze; and everything Mr. Alderwick says |
+| `js/films.js` | plays the rendered films over the game |
+| `blender/` | the Blender scripts that build the letter, the school things and Alderwick's shop, and render them on rented GPUs (`render_modal.py`, then `encode.sh`) |
+| `audio/` | the script that recorded the Headmaster's letter with ElevenLabs (the music is the author's own track, *Winter Majesty*, made with ElevenLabs Music) |
+| `media/` | the rendered films (transparent WebM for Chrome and Firefox, HEVC for Safari), the parchment, the music and the recorded voices |
 | `netlify/server/` | the records office, the live House Cup and the duelling rooms |
 | `dev-server.mjs` | runs the pages and the records office together on your own computer |
 

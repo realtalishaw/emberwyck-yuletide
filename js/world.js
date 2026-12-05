@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { rand, lerp, clamp } from './core.js';
 import { dress } from './winter.js';
+import { buildCastle } from './castle3d.js';
 
 const canvas = document.getElementById('world');
 let renderer = null;
@@ -12,6 +13,8 @@ try {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.2;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // only the castle by night casts any
+  document.body.dataset.gl = '1';
 } catch (e) { console.warn('WebGL is not available — the rooms will not be drawn.', e); }
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -511,30 +514,94 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   return st;
 }
 
-const STAGES = { classroom, dungeon, hall, pitch };
+// ====================================================================
+// Just your hand: no room, a clear background, only the wand you are holding, drawn over a picture
+// (Alderwick's shop). The light is the shop's: warm lamps from above, a cooler fill from the window.
+// ====================================================================
+function hand() {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, 1, .02, 20);
+  scene.add(camera);
+  scene.add(new THREE.HemisphereLight(0xffe2b0, 0x2a1a10, 1.6));
+  const lamp = new THREE.DirectionalLight(0xffd59a, 1.6); lamp.position.set(-1, 3, 1); scene.add(lamp);
+  const fill = new THREE.DirectionalLight(0x9fb8ff, .5); fill.position.set(2, 0, 2); scene.add(fill);
+  return { scene, camera, update() {} };
+}
+
+const STAGES = { classroom, dungeon, hall, pitch, hand };
+
+// How the wand in your hand is moving, on top of following the pointer: a flick when you test it, and
+// held straight up, glowing, when it is the one.
+const pose = { shown: 1, showTo: 1, flickT: 9, flickAmp: 1, raise: 0, raiseTo: 0, fizzT: 9 };
+const flickAngle = t => {          // radians, tip up is positive: a wind-up, a snap down, a settle
+  if (t < .09) return .42 * smooth(t / .09);
+  if (t < .19) return .42 - .9 * smooth((t - .09) / .1);
+  if (t < .6) return -.48 * (1 - smooth((t - .19) / .41)) * Math.cos((t - .19) * 22) * Math.exp(-(t - .19) * 3);
+  return 0;
+};
 
 // ====================================================================
 export const world = {
-  THREE, V, stage: null, name: null,
+  THREE, V, stage: null, name: null, castle: null,
   wandColor: 0x6a4428, wandSpark: 0xfff0b8, playerWand: null,
 
+  // The castle by night, behind the title and every other night screen. It is built once and kept;
+  // `view` says where the camera should be ('title' square on, 'aside' further off behind a panel).
+  night(view = 'aside') {
+    if (!renderer) { this.clear(); return; }               // no 3D on this computer: ui.js shows the flat picture instead
+    if (this.name === 'castle') { this.stage.view(view); return; }
+    this.clear();
+    const s = this.castle || (this.castle = buildCastle(renderer, { view }));
+    s.enter(view);
+    this.stage = s; this.name = 'castle';
+    canvas.style.opacity = 1;
+    this.resize();
+  },
   set(name, opts) {
     this.clear();
     const s = STAGES[name](opts);
-    // deck the room for the Yuletide Term (garlands, trees, snow), and keep its lights twinkling
+    // deck the room for the Yuletide Ball (garlands, trees, snow), and keep its lights twinkling
     const festive = dress(name, s);
     if (festive) { const own = s.update.bind(s); s.update = (dt, t) => { own(dt, t); festive(dt, t); }; }
     this.stage = s; this.name = name;
-    this.playerWand = makeWandMesh(.5, this.wandColor, this.wandSpark);
-    this.playerWand.position.set(.23, -.26, -.46);
-    s.camera.add(this.playerWand);
+    this.holdWand(this.wandColor, this.wandSpark);
     canvas.style.opacity = 1;
     this.resize();
     return s;
   },
+  // Put a wand of this wood and spark in your hand (the fitting hands you a different one each try).
+  holdWand(color, spark) {
+    const s = this.stage;
+    if (!s) return;
+    if (this.playerWand) s.camera.remove(this.playerWand);
+    const w = this.playerWand = makeWandMesh(.5, color, spark);
+    w.position.set(.23, -.26, -.46);
+    // the glow that runs up the wand when it is the one
+    const aura = glow(spark, .1, 0); aura.position.set(0, 0, -.27); w.add(aura);
+    const bloom = glow(spark, .2, 0); bloom.position.set(0, 0, -.5); w.add(bloom);
+    w.userData.aura = aura; w.userData.bloom = bloom;
+    w.userData.shaft.material.emissive = new THREE.Color(spark);
+    w.userData.shaft.material.emissiveIntensity = 0;
+    s.camera.add(w);
+    Object.assign(pose, { shown: 1, showTo: 1, flickT: 9, fizzT: 9, raise: 0, raiseTo: 0 });
+  },
+  // The wand comes into your hand from below the screen (show) or is put down (hide).
+  showWand(on = true, at = null) { pose.showTo = on ? 1 : 0; if (at !== null) pose.shown = at; },
+  // A quick flick of the wrist; fizz: the tip sputters, as a wrong wand does.
+  flickWand(amp = 1, fizz = false) { pose.flickT = 0; pose.flickAmp = amp; if (fizz) pose.fizzT = 0; },
+  // Held straight up, glowing (the wand that chose you), or back to pointing.
+  raiseWand(on = true) { pose.raiseTo = on ? 1 : 0; },
+  // where the tip of the wand in your hand is on screen
+  wandTip() {
+    const w = this.playerWand;
+    if (!w || !this.stage) return null;
+    w.updateWorldMatrix(true, false);
+    return this.project(V(0, 0, -w.userData.len).applyMatrix4(w.matrixWorld));
+  },
   clear() {
     tweens.length = 0;
-    if (this.stage) {
+    if (this.stage && this.stage === this.castle) this.stage.leave();
+    else if (this.stage) {
       this.stage.scene.traverse(o => {
         if (o.geometry) o.geometry.dispose();
         const m = o.material;
@@ -548,7 +615,7 @@ export const world = {
   },
   resize() {
     if (renderer) renderer.setSize(innerWidth, innerHeight, false);
-    if (this.stage) { this.stage.camera.aspect = innerWidth / innerHeight; this.stage.camera.updateProjectionMatrix(); }
+    if (this.stage) { this.stage.camera.aspect = innerWidth / innerHeight; this.stage.camera.updateProjectionMatrix(); if (this.stage.resize) this.stage.resize(innerWidth, innerHeight); }
   },
   // world position -> screen pixels
   project(v) {
@@ -579,10 +646,30 @@ export const world = {
       const cam = s.camera, half = Math.tan(cam.fov * Math.PI / 360);
       const aim = V((w.x * 2 - 1) * half * cam.aspect * 4, -(w.y * 2 - 1) * half * 4, -4).sub(this.playerWand.position).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(V(0, 0, -1), aim);
-      this.playerWand.quaternion.slerp(q, .3);
-      this.playerWand.visible = w.visible && !s.noWand;
-      this.playerWand.userData.spark.scale.setScalar(.13 + Math.sin(t * 7) * .015);
+      const pw = this.playerWand, u = pw.userData;
+      // straight up, glowing, trembling a little with what is pouring through it
+      pose.raise += (pose.raiseTo - pose.raise) * Math.min(1, dt * 3.2);
+      pose.shown += (pose.showTo - pose.shown) * Math.min(1, dt * 5);
+      const r = smooth(clamp(pose.raise, 0, 1));
+      if (r > .001) {
+        const up = new THREE.Quaternion().setFromUnitVectors(V(0, 0, -1), V(-.08 + Math.sin(t * 9) * .012, 1, -.55 + Math.cos(t * 11) * .012).normalize());
+        q.slerp(up, r);
+      }
+      pose.flickT += dt;
+      if (pose.flickT < .6) q.multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), flickAngle(pose.flickT) * pose.flickAmp));
+      pw.quaternion.slerp(q, pose.flickT < .6 ? .6 : .3);
+      pw.position.set(lerp(.23, .13, r), lerp(-.26, -.36, r) - (1 - pose.shown) * .5, lerp(-.46, -.62, r));
+      pw.visible = w.visible && !s.noWand && pose.shown > .02;
+      // the tip: a steady twinkle; a sputter for a wrong wand; a blaze for the right one
+      pose.fizzT += dt;
+      const fizz = pose.fizzT < 1.1 ? (Math.random() < .5 ? .3 : .02) * (1 - pose.fizzT / 1.1) : 0;
+      u.spark.scale.setScalar(.13 + Math.sin(t * 7) * .015 + fizz + r * (.1 + Math.sin(t * 13) * .025));
+      if (u.aura) {
+        u.aura.material.opacity = r * (.5 + Math.sin(t * 5) * .1); u.aura.scale.set(.07 + Math.sin(t * 6) * .008, .58, 1);
+        u.bloom.material.opacity = r * .7; u.bloom.scale.setScalar(.24 + Math.sin(t * 3) * .03);
+        u.shaft.material.emissiveIntensity = r * .22;
+      }
     }
-    if (renderer) renderer.render(s.scene, s.camera);
+    if (s.draw) s.draw(); else if (renderer) renderer.render(s.scene, s.camera);
   },
 };

@@ -1,12 +1,12 @@
 # Emberwyck Academy on Netlify.
 #
-# The pages (index.html, css/, js/) are copied into dist/ and served from Netlify's CDN; nothing
+# The pages (index.html, css/, js/, and the rendered films and pictures in media/) are copied into dist/ and served from Netlify's CDN; nothing
 # else in the repository is published. Everything under /api/ goes to the Netlify Server in
 # netlify/server/index.mjs, which keeps the school's records and the live House Cup. The server's
 # own settings (its paths, and that it runs as a single instance) are in that file.
 
 [build]
-  command = "rm -rf dist && mkdir dist && cp -R index.html css js dist/"
+  command = "rm -rf dist && mkdir dist && cp -R index.html css js media dist/"
   publish = "dist"
 
 [build.environment]
