@@ -28,13 +28,6 @@ const CORES = {
   C: { name: 'nightjar feather', spark: '#d3b0ff' },
 };
 // The Lantern's questions at the Sorting. Each answer leans toward one house: B Emberhart, W Quillmoor, K Hearthwell, C Duskthorn.
-const QUIZ = [
-  { q: 'A locked door stands between you and a strange noise. You…', a: [['Shoulder it open and find out', 'B'], ['Listen first, and think', 'W'], ['Call out, in case someone needs help', 'K'], ['Look for where the key is hidden', 'C']] },
-  { q: 'Which would you most like to find at the bottom of your trunk?', a: [['A map with unexplored corners', 'B'], ['A book that answers one question a day', 'W'], ['A letter from an old friend', 'K'], ['A coin that always finds its way back', 'C']] },
-  { q: 'A classmate’s cauldron is about to boil over. You…', a: [['Leap in and grab the ladle', 'B'], ['Tell them exactly which step went wrong', 'W'], ['Help quietly, so nobody notices', 'K'], ['Swap cauldrons before the professor looks', 'C']] },
-  { q: 'Pick the hour that suits you best.', a: [['Dawn', 'B'], ['Midnight', 'W'], ['Golden afternoon', 'K'], ['Dusk', 'C']] },
-  { q: 'What is magic for?', a: [['Adventure', 'B'], ['Understanding', 'W'], ['Mending things', 'K'], ['Getting ahead', 'C']] },
-];
 
 export function applyWand() {
   const w = save.data.wand;
@@ -204,28 +197,6 @@ async function title(ctx) {
 // (The acceptance letter and the school list are in arrival.js.)
 
 // ---------- wand shop ----------
-function runQuiz(ctx, who = 'The Lantern asks') {
-  return new Promise(res => {
-    const score = { B: 0, W: 0, K: 0, C: 0 };
-    let i = 0;
-    const panel = el('div', { class: 'panel parchment center-panel quiz' });
-    ctx.ui.append(panel);
-    const show = () => {
-      const item = QUIZ[i];
-      panel.replaceChildren(
-        el('p', { class: 'quiz-count', text: `${who} · ${i + 1} of ${QUIZ.length}` }),
-        el('h2', { text: item.q }),
-        el('div', { class: 'quiz-answers' }, item.a.map(([text, k]) => el('button', {
-          class: 'btn answer', 'data-wand': true, text, onclick: () => {
-            sfx.click(); score[k] += 1 + i * .01;          // later answers break ties
-            i++;
-            if (i >= QUIZ.length) { panel.remove(); res(score); } else show();
-          },
-        }))));
-    };
-    show();
-  });
-}
 // No questions at Alderwick's: the wand does the choosing.
 function chooseWand(name) {
   const wood = pick(Object.values(WOODS)), core = pick(Object.values(CORES));
@@ -472,109 +443,12 @@ async function wandshop(ctx, params = {}) {
   d.done.wand = true; save.store();
   sfx.success();
   if (!params.recal) await ctx.say(MAKER, [line(cameraOn() ? 'byeCamera' : 'byeMouse')]);
-  ctx.go(d.house ? 'hub' : 'sorting');
+  ctx.go(d.house ? 'hub' : 'journey');
 }
 
-// ---------- the Sorting ----------
-// At school, not in the shop: the Lantern of Four Flames asks five questions and names a house.
-async function sorting(ctx) {
-  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · The Sorting`);
-  const d = save.data, HM = 'Headmaster Marrowmere';
-  const flame = el('i');
-  const lantern = el('div', { class: 'lantern' }, el('span', { class: 'lantern-top' }), el('div', { class: 'lantern-glass' }, flame), el('span', { class: 'lantern-foot' }));
-  ctx.ui.append(lantern);
-  await ctx.say(HM, [
-    `${d.name || 'New student'} — welcome to ${SCHOOL}. Before you take a seat in the Great Hall, the school must know where you belong.`,
-    'This is the Lantern of Four Flames. It has sorted every student who ever walked through these doors: Emberhart, Quillmoor, Hearthwell, Duskthorn.',
-    'It will ask you five questions. Answer as yourself, not as who you think you ought to be. It can tell.',
-  ]);
-  const score = await runQuiz(ctx, 'The Lantern asks');
-  const key = Object.keys(score).sort((x, y) => score[y] - score[x])[0];
-  const id = HOUSE_IDS.find(h => HOUSES[h].key === key), h = HOUSES[id];
-  // the flame runs through all four colours, then settles
-  lantern.classList.add('deciding'); sfx.dark();
-  for (let i = 0; i < 9; i++) { flame.style.setProperty('--f', HOUSES[HOUSE_IDS[i % 4]].color); sfx.tick(); await ctx.wait(.16 + i * .035); }
-  if (!ctx.alive) return;
-  flame.style.setProperty('--f', h.color); lantern.classList.remove('deciding'); lantern.classList.add('decided');
-  sfx.fanfare(); fx.sparkle(fx.W / 2, fx.H * .2, { n: 120, speed: 420, life: 1.8, color: h.color });
-  d.house = id; save.store();
-  // marks earned before the Sorting still count for the house
-  let earlier = 0;
-  for (const [cls, w] of Object.entries(CLASS_WORTH)) {
-    const pct = cls === 'exam' ? (d.exam && d.exam.pct) : d.grades[cls];
-    if (pct) earlier += classAward(cls, pct, { max: w.max, quiet: true });
-  }
-  await choice(ctx, {
-    title: `${h.name}!`, cls: 'small sorted',
-    html: `<div class="sorted-crest">${crestSVG(id, 96)}</div><p>The flame burns ${h.name} ${id === 'emberhart' ? 'red' : id === 'quillmoor' ? 'blue' : id === 'hearthwell' ? 'gold' : 'violet'}. The house of <b>${h.trait}</b>, under the sign of ${h.beast}.</p><p class="fine">“${h.motto}”</p>`
-      + `<p>From now on, everything you do in class earns points for ${h.name} — or loses them.${earlier ? ` Your marks so far have already earned <b>${earlier} points</b>.` : ''}</p>`,
-    options: ['Take my seat'],
-  });
-  ctx.go('hub');
-}
+// (The journey to the castle and the Sorting are in sorting.js.)
 
-// ---------- the school timetable ----------
-async function hub(ctx) {
-  const d = save.data;
-  if (!d.house) { ctx.go('sorting'); return; }            // students from before the Sorting existed are sorted now
-  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Great Hall`);
-  $('#btn-recal').hidden = false; $('#btn-pass').hidden = false;
-  ctx.cleanups.push(() => { $('#btn-recal').hidden = true; $('#btn-pass').hidden = true; });
-  const h = houseOf(d), g = id => d.grades[id] || 0, top = id => g(id) >= ADVANCED_MARK;
-  const need = (base, name) => (d.done[base] ? `Needs ${gradeOf(ADVANCED_MARK)} in ${name} — retake it` : `Needs ${gradeOf(ADVANCED_MARK)} in ${name}`);
-  const rows = [
-    ['First-year classes', [
-      { id: 'charms', title: 'Charms', prof: 'Professor Quillby', desc: 'Five charms, by wand-shape and word.', open: true, core: true },
-      { id: 'potions', title: 'Potions', prof: 'Professor Nettlewort', desc: 'Brew three potions for your satchel.', open: d.done.charms, core: true, lock: 'After Charms' },
-      { id: 'dada', title: 'Defence', prof: 'Professor Ironwood', desc: 'Shield, stun, disarm — win three duels.', open: d.done.potions, core: true, lock: 'After Potions' },
-      { id: 'flying', title: 'Flying', prof: 'Coach Gale', desc: 'Up on a broom, and through the rings.', open: true },
-    ]],
-    ['Advanced classes', [
-      { id: 'advCharms', title: 'Advanced Charms', prof: 'Professor Quillby', desc: 'Longer chains, no chalk, less sand.', open: top('charms'), lock: need('charms', 'Charms') },
-      { id: 'advPotions', title: 'Advanced Potions', prof: 'Professor Nettlewort', desc: 'Master recipes. An extra dose each.', open: top('potions'), lock: need('potions', 'Potions') },
-      { id: 'advDada', title: 'Advanced Defence', prof: 'Professor Ironwood', desc: 'No hints, and your spells come back.', open: top('dada'), lock: need('dada', 'Defence') },
-      { id: 'exam', title: 'The C.R.O.W.', prof: 'Examiner Vane', desc: 'One duel. All you have learned.', open: d.done.dada, core: true, lock: 'After Defence' },
-    ]],
-    ['Clubs and the cup', [
-      { id: 'versus', title: 'Live Duel', prof: 'Duelling hall', desc: 'Duel another player, live.', open: true, live: true, stat: d.club.live ? `${d.club.liveWins} won of ${d.club.live}` : 'Open to all' },
-      { id: 'duelclub', title: 'Duelling Club', prof: 'Extracurricular', desc: 'Practise against a partner you choose.', open: d.done.dada, lock: 'After Defence', stat: d.club.duels ? `${d.club.wins} won of ${d.club.duels}` : null },
-      { id: 'galehoop', title: 'Galehoop', prof: 'Extracurricular', desc: 'The broom sport. Play for your house.', open: d.done.flying, lock: 'After Flying', stat: d.club.matches ? `${d.club.matchWins} won of ${d.club.matches}` : null },
-      { id: 'cup', title: 'The House Cup', prof: 'Trophy room', desc: 'The four house trees, lit live.', open: true, stat: `${d.points} points earned` },
-      d.done.exam ? { id: 'graduation', title: 'Graduation', prof: 'Great Hall', desc: 'Your certificate, and the leaderboard.', open: true, stat: 'Open' } : null,
-    ]],
-  ];
-  const next = rows.flatMap(r => r[1]).find(c => c && c.core && !d.done[c.id]);
-  const card = c => {
-    const passed = d.done[c.id] || g(c.id) > 0;
-    const status = c.stat || (passed ? `Passed · ${gradeOf(g(c.id) || (c.id === 'exam' && d.exam ? d.exam.pct : 60))}` : c.open ? (c === next ? 'Next lesson' : 'Open') : c.lock || 'Locked');
-    return el('button', {
-      class: 'card' + (passed ? ' passed' : '') + (c.open ? '' : ' locked') + (c === next && c.open ? ' next' : ''),
-      'data-wand': c.open, disabled: !c.open, 'data-id': c.id,
-      onclick: () => { sfx.click(); ctx.go(c.id); },
-    }, el('h3', { html: esc(c.title) + (c.live ? ' <i class="live-dot"></i>' : '') }), el('p', { class: 'card-prof', text: c.prof }), el('p', { class: 'card-desc', text: c.desc }), el('span', { class: 'card-status', text: status }));
-  };
-  // the four house trees, lit by everyone's points as they are won (the House Cup, live)
-  const strip = el('button', { class: 'cup-strip', 'data-wand': true, 'aria-label': 'The House Cup: open the trophy room', onclick: () => { sfx.click(); ctx.go('cup'); } },
-    el('span', { class: 'cup-strip-wait', text: 'Lighting the house trees…' }));
-  ctx.cleanups.push(records.live(({ board, here }) => {
-    if (!ctx.alive) return;
-    const T = treeLights(board);
-    strip.replaceChildren(
-      el('div', { class: 'cup-strip-trees' }, HOUSE_IDS.map(id => el('div', { class: 'cup-strip-tree' + (id === d.house ? ' mine' : ''), style: `--h:${HOUSES[id].color}`, html: `${treeSVG(id, T[id].lit, { size: 46, star: T[id].star })}<b>${T[id].points}</b><span>${HOUSES[id].name}</span>` }))),
-      el('p', { class: 'cup-strip-note', html: `<i class="live-dot"></i>The House Cup, live${here > 1 ? ` · ${here} students in the castle` : ''}` }));
-  }));
-  const satchel = ['healing', 'focus', 'thunder'].filter(id => d.brews[id]).map(id => ({ healing: 'Peppermint Cocoa', focus: 'Gingerbread Tonic', thunder: 'Thunderbrew' }[id] + ' ×' + doses(id)));
-  ctx.ui.append(el('div', { class: 'hub' },
-    el('header', { class: 'hub-head' },
-      el('div', { class: 'hub-house', style: `--h:${h.color}`, html: `${crestSVG(d.house, 58)}<div><b>${h.name}</b><span>${d.points} house point${d.points === 1 ? '' : 's'} earned</span></div>` }),
-      el('div', { class: 'hub-who' },
-        el('h1', { class: 'foil', text: `${d.name || 'Student'}’s Timetable` }),
-        d.wand ? el('p', { class: 'hub-wand', html: `${wandSVG(d.wand.hex, 120)}<span>${esc(wandLabel(d.wand))}</span>` }) : null,
-        el('p', { class: 'hub-meta', text: [d.spells.length ? `${d.spells.length} spells learned` : 'No spells yet', satchel.length ? `Satchel: ${satchel.join(', ')}` : null].filter(Boolean).join('  ·  ') })),
-      strip),
-    rows.map(([label, cs]) => el('section', { class: 'hub-row' }, el('h2', { text: label }), el('div', { class: 'cards' + (cs.filter(Boolean).length > 4 ? ' five' : '') }, cs.filter(Boolean).map(card)))),
-    el('p', { class: 'hub-tip', text: wand.mode === 'camera' ? 'Hold your wand over a card to walk in.' : 'Click a card to walk in.' })));
-}
+// (The school grounds, the map you choose classes from, are in grounds.js.)
 
 // ---------- graduation ----------
 async function graduation(ctx) {
@@ -596,7 +470,7 @@ async function graduation(ctx) {
     el('p', { class: 'dip-line noprint', html: d.house ? `${crestSVG(d.house, 26)} <b>${HOUSES[d.house].name}</b> · ${d.points} house points earned` : '' }),
     el('div', { class: 'row noprint' },
       el('button', { class: 'btn', 'data-wand': true, text: d.posted ? 'See the leaderboard' : 'Post my score on the leaderboard', onclick: async () => { sfx.click(); d.posted = true; save.store(); await records.flush(); ctx.go('cup', { from: 'graduation' }); } }),
-      el('button', { class: 'btn ghost', 'data-wand': true, text: 'Great Hall', onclick: () => ctx.go('hub') }),
+      el('button', { class: 'btn ghost', 'data-wand': true, text: 'The grounds', onclick: () => ctx.go('hub') }),
       el('button', { class: 'btn ghost', text: 'Print', onclick: () => window.print() })),
     records.shared && !d.posted ? el('p', { class: 'fine noprint', text: 'Posting puts your name, house and score on a board that everyone who plays can see.' }) : null));
   let t = 0;
@@ -615,7 +489,7 @@ async function cup(ctx, params = {}) {
   await records.flush();
   const b = await records.board();
   if (!ctx.alive) return;
-  const back = el('button', { class: 'btn', 'data-wand': true, text: params.from === 'graduation' ? 'Back to my certificate' : 'Back to the Great Hall', onclick: () => ctx.go(params.from === 'graduation' ? 'graduation' : 'hub') });
+  const back = el('button', { class: 'btn', 'data-wand': true, text: params.from === 'graduation' ? 'Back to my certificate' : 'Back to the grounds', onclick: () => ctx.go(params.from === 'graduation' ? 'graduation' : 'hub') });
   if (!b) {
     ctx.ui.append(el('div', { class: 'panel parchment center-panel' },
       el('h2', { text: 'The trophy room is locked' }),
@@ -673,7 +547,7 @@ async function cup(ctx, params = {}) {
 async function pass(ctx) {
   setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Records Office`);
   const d = save.data;
-  const back = () => el('button', { class: 'btn ghost', 'data-wand': true, text: 'Back to the Great Hall', onclick: () => { sfx.click(); ctx.go('hub'); } });
+  const back = () => el('button', { class: 'btn ghost', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } });
   const show = () => {
     const has = !!d.pass;
     const said = el('p', { class: 'fine pass-said', role: 'status' });
@@ -707,5 +581,5 @@ async function pass(ctx) {
   show();
 }
 
-export const scenes = { title, wandshop, sorting, hub, graduation, cup, pass };
+export const scenes = { title, wandshop, graduation, cup, pass };
 

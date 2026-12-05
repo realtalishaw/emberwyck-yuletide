@@ -20,7 +20,7 @@ export function makeCtx(go) {
     onDraw(f) { this.drawers.add(f); return () => this.drawers.delete(f); },
     // Timers run off the game loop, so a scene that has been left simply stops.
     wait(sec) { return new Promise(res => { let t = 0; const off = this.onUpdate(dt => { t += dt; if (t >= sec) { off(); res(); } }); }); },
-    say(who, lines) { return say(this, who, lines); },
+    say(who, lines, opts) { return say(this, who, lines, opts); },
   };
   return ctx;
 }
@@ -86,7 +86,8 @@ export function voiceOver(names) {
 
 // A line is a string, or { text, voice: ['alderwick/hello', …] }: recordings in media/ played one after
 // another while the line is on screen (see alderwick.js). Going on to the next line stops the voice.
-function say(ctx, who, lines) {
+// opts.onLine(i): called as line i comes up (so a scene can move in step with what is said).
+function say(ctx, who, lines, opts = {}) {
   lines = [].concat(lines);
   return new Promise(res => {
     const sp = $('#dlg-speaker'), tx = $('#dlg-text'), nx = $('#dlg-next');
@@ -112,6 +113,7 @@ function say(ctx, who, lines) {
       const l = lines[i];
       full = typeof l === 'string' ? l : l.text; shown = 0; rate = l && l.voice ? 16 : 60; sp.textContent = who; tx.textContent = ''; dlg.hidden = false;
       if (l && l.voice) speak(l.voice); else hush();
+      opts.onLine?.(i);
     };
     const finish = () => { hush(); dlg.hidden = true; off(); removeEventListener('keydown', key); nx.onclick = null; res(); };
     ctx.cleanups.push(hush);

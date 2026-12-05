@@ -12,7 +12,7 @@ import { world } from './world.js';
 import { wand } from './tracker.js';
 import { sfx, sound } from './sfx.js';
 import { hudTitle, setBackdrop } from './ui.js';
-import { MEDIA, still, film, play } from './films.js';
+import { MEDIA, still, film, play, fade, score, SOFT, UNDER } from './films.js';
 
 const SCHOOL = 'Emberwyck Academy';
 const CRAFT = 'Magical Arts';     // the school's full name: Emberwyck Academy of Magical Arts
@@ -57,24 +57,7 @@ function words(root) {
 // ---------- the score and the Headmaster's voice ----------
 // Recorded once with ElevenLabs (audio/eleven.mjs in the repository) and kept in media/ as plain files.
 // If one is missing or the browser will not play it, the letter goes on in silence, as before.
-function fade(a, to, sec, then) {
-  clearInterval(a._fade);
-  const from = a.volume, t0 = performance.now();
-  a._fade = setInterval(() => {
-    const k = sec > 0 ? Math.min(1, (performance.now() - t0) / (sec * 1000)) : 1;
-    a.volume = Math.max(0, Math.min(1, from + (to - from) * k * k * (3 - 2 * k)));
-    if (k >= 1) { clearInterval(a._fade); then?.(); }
-  }, 30);
-}
-// The music begins as the letter flies in, sinks under the voice, and carries on through the school list.
-const LOUD = .55, SOFT = .3, UNDER = .12;
-const score = {
-  a: null,
-  load() { this.stop(.5); this.a = sound.track(new Audio(MEDIA + 'yule-score.mp3')); this.a.preload = 'auto'; this.a.volume = 0; return this.a; },
-  play() { const a = this.a; if (!a || !a.paused) return; a.play().then(() => fade(a, LOUD, 1.2)).catch(() => {}); },
-  level(v, sec = .7) { if (this.a && !this.a.paused) fade(this.a, v, sec); },
-  stop(sec = 2.5) { const a = this.a; if (!a) return; this.a = null; fade(a, 0, sec, () => { a.pause(); a.removeAttribute('src'); a.load(); }); },
-};
+// (The music, Winter Majesty, is played by `score` in films.js: it carries on from scene to scene.)
 // A line read aloud, with when each of its words is spoken (made by audio/eleven.mjs).
 function spoken(name) {
   const a = sound.track(new Audio(MEDIA + name + '.mp3')); a.preload = 'auto';

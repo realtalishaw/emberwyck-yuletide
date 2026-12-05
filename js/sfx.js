@@ -80,6 +80,23 @@ export const sfx = {
   tick() { tone(980, .06, { type: 'square', vol: .03 }); },
   gulp() { tone(240, .12, { vol: .08, to: 420 }); tone(260, .12, { vol: .08, to: 460, at: .16 }); },
 
+  // ---- the Great Hall ----
+  // the great doors, opening on their own: a long low groan of old oak and iron, a shimmer of magic,
+  // and the warm roar of the hall beyond
+  doors() {
+    noise(2.6, { vol: .06, from: 240, to: 150, q: 9, attack: .4 });
+    noise(2.2, { vol: .04, from: 420, to: 260, q: 12, at: .5, attack: .3, pan: .3 });
+    tone(52, 2.4, { type: 'sawtooth', vol: .018, to: 44, at: .2 });
+    [1318, 1568, 1976, 2637].forEach((f, i) => tone(f, 1.6, { vol: .018, at: .3 + i * .14, pan: i % 2 ? .4 : -.4 }));
+    noise(2.6, { vol: .05, from: 500, to: 900, q: .5, at: 1.6, attack: .9 });
+    noise(.7, { vol: .12, from: 160, to: 50, q: .6, type: 'lowpass', at: 2.9 });
+  },
+  // a flame catching: a soft whoomph, brighter the bigger the flare
+  flare(k = 1) {
+    noise(.35 + k * .15, { vol: .05 * k, from: 180, to: 900, q: .7, type: 'lowpass', attack: .03 });
+    noise(.18, { vol: .02 * k, from: 3000, to: 1500, q: 1, at: .02 });
+  },
+
   // ---- Alderwick's: what a wrong wand does to the shop ----
   // the tip sputters: a run of little cracks and pops, and a sour falling whistle
   misfire(sour = 1) {

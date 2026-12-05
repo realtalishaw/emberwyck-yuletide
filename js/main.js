@@ -9,11 +9,13 @@ import { sfx, voice, sound } from './sfx.js';
 import { makeCtx, dwellTick, dwell, banner } from './ui.js';
 import { scenes as intro, applyWand, switchPlay } from './scenes-intro.js';
 import { scenes as arrival } from './arrival.js';
+import { scenes as sorting } from './sorting.js';
 import { scenes as classes } from './scenes-class.js';
 import { scenes as extra } from './scenes-extra.js';
 import { scenes as live } from './versus.js';
+import { scenes as grounds } from './grounds.js';
 
-const scenes = { ...intro, ...arrival, ...classes, ...extra, ...live };
+const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 
@@ -136,7 +138,7 @@ async function boot() {
     const d = save.data;
     if (!d.name) d.name = 'Apprentice';
     if (!d.wand) d.wand = { wood: 'Hawthorn', hex: 0x7a4a2c, note: 'a wood that favours the bold of heart', core: 'midwinter starlight', spark: '#ffe08a', length: '11½' };
-    if (!d.house && !['sorting', 'title', 'letter', 'schoollist', 'wandshop'].includes(jump)) d.house = 'emberhart';
+    if (!d.house && !['journey', 'sorting', 'title', 'letter', 'schoollist', 'wandshop'].includes(jump)) d.house = 'emberhart';
     if (params.has('all')) { d.grades = { charms: 90, potions: 90, dada: 90, flying: 90, ...d.grades }; d.spells = ['candelume', 'driftaloft', 'ribbonundo', 'hearthflare', 'thawsplash', 'frostguard', 'snowbolt', 'unmitten']; d.brews = { healing: 90, focus: 80, thunder: 90 }; Object.keys(d.done).forEach(k => { if (k !== 'exam') d.done[k] = true; }); }
     applyWand();
     go(jump);

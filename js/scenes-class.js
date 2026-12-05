@@ -491,7 +491,7 @@ async function exam(ctx) {
     const r = await runDuel(ctx, { ...cfg, potions: satchel(true) });
     if (!r.won) {
       givePoints(-10, 'a failed examination');
-      const again = await choice(ctx, { title: 'Not this time', html: '<p>Examiner Vane lowers her wand. “You may resit — most do.”</p><p class="fine">Tip: block first, strike in the gaps, and save Unmitten for when her wand is staggered.</p>', options: ['Resit the exam', 'Back to the Great Hall'] });
+      const again = await choice(ctx, { title: 'Not this time', html: '<p>Examiner Vane lowers her wand. “You may resit — most do.”</p><p class="fine">Tip: block first, strike in the gaps, and save Unmitten for when her wand is staggered.</p>', options: ['Resit the exam', 'Back to the grounds'] });
       if (again === 1) { ctx.go('hub'); return; }
       continue;
     }

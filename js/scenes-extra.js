@@ -185,7 +185,7 @@ async function galehoop(ctx) {
   const again = await choice(ctx, {
     title: won ? `${mine.name} win!` : drew ? 'A draw' : `${rival.name} win`, cls: 'small',
     html: `<table class="score"><tr><td>${mine.name}</td><td>${us}</td></tr><tr><td>${rival.name}</td><td>${them}</td></tr></table><p class="fine">${won ? 'The stands are on their feet.' : drew ? 'Honours even. Coach Gale calls it “a moral victory for the grass”.' : 'Feint late: point at one hoop, then dart to another just before you reach them.'}</p>`,
-    options: ['Play another match', 'Back to the Great Hall'],
+    options: ['Play another match', 'Back to the grounds'],
   });
   ctx.go(again === 0 ? 'galehoop' : 'hub');
 }

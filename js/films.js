@@ -1,6 +1,7 @@
 // The short films rendered in Blender (blender/ in the repository) and kept in media/: the flying letter,
 // the school things, Alderwick's shop. Played over the live game, mostly with transparent backgrounds.
 import { el } from './core.js';
+import { sound } from './sfx.js';
 
 export const MEDIA = 'media/';
 // Safari plays transparent video only as HEVC; Chrome, Edge and Firefox only as VP9 WebM.
@@ -48,3 +49,25 @@ export function contain(node, size, x, y) {
   const r = node.getBoundingClientRect(), k = Math.min(r.width / w, r.height / h);
   return [r.left + (r.width - w * k) / 2 + x * w * k, r.top + (r.height - h * k) / 2 + y * h * k];
 }
+
+// ---------- the music ----------
+// Winter Majesty (the author's own track, made with ElevenLabs Music) plays as the letter flies in, sinks
+// under the Headmaster's voice, and carries on through the school list; it comes back for the journey to
+// the castle and plays into the Great Hall. A scene that hands over to the next leaves it playing.
+export function fade(a, to, sec, then) {
+  clearInterval(a._fade);
+  const from = a.volume, t0 = performance.now();
+  a._fade = setInterval(() => {
+    const k = sec > 0 ? Math.min(1, (performance.now() - t0) / (sec * 1000)) : 1;
+    a.volume = Math.max(0, Math.min(1, from + (to - from) * k * k * (3 - 2 * k)));
+    if (k >= 1) { clearInterval(a._fade); then?.(); }
+  }, 30);
+}
+export const LOUD = .55, SOFT = .3, UNDER = .12;
+export const score = {
+  a: null,
+  load() { this.stop(.5); this.a = sound.track(new Audio(MEDIA + 'yule-score.mp3')); this.a.preload = 'auto'; this.a.volume = 0; return this.a; },
+  play(to = LOUD, sec = 1.2) { const a = this.a; if (!a || !a.paused) return; a.play().then(() => fade(a, to, sec)).catch(() => {}); },
+  level(v, sec = .7) { if (this.a && !this.a.paused) fade(this.a, v, sec); },
+  stop(sec = 2.5) { const a = this.a; if (!a) return; this.a = null; fade(a, 0, sec, () => { a.pause(); a.removeAttribute('src'); a.load(); }); },
+};

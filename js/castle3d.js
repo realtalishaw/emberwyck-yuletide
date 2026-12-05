@@ -69,6 +69,10 @@ addEventListener('pointermove', e => { pointer.x = e.clientX / innerWidth * 2 - 
 const VIEWS = {
   title: { pos: [0, 13, 306], look: [0, 51, 0], exposure: 1, side: 0 },       // the castle, square on
   aside: { pos: [0, 17, 340], look: [0, 52, 0], exposure: .6, side: .75 },     // further off, dimmer, and to one side of a panel
+  // arriving by train: first from far across the frozen loch, low over the ice…
+  shore: { pos: [-34, 7, 560], look: [0, 44, 0], exposure: .78, side: 0 },
+  // …then gliding slowly in, rising, until the castle towers overhead (rate: how quickly the camera gets there)
+  arrive: { pos: [-6, 20, 236], look: [0, 60, 0], exposure: 1.08, side: 0, rate: .3 },
 };
 
 export function buildCastle(renderer, { view = 'title' } = {}) {
@@ -620,7 +624,9 @@ void main(){
 
   const st = {
     scene, camera, noWand: true,
-    view(name) { Object.assign(goal, VIEWS[name] || VIEWS.title); },
+    view(name) { Object.assign(goal, { rate: 1.6 }, VIEWS[name] || VIEWS.title); },
+    // cut straight to a view, with no glide
+    place(name) { st.view(name); cam.pos.fromArray(goal.pos); cam.look.fromArray(goal.look); cam.exposure = goal.exposure; cam.side = goal.side; },
     update(dt, t) {
       // If the frames are coming slowly, draw fewer pixels (it softens the picture a little, no more).
       if (sharp > .75 && document.visibilityState === 'visible' && dt > 0 && dt < .1) {
@@ -628,7 +634,7 @@ void main(){
         if (++pace.n === 90) { if (pace.sum / 90 > 1 / 38) { sharp -= .375; st.resize(size.w, size.h); } pace.n = pace.sum = 0; }
       }
       // glide to wherever this screen wants the camera, then drift and lean with the pointer
-      const k = 1 - Math.exp(-dt * 1.6);
+      const k = 1 - Math.exp(-dt * (goal.rate || 1.6));
       cam.pos.lerp(tmp.fromArray(goal.pos), k); cam.look.lerp(tmp.fromArray(goal.look), k); cam.exposure = lerp(cam.exposure, goal.exposure, k); cam.side = lerp(cam.side, goal.side, k);
       // `side` slides the whole view left, so the castle stands that far toward the right-hand edge of the window
       const off = -cam.side * Math.tan(camera.fov * Math.PI / 360) * camera.aspect * cam.pos.z, sway = still ? 0 : 1;
