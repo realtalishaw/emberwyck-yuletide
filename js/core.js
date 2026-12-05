@@ -38,7 +38,7 @@ const fresh = () => ({
   brews: {},           // potion id -> best quality (0-100)
   master: {},          // potion id -> true once its advanced recipe has been brewed (an extra dose)
   grades: {},          // class id -> percentage
-  club: { duels: 0, wins: 0, matches: 0, matchWins: 0, best: 0 },
+  club: { duels: 0, wins: 0, matches: 0, matchWins: 0, best: 0, live: 0, liveWins: 0 },
   exam: null,          // { score, grade, ... }
   posted: false,       // has the C.R.O.W. score been put on the leaderboard?
 });

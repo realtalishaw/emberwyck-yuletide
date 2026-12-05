@@ -11,6 +11,12 @@
 //                            Each message is JSON: { board, here } on arrival, then
 //                            { board, here, cheer: { house, n, by } } when points move,
 //                            and { here } when players come and go.
+//   GET /api/duel            a live duel between two players (WebSocket only). ?house=<house>, and
+//                            one of: nothing (open a room: { k: 'room', code }), ?room=<code> (join
+//                            it), or ?quick=1 (duel whoever else is waiting). Once two are paired
+//                            each is told { k: 'ready', rival: { house } }; from then on every move
+//                            one makes is checked and passed to the other, and { k: 'gone' } says
+//                            the rival has left.
 //
 // Memory is the working copy; every change is also written to Netlify Blobs (store.mjs), because
 // instances stop when the school is empty and a new one must pick up where the last left off.
@@ -153,6 +159,93 @@ function openStream(req, res) {
   tellHere();
 }
 
+// ---------- live duels ----------
+// Two players and one room. The server pairs them, by a room code or with whoever else is waiting,
+// and then carries each one's moves to the other. Nothing about a duel is kept: when either leaves,
+// the room is gone.
+const duels = new WebSocketServer({ noServer: true, maxPayload: 512 });
+const rooms = new Map();                                    // room code -> the player waiting in it
+let waiting = null;                                         // the player waiting to duel anyone
+const MAX_DUELLISTS = 60, MAX_ROOMS = 24, MOVES_A_SECOND = 40, ROOM_WAIT = 10 * 60 * 1000;
+const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';                // no vowels, so a code never spells anything
+const ATTACKS = ['bolt', 'fire', 'rubble', 'dark', 'disarm'];
+const OUTCOMES = ['block', 'parried', 'disarmed', 'dark'];
+const within = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
+const tell = (ws, m) => { if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
+
+// A move sent by one duellist, reduced to what a move may hold. null: not a move.
+function move(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  switch (m.k) {
+    case 'go': case 'again': case 'lost': return { k: m.k };
+    case 'atk': return ATTACKS.includes(m.type) ? { k: 'atk', type: m.type, pow: m.pow === 2 ? 2 : 1 } : null;
+    case 'res': return OUTCOMES.includes(m.r) ? { k: 'res', r: m.r } : null;
+    case 'shield': case 'stagger': { const dur = within(m.dur, 0, 5); return dur === null ? null : { k: m.k, dur }; }
+    case 'hp': { const hp = within(m.hp, 0, 100); return hp === null ? null : { k: 'hp', hp: Math.round(hp) }; }
+    case 'dmg': { const n = within(m.n, 0, 60); return n === null ? null : { k: 'dmg', n: Math.round(n) }; }
+    default: return null;
+  }
+}
+function pair(a, b) {
+  a.rival = b; b.rival = a;
+  tell(a, { k: 'ready', rival: { house: b.house } });
+  tell(b, { k: 'ready', rival: { house: a.house } });
+}
+function newCode() {
+  for (;;) {
+    let c = '';
+    for (let i = 0; i < 4; i++) c += CODE_LETTERS[Math.floor(Math.random() * CODE_LETTERS.length)];
+    if (!rooms.has(c)) return c;
+  }
+}
+const turnAway = (ws, why) => { tell(ws, { k: why }); ws.close(1000, why); };
+
+duels.on('connection', (ws, req) => {
+  const q = new URL(req.url, 'http://school').searchParams;
+  Object.assign(ws, { alive: true, house: HOUSES.includes(q.get('house')) ? q.get('house') : null, rival: null, room: null, opened: Date.now(), moves: 0, second: 0 });
+  ws.on('pong', () => { ws.alive = true; });
+  ws.on('error', () => {});
+  ws.on('close', () => {
+    if (waiting === ws) waiting = null;
+    if (ws.room) rooms.delete(ws.room);
+    const r = ws.rival;
+    if (r) { ws.rival = r.rival = null; tell(r, { k: 'gone' }); }
+  });
+  ws.on('message', data => {
+    const now = Date.now();
+    if (now - ws.second >= 1000) { ws.second = now; ws.moves = 0; }
+    if (++ws.moves > MOVES_A_SECOND || !ws.rival) return;
+    let m;
+    try { m = move(JSON.parse(data.toString('utf8'))); } catch { return; }
+    if (m) tell(ws.rival, m);
+  });
+
+  const code = (q.get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  if (q.has('quick')) {
+    if (waiting && waiting.readyState === waiting.OPEN) { const first = waiting; waiting = null; pair(first, ws); }
+    else { waiting = ws; tell(ws, { k: 'waiting' }); }
+  } else if (q.has('room')) {
+    const host = rooms.get(code);
+    if (!host || host.readyState !== host.OPEN) return turnAway(ws, 'none');
+    rooms.delete(code); host.room = null;
+    pair(host, ws);
+  } else {
+    if (rooms.size >= MAX_ROOMS) return turnAway(ws, 'full');
+    ws.room = newCode();
+    rooms.set(ws.room, ws);
+    tell(ws, { k: 'room', code: ws.room });
+  }
+});
+// Keep duellists' connections open too, and close a room nobody has come to.
+setInterval(() => {
+  const now = Date.now();
+  for (const ws of duels.clients) {
+    if (!ws.alive) { ws.terminate(); continue; }
+    if (!ws.rival && now - ws.opened > ROOM_WAIT) { turnAway(ws, 'expired'); continue; }
+    ws.alive = false; ws.ping();
+  }
+}, PING_EVERY).unref();
+
 // ---------- requests ----------
 function json(res, status, body) {
   const out = body === undefined ? '' : JSON.stringify(body);
@@ -199,6 +292,7 @@ async function handle(req, res) {
   if (req.method === 'GET' && pathname === '/api/board') return json(res, 200, board());
   if (req.method === 'GET' && pathname === '/api/live') return openStream(req, res);
   if (req.method === 'PUT' && student) return saveStanding(req, res, student[1]);
+  if (req.method === 'GET' && pathname === '/api/duel') return json(res, 426, { error: 'Live duels need a WebSocket.' });
   return json(res, student || pathname === '/api/board' || pathname === '/api/live' ? 405 : 404, { error: 'Not found' });
 }
 
@@ -209,6 +303,10 @@ const server = createServer((req, res) => {
 server.on('upgrade', (req, socket, head) => {
   const { pathname } = new URL(req.url, 'http://school');
   const refuse = status => { socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
+  if (pathname === '/api/duel') {
+    if (duels.clients.size >= MAX_DUELLISTS) return refuse('503 Service Unavailable');
+    return duels.handleUpgrade(req, socket, head, ws => duels.emit('connection', ws, req));
+  }
   if (pathname !== '/api/live') return refuse('404 Not Found');
   if (sockets.clients.size >= MAX_SOCKETS) return refuse('503 Service Unavailable');
   load().then(() => sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws, req)), () => refuse('503 Service Unavailable'));
@@ -219,7 +317,7 @@ onStart(() => load());
 // ...and when it is being replaced, send everyone to the next instance at once rather than
 // holding them here (1012 = "the server is restarting"; the game reconnects straight away).
 onShutdown(async ({ drained }) => {
-  for (const ws of sockets.clients) ws.close(1012, 'Server restarting');
+  for (const ws of [...sockets.clients, ...duels.clients]) ws.close(1012, 'Server restarting');
   for (const res of streams) res.end();
   await drained;
   if (writing) await writing.catch(() => {});

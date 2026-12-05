@@ -498,3 +498,17 @@ body.is-dark .telegraph, body.is-dark .spellbook { opacity: 0; }
   .letter-body ol { margin-bottom: .45em; }
   .letter .row { margin-top: 6px; }
 }
+
+/* ---------- live duels ---------- */
+.cards.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.card h3 .live-dot { margin: 0 0 3px 6px; }
+.versus-rules { text-align: left; gap: 5px; }
+.versus-rules li { padding: 5px 12px; font-size: 16px; line-height: 1.25; border-left-color: var(--pine); background: rgba(21, 74, 50, .08); }
+.versus-rules i { color: #2d5a43; }
+.versus-wait { width: min(520px, 88vw); }
+.versus-wait .panel-body { text-align: center; }
+.room-code { font: 800 64px/1 var(--display); letter-spacing: .28em; text-indent: .28em; color: var(--berry-deep); margin: 6px 0 10px; text-shadow: 0 2px 0 rgba(255, 255, 255, .5); }
+.code-input { display: block; width: 7.2em; margin: 4px auto 8px; padding: 8px 0 8px .3em; font: 800 44px/1.1 var(--display); letter-spacing: .3em; text-align: center; text-transform: uppercase; color: var(--berry-deep); background: rgba(255, 255, 255, .55); border: 2px solid var(--pine); border-radius: 10px; }
+.code-input:focus-visible { outline: 3px solid var(--pine-2); outline-offset: 3px; }
+.code-input::placeholder { color: rgba(74, 14, 20, .3); }
+.versus-note { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); padding: 10px 22px; border-radius: 999px; border: 1px solid rgba(232, 195, 106, .6); background: rgba(6, 23, 15, .88); color: var(--gold-hi); font: 600 14px var(--display); letter-spacing: .14em; text-transform: uppercase; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); z-index: 5; }

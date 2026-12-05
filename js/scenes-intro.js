@@ -479,6 +479,7 @@ async function hub(ctx) {
       { id: 'exam', title: 'The C.R.O.W.', prof: 'Examiner Vane', desc: 'One duel. All you have learned.', open: d.done.dada, core: true, lock: 'After Defence' },
     ]],
     ['Clubs and the cup', [
+      { id: 'versus', title: 'Live Duel', prof: 'Duelling hall', desc: 'Duel another player, live.', open: true, live: true, stat: d.club.live ? `${d.club.liveWins} won of ${d.club.live}` : 'Open to all' },
       { id: 'duelclub', title: 'Duelling Club', prof: 'Extracurricular', desc: 'Practise against a partner you choose.', open: d.done.dada, lock: 'After Defence', stat: d.club.duels ? `${d.club.wins} won of ${d.club.duels}` : null },
       { id: 'galehoop', title: 'Galehoop', prof: 'Extracurricular', desc: 'The broom sport. Play for your house.', open: d.done.flying, lock: 'After Flying', stat: d.club.matches ? `${d.club.matchWins} won of ${d.club.matches}` : null },
       { id: 'cup', title: 'The House Cup', prof: 'Trophy room', desc: 'The four house trees, lit live.', open: true, stat: `${d.points} points earned` },
@@ -493,7 +494,7 @@ async function hub(ctx) {
       class: 'card' + (passed ? ' passed' : '') + (c.open ? '' : ' locked') + (c === next && c.open ? ' next' : ''),
       'data-wand': c.open, disabled: !c.open, 'data-id': c.id,
       onclick: () => { sfx.click(); ctx.go(c.id); },
-    }, el('h3', { text: c.title }), el('p', { class: 'card-prof', text: c.prof }), el('p', { class: 'card-desc', text: c.desc }), el('span', { class: 'card-status', text: status }));
+    }, el('h3', { html: esc(c.title) + (c.live ? ' <i class="live-dot"></i>' : '') }), el('p', { class: 'card-prof', text: c.prof }), el('p', { class: 'card-desc', text: c.desc }), el('span', { class: 'card-status', text: status }));
   };
   // the four house trees, lit by everyone's points as they are won (the House Cup, live)
   const strip = el('button', { class: 'cup-strip', 'data-wand': true, 'aria-label': 'The House Cup: open the trophy room', onclick: () => { sfx.click(); ctx.go('cup'); } },
@@ -514,7 +515,7 @@ async function hub(ctx) {
         d.wand ? el('p', { class: 'hub-wand', html: `${wandSVG(d.wand.hex, 120)}<span>${esc(wandLabel(d.wand))}</span>` }) : null,
         el('p', { class: 'hub-meta', text: [d.spells.length ? `${d.spells.length} spells learned` : 'No spells yet', satchel.length ? `Satchel: ${satchel.join(', ')}` : null].filter(Boolean).join('  ·  ') })),
       strip),
-    rows.map(([label, cs]) => el('section', { class: 'hub-row' }, el('h2', { text: label }), el('div', { class: 'cards' }, cs.filter(Boolean).map(card)))),
+    rows.map(([label, cs]) => el('section', { class: 'hub-row' }, el('h2', { text: label }), el('div', { class: 'cards' + (cs.filter(Boolean).length > 4 ? ' five' : '') }, cs.filter(Boolean).map(card)))),
     el('p', { class: 'hub-tip', text: wand.mode === 'camera' ? 'Hold your wand over a card to walk in.' : 'Click a card to walk in.' })));
 }
 

@@ -8,20 +8,28 @@ broom over the drifts, and sit the C.R.O.W. exam.
 Every point anyone wins lights their house's tree a little more **on every player's screen, the
 moment it is won**. The house with the brightest tree takes the House Cup.
 
+And in the duelling hall, two players anywhere can **duel each other live**: open a room, send a
+friend the four-letter code (or ask to duel anyone), bow, and cast. Each spell you draw is wound
+up and telegraphed on your rival's screen, and they have a moment to answer it with the right one.
+
 Three ways to play: point with a **finger** in front of your webcam, wave a **wand** (a stick or
 a pencil), or use the **mouse**. The camera picture never leaves your computer.
 
 ## How it uses Netlify Server
 
-The live House Cup is run by a [Netlify Server](https://docs.netlify.com/build/server/):
+The live House Cup and the live duels are run by a [Netlify Server](https://docs.netlify.com/build/server/):
 one long-lived Node.js process, in [netlify/server/index.mjs](netlify/server/index.mjs), that every
-player's game talks to.
+player's game talks to. Both need what a server has and a function does not: memory that lasts
+between requests, and connections that stay open in both directions.
 
 - It keeps every student's standing in memory, so the cup is one shared tally and not a query.
 - It holds a connection open to each game that is watching (a WebSocket, with Server-Sent Events
   and plain polling as fallbacks) and tells all of them when points move. That is what lights
   the trees, re-sorts the trophy room and puts "25 points to Quillmoor" on everyone's screen.
 - It counts who is in the castle right now.
+- It keeps the duelling rooms. It pairs two players, by a room code or with whoever else is
+  waiting, and carries each one's moves to the other over a WebSocket, checking every move on the
+  way through. Nothing about a duel is stored.
 - Every change is also written to Netlify Blobs ([store.mjs](netlify/server/store.mjs)), so the
   records are still there when a new instance starts.
 
@@ -30,6 +38,7 @@ player's game talks to.
 | `PUT /api/students/<id>` | a student's standing: house and points, and their name and exam score only once they choose to post it |
 | `GET /api/board` | the House Cup and the honours board |
 | `GET /api/live` | the live feed |
+| `GET /api/duel` | a live duel (WebSocket): open a room, join one with `?room=<code>`, or `?quick=1` to duel anyone |
 
 The pages themselves (`index.html`, `css/`, `js/`) are static and served from Netlify's CDN.
 
@@ -38,7 +47,7 @@ The pages themselves (`index.html`, `css/`, `js/`) are static and served from Ne
 Progress is saved in the player's own browser. The server is sent a random id made by that
 browser, the player's house and their points. A name, exam score and rank are sent only if the
 player presses "post my score". Ids are never sent on to other players. Nothing from the camera
-is sent anywhere.
+is sent anywhere. In a live duel your rival is told your house, never your name.
 
 ## Run it on your own computer
 
@@ -55,6 +64,9 @@ node dev-server.mjs 8742
 Then open http://localhost:8742. The local server runs the same records office and keeps its
 records in `.data/records.json`.
 
+To try a live duel by yourself, open the game in two windows side by side (not two tabs of one
+window: a tab you cannot see stops playing). Open a room in one and join it from the other.
+
 ## Put it on Netlify
 
 Netlify Server is in Early Access and needs Node.js 24, which [netlify.toml](netlify.toml) asks
@@ -67,7 +79,8 @@ for. Import this repository as a new Netlify project; the build settings come fr
 |---|---|
 | `index.html`, `css/`, `js/` | the game (plain JavaScript modules, Three.js, MediaPipe hand tracking) |
 | `js/winter.js`, `js/snow.js` | the decorations: garlands, wreaths, trees, presents and the snow |
-| `netlify/server/` | the records office and the live House Cup |
+| `js/versus.js`, `js/duel.js` | the live duel: finding a rival, and the duel itself |
+| `netlify/server/` | the records office, the live House Cup and the duelling rooms |
 | `dev-server.mjs` | runs the pages and the records office together on your own computer |
 
 This is the holiday edition of [Emberwyck Academy](https://github.com/realtalishaw/emberwyck-academy).

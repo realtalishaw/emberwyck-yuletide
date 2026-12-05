@@ -16,6 +16,14 @@ export const ATTACKS = {
   dark: { name: 'Shadow hex!', color: 0x8a6aff, counter: 'candelume', tip: 'Dispel it — Candelume' },
   lock: { name: 'Sealing jinx!', color: 0xd0d0e0, counter: 'ribbonundo', tip: 'Break it — Ribbonundo' },
   rubble: { name: 'Falling stone!', color: 0xc0a888, counter: 'driftaloft', tip: 'Catch it — Driftaloft' },
+  disarm: { name: 'Unmitten!', color: 0xffe08a, counter: null, tip: 'Hold on to your wand' },      // only a live rival casts this
+};
+// A live duel: what each of your spells becomes on your rival's side of the hall, and how long
+// they get to answer it (seconds of wind-up before it flies).
+export const VERSUS = {
+  casts: { snowbolt: 'bolt', hearthflare: 'fire', unmitten: 'disarm', thawsplash: 'dark', driftaloft: 'rubble' },
+  windup: { bolt: 2.3, fire: 2.5, dark: 2.5, rubble: 2.9, disarm: .45 },
+  travel: { bolt: .85, fire: .85, dark: .3, rubble: .85, disarm: .4 },
 };
 export const POTIONS = {
   healing: { name: 'Peppermint Cocoa', color: '#e0344a', key: '1', does: 'Restores 40 health' },
@@ -47,8 +55,9 @@ export function flashShield(ctx, dur = 1.4) {
   const offU = ctx.onUpdate(dt => { t -= dt; if (t <= 0) { offD(); offU(); } });
 }
 
-// Duelling etiquette: salute, bow, then begin.
-export async function bow(ctx) {
+// Duelling etiquette: salute, bow, then begin. `between` (a live duel) runs after the bows and
+// before the count; if it resolves false the duel is off, and so does this.
+export async function bow(ctx, between) {
   const st = world.stage, g = st.opp.group;
   st.opp.auto = false;
   tween(.6, k => { g.rotation.x = lerp(Math.PI * .62, Math.PI * .5, k); g.position.y = st.opp.base.y + k * .25; });
@@ -56,6 +65,8 @@ export async function bow(ctx) {
   tween(.7, k => { g.rotation.x = lerp(Math.PI * .5, Math.PI * .86, k); g.position.y = st.opp.base.y + .25 - k * .45; });
   await reach(ctx, .5, .8, { label: 'Now bow — lower your wand', hold: .45 });
   st.opp.auto = true;
+  if (between && (await between()) === false) return false;
+  if (!ctx.alive) return false;
   const big = el('div', { class: 'countdown' });
   ctx.ui.append(big);
   for (const n of ['3', '2', '1', 'Duel!']) {
@@ -64,6 +75,7 @@ export async function bow(ctx) {
     await ctx.wait(n === 'Duel!' ? .7 : .75);
   }
   big.remove();
+  return true;
 }
 
 function weighted(w) {
@@ -76,11 +88,20 @@ function weighted(w) {
 // cfg: { oppName, oppHP, spells[], potions{}, hints, shapes, reflect, shieldDur, staggerDur, dmg{}, phases[] }
 // `shapes: false` (advanced classes) lists the spells by name only, without drawing how to cast them.
 // Resolves { won, hp, time, stats }.
+//
+// With `cfg.net` the opponent is another player. Their spells arrive down the line and are wound
+// up, telegraphed and answered here exactly as a practice partner's are; yours are sent to them.
+// Each side keeps its own health and tells the other what it is, so `won` is true when the rival
+// says they are beaten, false when you are, and null if they leave the hall.
+// net: { send(move), onMove } — onMove is set here and called with each move the rival makes.
 export function runDuel(ctx, cfg) {
   return new Promise(resolve => {
     const st = world.stage, O3 = st.opp;
     O3.auto = false;
-    const P = { hp: 100, max: 100, shieldUntil: -9, shieldAt: -9, lock: -9, dark: -9, strong: -9, focus: -9, burn: 0 };
+    const net = cfg.net || null, incoming = [];
+    const tell = m => { if (net && !over) net.send(m); };
+    let sentHp = 100, sentAt = 0;
+    const P = { hp: 100, max: 100, shieldUntil: -9, shieldAt: -9, lock: -9, dark: -9, strong: -9, focus: -9, burn: 0, stun: -9, ready: -9, ready2: -9 };
     const O = { hp: cfg.oppHP, max: cfg.oppHP, state: 'idle', timer: 2.4, shield: -9, lastShield: -9, stagger: 0, burn: 0, away: 0, A: null, last: null, flash: 0 };
     const stats = { perfect: 0, counters: 0, used: new Set(), potions: 0, hits: 0 };
     const stock = { ...cfg.potions };
@@ -151,6 +172,7 @@ export function runDuel(ctx, cfg) {
       O.state = 'stagger'; O.stagger = cfg.staggerDur; O.A = null;
       msg(text + (canDisarm ? ' Now — Unmitten!' : ' Strike now!'), 2.2);
       sfx.block();
+      tell({ k: 'stagger', dur: cfg.staggerDur });
     }
 
     // ----- bolts -----
@@ -178,7 +200,7 @@ export function runDuel(ctx, cfg) {
     }
     function launch(A) {
       A.launched = true;
-      if (A.type === 'bolt' || A.type === 'fire') { sfx.cast(); A.bolt = shoot(st.tipWorld(), myFace(), ATTACKS[A.type].color, A.travel, true, null, A.type === 'fire' ? 1.1 : .8); }
+      if (A.type === 'bolt' || A.type === 'fire' || A.type === 'disarm') { sfx.cast(); A.bolt = shoot(st.tipWorld(), myFace(), ATTACKS[A.type].color, A.travel, true, null, A.type === 'fire' ? 1.1 : .8); }
       else if (A.type === 'rubble') sfx.boom();
     }
     function settle() { O.A = null; if (O.state === 'windup') { O.state = 'idle'; const g = phase().gap; O.timer = rand(g[0], g[1]) * (T < P.dark ? .7 : 1); } }
@@ -186,13 +208,18 @@ export function runDuel(ctx, cfg) {
       if (A.resolved) return;
       A.resolved = true;
       const shielded = T < P.shieldUntil, perfect = shielded && T - P.shieldAt < .95;
-      const dmg = cfg.dmg;
-      if (A.type === 'bolt') {
+      // a live rival's spell may be doubled by Thunderbrew, and hits harder if it caught you staggered
+      const k = (A.pow || 1) * (A.open ? 1.5 : 1);
+      const dmg = { bolt: cfg.dmg.bolt * k, fire: cfg.dmg.fire * k, rubble: cfg.dmg.rubble * k };
+      if (A.type === 'disarm') {
+        if (A.open) { hurtPlayer(30 * (A.pow || 1), 'Disarmed! Your wand spins out of your mittens.'); P.stun = Math.max(P.stun, T + 1.7); tell({ k: 'res', r: 'disarmed' }); }
+        else { msg('Unmitten glances off — you were ready for it.', 1.4); sfx.block(); tell({ k: 'res', r: 'parried' }); }
+      } else if (A.type === 'bolt') {
         if (shielded) {
           const c = { x: fx.W / 2, y: fx.H / 2 };
           fx.sparkle(c.x, c.y, { n: 40, color: '#9fd0ff', speed: 420 });
           if (perfect && !A.reflected) { stats.perfect++; stagger('Perfect block!'); return; }
-          sfx.block(); msg('Blocked.');
+          sfx.block(); msg('Blocked.'); tell({ k: 'res', r: 'block' });
         } else hurtPlayer(dmg.bolt, 'The hex strikes you!');
       } else if (A.type === 'fire') {
         if (shielded) hurtPlayer(5, 'Your shield holds, but the heat gets through.');
@@ -202,7 +229,7 @@ export function runDuel(ctx, cfg) {
         if (shielded) hurtPlayer(8, 'Your shield buckles under the stone.');
         else hurtPlayer(dmg.rubble, 'The stone crashes down on you!');
         sfx.boom();
-      } else if (A.type === 'dark') { P.dark = T + 9; sfx.dark(); msg('Darkness! Cast Candelume.', 2.4); }
+      } else if (A.type === 'dark') { P.dark = T + 9; sfx.dark(); msg('Darkness! Cast Candelume.', 2.4); tell({ k: 'res', r: 'dark' }); }
       else if (A.type === 'lock') { P.lock = T + 10; sfx.dark(); msg('Your attacks are sealed! Cast Ribbonundo.', 2.4); }
       settle();
     }
@@ -215,8 +242,55 @@ export function runDuel(ctx, cfg) {
     // ----- your spells -----
     function strike(id) {
       if (T < P.lock) { sfx.fizz(); msg('Your wand is sealed — Ribbonundo first!'); return; }
+      if (net) { attack(id); return; }
       shoot(myWandTip(), O3.group.position.clone(), new world.THREE.Color(SPELLS[id].color).getHex(), .42, false, () => land(id), .7);
     }
+    // Against a live rival a spell is not settled here: it is sent across, where they see it coming
+    // and get their chance to answer. One spell in the air at a time (Unmitten keeps its own count,
+    // so an opening can always be taken).
+    function attack(id) {
+      const type = VERSUS.casts[id], quick = type === 'disarm';
+      if (T < (quick ? P.ready2 : P.ready)) { sfx.fizz(); msg(quick ? 'Too soon — steady your wand.' : 'Your last spell is still in the air.', 1.1); return; }
+      const air = VERSUS.windup[type] + VERSUS.travel[type];
+      if (quick) P.ready2 = T + 1.1; else P.ready = T + air;
+      tell({ k: 'atk', type, pow: T < P.strong ? 2 : 1 });
+      const hex = new world.THREE.Color(SPELLS[id].color).getHex();
+      if (type === 'rubble') { sfx.boom(); msg('A stone tears loose above your rival!', 1.6); }
+      else if (type === 'dark') msg('You send a gust at their candles…', 1.6);
+      else shoot(myWandTip(), O3.group.position.clone(), hex, quick ? .5 : air * .92, false, null, type === 'fire' ? 1 : .7);
+    }
+    // ----- a live rival's moves -----
+    function begin(m) {
+      O.A = { type: m.type, t: 0, windup: m.open ? .35 : VERSUS.windup[m.type], launched: false, fly: 0, travel: VERSUS.travel[m.type], resolved: false, bolt: null, pow: m.pow, open: m.open };
+      O.state = 'windup'; sfx.warn();
+    }
+    function heard(m) {
+      if (over) return;
+      const p = oppScreen();
+      switch (m.k) {
+        case 'atk': if (incoming.length < 3) incoming.push({ type: m.type, pow: m.pow === 2 ? 2 : 1, open: T < P.stun }); break;
+        case 'shield': O.shield = T + m.dur; O.lastShield = T; sfx.shield(); break;
+        case 'hp': {
+          const drop = O.hp - m.hp;
+          O.hp = m.hp;
+          if (drop >= 1) O.flash = .25;
+          if (drop >= 3) { sfx.hit(); floatText('−' + Math.round(drop), p.x + rand(-30, 30), p.y - 40, '#ffd27a', 30); fx.sparkle(p.x, p.y, { n: 18, color: '#ffb070', speed: 260 }); }
+          break;
+        }
+        case 'stagger': P.stun = T + m.dur; st.shake = Math.min(1, st.shake + .5); sfx.block(); msg('They turned your spell aside — you are staggered!', 2.2); break;
+        case 'dmg': sfx.boom(); hurtPlayer(m.n, 'Your own stone comes flying back at you!'); break;
+        case 'res':
+          if (m.r === 'block') { sfx.block(); fx.sparkle(p.x, p.y, { n: 24, color: '#9fd0ff', speed: 300 }); msg('They blocked it.', 1.4); }
+          else if (m.r === 'parried') msg('Unmitten glances off — it needs an opening.', 1.8);
+          else if (m.r === 'disarmed') { O.state = 'away'; O.away = 1.7; O.stagger = 0; O.A = null; sfx.success(); msg('Disarmed! Their wand spins away.', 1.8); }
+          else if (m.r === 'dark') msg('Their candles are out!', 1.6);
+          break;
+        case 'lost': O.hp = 0; end(true); break;
+        case 'gone': end(null); break;
+      }
+    }
+    if (net) { net.onMove = heard; ctx.cleanups.push(() => { if (net.onMove === heard) net.onMove = null; }); }
+
     function land(id) {
       if (over) return;
       if (O.state === 'away') return;
@@ -244,14 +318,16 @@ export function runDuel(ctx, cfg) {
     }
     function cast(id) {
       if (over) return;
+      if (T < P.stun) { sfx.fizz(); msg('Staggered — your wand will not answer yet.', 1.1); return; }
       stats.used.add(id); glowBook(id);
       const A = O.A && !O.A.resolved ? O.A : null;
       switch (id) {
-        case 'frostguard': P.shieldUntil = T + cfg.shieldDur; P.shieldAt = T; sfx.shield(); break;
+        case 'frostguard': P.shieldUntil = T + cfg.shieldDur; P.shieldAt = T; sfx.shield(); tell({ k: 'shield', dur: cfg.shieldDur }); break;
         case 'snowbolt': case 'hearthflare': case 'unmitten': strike(id); break;
         case 'thawsplash':
           if (A && A.type === 'fire') { counter(A, 'Doused!'); fx.sparkle(fx.W / 2, fx.H * .45, { n: 50, color: '#7fd0ff', speed: 380 }); }
           else if (P.burn > 0) { P.burn = 0; msg('The flames on your robes go out.'); }
+          else if (net) attack(id);
           else msg('Water splashes across the flagstones.', 1.2);
           break;
         case 'candelume':
@@ -269,7 +345,8 @@ export function runDuel(ctx, cfg) {
             A.resolved = true; stats.counters++;
             rockFly = { t: 0, from: st.rock.position.clone() };
             msg('Caught — and thrown back!', 1.8);
-          } else msg('Nothing to lift.', 1.2);
+          } else if (net) attack(id);
+          else msg('Nothing to lift.', 1.2);
           break;
       }
     }
@@ -284,7 +361,10 @@ export function runDuel(ctx, cfg) {
       if (O.burn > 0) { O.burn -= dt; hurtOpp(3 * dt, true); }
       if (P.burn > 0) { P.burn -= dt; P.hp -= 2 * dt; }
 
-      if (O.state === 'idle') { O.timer -= ds; if (O.timer <= 0) choose(); }
+      if (O.state === 'idle') {
+        if (net) { if (incoming.length) begin(incoming.shift()); }
+        else { O.timer -= ds; if (O.timer <= 0) choose(); }
+      }
       else if (O.state === 'windup') {
         const A = O.A;
         if (!A) settle();
@@ -323,7 +403,11 @@ export function runDuel(ctx, cfg) {
         rockFly.t += dt / .55;
         st.rock.position.lerpVectors(rockFly.from, O3.group.position, clamp(rockFly.t, 0, 1));
         st.rock.rotation.x += dt * 8;
-        if (rockFly.t >= 1) { rockFly = null; st.rock.visible = false; sfx.boom(); hurtOpp(22 * (T < P.strong ? 2 : 1)); if (O.hp > 0) stagger('Direct hit!'); }
+        if (rockFly.t >= 1) {
+          rockFly = null; st.rock.visible = false; sfx.boom();
+          if (net) { tell({ k: 'dmg', n: 22 * (T < P.strong ? 2 : 1) }); stagger('Direct hit!'); }
+          else { hurtOpp(22 * (T < P.strong ? 2 : 1)); if (O.hp > 0) stagger('Direct hit!'); }
+        }
       } else st.rock.visible = false;
 
       // bolts in flight
@@ -359,6 +443,8 @@ export function runDuel(ctx, cfg) {
       if (T < P.focus) chips.push([`Focus ${Math.ceil(P.focus - T)}s`, 'good']);
       if (T < O.shield) chips.push(['Opponent is shielded', '']);
       if (O.state === 'stagger') chips.push([canDisarm ? 'Opening! Unmitten' : 'Opening! Strike now', 'good']);
+      if (T < P.stun) chips.push(['Staggered', 'bad']);
+      if (net && T < P.ready) chips.push(['Your spell is in the air', '']);
       const key = chips.map(c => c[0]).join('|');
       if (statusEl.dataset.k !== key) { statusEl.dataset.k = key; statusEl.replaceChildren(...chips.map(c => el('span', { class: 'chip ' + c[1], text: c[0] }))); }
       book.classList.toggle('sealed', T < P.lock);
@@ -366,11 +452,18 @@ export function runDuel(ctx, cfg) {
       const dk = $('#dark'); dk.style.setProperty('--mx', wand.x * 100 + '%'); dk.style.setProperty('--my', wand.y * 100 + '%');
       if (msgT > 0) { msgT -= dt; if (msgT <= 0) msgEl.classList.remove('on'); }
 
-      if (O.hp <= 0) end(true); else if (P.hp <= 0) end(false);
+      if (net) {
+        // each side is the judge of its own health, and says so a few times a second
+        const h = Math.max(0, Math.round(P.hp));
+        if (h !== sentHp && (T - sentAt > .15 || h === 0)) { sentHp = h; sentAt = T; tell({ k: 'hp', hp: h }); }
+        if (P.hp <= 0) { tell({ k: 'lost' }); end(false); }
+      } else if (O.hp <= 0) end(true); else if (P.hp <= 0) end(false);
     });
 
     async function end(won) {
+      if (over) return;
       over = true;
+      if (net && net.onMove === heard) net.onMove = null;
       caster.stop(); offShield(); removeEventListener('keydown', onKey);
       document.body.classList.remove('is-dark');
       for (const b of bolts) killBolt(b);
@@ -382,7 +475,8 @@ export function runDuel(ctx, cfg) {
         const p = oppScreen(); fx.sparkle(p.x, p.y, { n: 90, speed: 480, life: 1.6 });
         const y0 = g.position.y, r0 = g.rotation.z;
         tween(1.1, k => { g.position.y = lerp(y0, .2, k * k); g.rotation.z = r0 + k * 5; g.rotation.x = lerp(g.rotation.x, Math.PI / 2, k); });
-      } else { sfx.dark(); msgEl.textContent = 'You are stunned…'; msgEl.classList.add('on', 'big'); flashVignette('hurt'); }
+      } else if (won === null) { sfx.fizz(); msgEl.textContent = 'Your rival has left the hall.'; msgEl.classList.add('on', 'big'); }
+      else { sfx.dark(); msgEl.textContent = 'You are stunned…'; msgEl.classList.add('on', 'big'); flashVignette('hurt'); }
       await ctx.wait(2.3);
       offU(); root.remove();
       g.position.copy(O3.base); g.rotation.set(Math.PI * .62, 0, 0);

@@ -10,8 +10,9 @@ import { makeCtx, dwellTick, dwell, banner } from './ui.js';
 import { scenes as intro, applyWand, switchPlay } from './scenes-intro.js';
 import { scenes as classes } from './scenes-class.js';
 import { scenes as extra } from './scenes-extra.js';
+import { scenes as live } from './versus.js';
 
-const scenes = { ...intro, ...classes, ...extra };
+const scenes = { ...intro, ...classes, ...extra, ...live };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 
@@ -22,7 +23,7 @@ async function go(name, p = {}) {
   await new Promise(r => setTimeout(r, 360));
   fx.stroke = null; fx.parts.length = 0; fx.showCursor = true;
   document.body.classList.remove('is-dark');
-  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub'].includes(name);
+  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus'].includes(name);
   ctx = makeCtx(go);
   document.body.dataset.scene = name;
   fade.classList.remove('on');
