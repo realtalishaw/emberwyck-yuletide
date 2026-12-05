@@ -11,6 +11,11 @@
 //                            Each message is JSON: { board, here } on arrival, then
 //                            { board, here, cheer: { house, n, by } } when points move,
 //                            and { here } when players come and go.
+//   PUT /api/saves/<id>      keep a student's whole saved game, for a student pass: { save: {...} }.
+//                            Answers { pass, saved }: the pass is the code that picks the game up
+//                            on another computer. Only sent by games whose player asked for a pass.
+//   GET /api/saves/<id>      that saved game back: { save, saved }
+//   GET /api/passes/<pass>   the saved game a pass leads to: { save, saved }
 //   GET /api/duel            a live duel between two players (WebSocket only). ?house=<house>, and
 //                            one of: nothing (open a room: { k: 'room', code }), ?room=<code> (join
 //                            it), or ?quick=1 (duel whoever else is waiting). Once two are paired
@@ -21,7 +26,7 @@
 // Memory is the working copy; every change is also written to Netlify Blobs (store.mjs), because
 // instances stop when the school is empty and a new one must pick up where the last left off.
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { onShutdown, onStart } from '@netlify/server';
 import { openStore } from './store.mjs';
@@ -30,10 +35,13 @@ const HOUSES = ['emberhart', 'quillmoor', 'hearthwell', 'duskthorn'];
 // Points the rest of the school has already earned, so the cup is a contest from the first lesson.
 const REST_OF_SCHOOL = { emberhart: 120, quillmoor: 135, hearthwell: 110, duskthorn: 125 };
 const STUDENT_URL = /^\/api\/students\/([a-f0-9-]{8,40})$/;
-const MAX_BODY = 4 * 1024;
+const SAVE_URL = /^\/api\/saves\/([a-f0-9-]{8,40})$/;
+const PASS_URL = /^\/api\/passes\/([A-Za-z-]{8,14})$/;
+const MAX_BODY = 4 * 1024, MAX_SAVE = 16 * 1024;
 const MAX_STUDENTS = 20000;
 const HOUR = 60 * 60 * 1000;
 const WRITES_PER_STUDENT = 120, WRITES_PER_IP = 600;        // an hour
+const SAVES_PER_STUDENT = 240, PASS_TRIES_PER_IP = 20;      // an hour
 const MAX_SOCKETS = 180, MAX_STREAMS = 12;                   // an instance serves 32 requests at once; a stream holds one of them
 const PING_EVERY = 25 * 1000;
 
@@ -252,12 +260,12 @@ function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(out) });
   res.end(out);
 }
-function readBody(req) {
+function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length']) > MAX_BODY) { reject(Object.assign(new Error('too big'), { status: 413 })); return; }
+    if (Number(req.headers['content-length']) > max) { reject(Object.assign(new Error('too big'), { status: 413 })); return; }
     const parts = [];
     let size = 0;
-    req.on('data', c => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('too big'), { status: 413 })); req.destroy(); } else parts.push(c); });
+    req.on('data', c => { size += c.length; if (size > max) { reject(Object.assign(new Error('too big'), { status: 413 })); req.destroy(); } else parts.push(c); });
     req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
     req.on('error', reject);
   });
@@ -284,6 +292,54 @@ async function saveStanding(req, res, id) {
   return kept ? json(res, 204) : json(res, 503, { error: 'The records could not be written just now.' });
 }
 
+// ---------- student passes ----------
+// A player who asks for a student pass has their whole saved game kept here, under their id, and
+// is given a pass: eight letters that lead to it. Typed into the game on another computer, the
+// pass brings the game (and the id) across, and from then on both keep the one copy up to date.
+// Each saved game and each pass is its own small record in the store.
+const PASS_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';                // as for room codes: nothing that spells a word
+const passOf = new Map();                                   // id -> pass, for students seen by this instance
+const written = pass => `${pass.slice(0, 4)}-${pass.slice(4)}`;
+async function newPass(id) {
+  for (;;) {
+    let pass = '';
+    for (let i = 0; i < 8; i++) pass += PASS_LETTERS[randomInt(PASS_LETTERS.length)];
+    if (await store.get(`pass/${pass}`)) continue;
+    await store.set(`pass/${pass}`, { id });
+    return pass;
+  }
+}
+async function keepSave(req, res, id) {
+  if (!allow(`ip ${ipOf(req)}`, WRITES_PER_IP) || !allow(`sv ${id}`, SAVES_PER_STUDENT)) return json(res, 429, { error: 'Too many saves. Try again in a while.' });
+  let game;
+  try { game = JSON.parse(await readBody(req, MAX_SAVE)).save; }
+  catch (e) { return json(res, e.status || 400, { error: e.status === 413 ? 'That is too much to save.' : 'That is not a saved game.' }); }
+  if (!game || typeof game !== 'object' || Array.isArray(game) || game.id !== id) return json(res, 400, { error: 'That is not a saved game.' });
+  try {
+    let pass = passOf.get(id);
+    if (!pass) { const had = await store.get(`save/${id}`); pass = (had && had.pass) || await newPass(id); }
+    const saved = Date.now();
+    await store.set(`save/${id}`, { pass, saved, save: game });
+    if (passOf.size > 5000) passOf.clear();
+    passOf.set(id, pass);
+    return json(res, 200, { pass: written(pass), saved });
+  } catch (e) { console.error('A saved game could not be kept:', e); return json(res, 503, { error: 'The records could not be written just now.' }); }
+}
+async function giveSave(res, id) {
+  try {
+    const had = id && await store.get(`save/${id}`);
+    return had && had.save ? json(res, 200, { save: had.save, saved: had.saved, pass: written(had.pass) }) : json(res, 404, { error: 'No saved game here.' });
+  } catch (e) { console.error('A saved game could not be read:', e); return json(res, 503, { error: 'The records could not be read just now.' }); }
+}
+async function usePass(req, res, typed) {
+  if (!allow(`pass ${ipOf(req)}`, PASS_TRIES_PER_IP)) return json(res, 429, { error: 'Too many tries. Wait a while, then check the pass and try again.' });
+  const pass = typed.toUpperCase().replace(/[^A-Z]/g, '');
+  if (pass.length !== 8) return json(res, 404, { error: 'No saved game here.' });
+  let led = null;
+  try { led = await store.get(`pass/${pass}`); } catch (e) { console.error('A pass could not be read:', e); return json(res, 503, { error: 'The records could not be read just now.' }); }
+  return giveSave(res, led && STUDENT_URL.test(`/api/students/${led.id}`) ? led.id : null);
+}
+
 async function handle(req, res) {
   const { pathname } = new URL(req.url, 'http://school');
   if (!pathname.startsWith('/api/')) return json(res, 404, { error: 'Not found' });
@@ -292,6 +348,10 @@ async function handle(req, res) {
   if (req.method === 'GET' && pathname === '/api/board') return json(res, 200, board());
   if (req.method === 'GET' && pathname === '/api/live') return openStream(req, res);
   if (req.method === 'PUT' && student) return saveStanding(req, res, student[1]);
+  const game = SAVE_URL.exec(pathname), pass = PASS_URL.exec(pathname);
+  if (req.method === 'PUT' && game) return keepSave(req, res, game[1]);
+  if (req.method === 'GET' && game) return giveSave(res, game[1]);
+  if (req.method === 'GET' && pass) return usePass(req, res, pass[1]);
   if (req.method === 'GET' && pathname === '/api/duel') return json(res, 426, { error: 'Live duels need a WebSocket.' });
   return json(res, student || pathname === '/api/board' || pathname === '/api/live' ? 405 : 404, { error: 'Not found' });
 }

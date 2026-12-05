@@ -40,6 +40,8 @@ between requests, and connections that stay open in both directions.
 | `PUT /api/students/<id>` | a student's standing: house and points, and their name and exam score only once they choose to post it |
 | `GET /api/board` | the House Cup and the honours board |
 | `GET /api/live` | the live feed |
+| `PUT /api/saves/<id>` | keep a copy of a student's whole game, for a student pass; answers with the pass |
+| `GET /api/saves/<id>`, `GET /api/passes/<pass>` | that game back, by its id or by its pass |
 | `GET /api/duel` | a live duel (WebSocket): open a room, join one with `?room=<code>`, or `?quick=1` to duel anyone |
 
 The pages themselves (`index.html`, `css/`, `js/`) are static and served from Netlify's CDN.
@@ -50,6 +52,13 @@ Progress is saved in the player's own browser. The server is sent a random id ma
 browser, the player's house and their points. A name, exam score and rank are sent only if the
 player presses "post my score". Ids are never sent on to other players. Nothing from the camera
 is sent anywhere. In a live duel your rival is told your house, never your name.
+
+**The student pass.** A player who wants to carry on from another computer can ask, in the Great
+Hall, for a student pass. Only then is a copy of their game (name, wand, house, marks and points)
+kept by the server, in Netlify Blobs, and they are given eight letters that lead to it. Typing
+those on another computer's title screen brings the game across, and from then on both keep the
+one copy up to date. There are no accounts, emails or passwords. A pass is the key to the game it
+leads to, so the server allows only a few tries an hour from one address.
 
 ## Run it on your own computer
 

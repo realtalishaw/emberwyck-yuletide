@@ -59,8 +59,10 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-function boot() {
+async function boot() {
   save.load();
+  // a game with a student pass: pick up where it was left, wherever that was (but do not wait long)
+  if (save.data.pass) await Promise.race([records.pass.refresh(), new Promise(r => setTimeout(r, 2500))]);
   applyWand();
   fx.resize(); world.resize();
   addEventListener('resize', () => { fx.resize(); world.resize(); });
@@ -74,6 +76,14 @@ function boot() {
 
   $('#btn-leave').onclick = () => go('hub');
   $('#btn-recal').onclick = () => go('wandshop', { recal: true });
+  $('#btn-pass').onclick = () => go('pass');
+  // a game with a student pass may have been played on another computer since this tab was last
+  // looked at: between lessons, fetch the newer copy
+  document.addEventListener('visibilitychange', async () => {
+    const at = document.body.dataset.scene;
+    if (document.hidden || !['hub', 'title'].includes(at)) return;
+    if (await records.pass.refresh() && document.body.dataset.scene === at) go(at);
+  });
   // three ways to play — finger, wand or mouse — switchable at any time from the top bar
   const menu = $('#play-menu'), playBtn = $('#btn-play');
   const openMenu = open => { menu.hidden = !open; playBtn.setAttribute('aria-expanded', String(open)); };

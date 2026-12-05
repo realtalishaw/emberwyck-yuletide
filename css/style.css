@@ -512,3 +512,14 @@ body.is-dark .telegraph, body.is-dark .spellbook { opacity: 0; }
 .code-input:focus-visible { outline: 3px solid var(--pine-2); outline-offset: 3px; }
 .code-input::placeholder { color: rgba(74, 14, 20, .3); }
 .versus-note { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); padding: 10px 22px; border-radius: 999px; border: 1px solid rgba(232, 195, 106, .6); background: rgba(6, 23, 15, .88); color: var(--gold-hi); font: 600 14px var(--display); letter-spacing: .14em; text-transform: uppercase; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); z-index: 5; }
+
+/* ---------- the student pass ---------- */
+.pass-panel { width: min(600px, 90vw); }
+.pass-panel .panel-body { text-align: center; }
+.pass-code { font-size: 54px; letter-spacing: .16em; text-indent: .16em; margin: 2px 0 12px; user-select: all; }
+.code-input.long { width: 9.4em; font-size: 38px; letter-spacing: .14em; padding-left: .14em; }
+.pass-said { min-height: 1.4em; margin: 6px 0 0; }
+
+/* small print on the title screen sits over the castle: give it something to stand on */
+.title-fine { background: rgba(6, 14, 30, .74); padding: 7px 16px; border-radius: 10px; backdrop-filter: blur(2px); }
+.ways-note, .ways-head { text-shadow: 0 1px 4px #000, 0 0 14px rgba(0, 0, 0, .9); }

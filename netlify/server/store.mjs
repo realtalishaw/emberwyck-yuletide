@@ -9,18 +9,28 @@ import { dirname, join } from 'node:path';
 const STORE_NAME = 'records';
 const KEY = 'standings';
 
+// Besides the one record of everyone's standing (load/save), the store keeps small records of its
+// own under a key (get/set): a student's whole saved game, and the pass that leads to it.
+const keyFile = (dir, key) => join(dir, ...key.split('/').map(part => part.replace(/[^A-Za-z0-9-]/g, '_'))) + '.json';
+async function writeWhole(path, data) {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(`${path}.tmp`, JSON.stringify(data));
+  await rename(`${path}.tmp`, path);                           // never leave half a file behind
+}
+
 function fileStore(path) {
   return {
     kind: 'file',
+    async get(key) {
+      try { return JSON.parse(await readFile(keyFile(dirname(path), key), 'utf8')); }
+      catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+    },
+    set: (key, data) => writeWhole(keyFile(dirname(path), key), data),
     async load() {
       try { return JSON.parse(await readFile(path, 'utf8')); }
       catch (e) { if (e.code === 'ENOENT') return null; throw e; }
     },
-    async save(data) {
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(`${path}.tmp`, JSON.stringify(data));
-      await rename(`${path}.tmp`, path);                       // never leave half a file behind
-    },
+    save: data => writeWhole(path, data),
   };
 }
 
@@ -29,6 +39,8 @@ function blobStore(store) {
     kind: 'blobs',
     load: () => store.get(KEY, { type: 'json' }),              // null when nothing has been saved yet
     save: data => store.setJSON(KEY, data),
+    get: key => store.get(key, { type: 'json' }),
+    set: (key, data) => store.setJSON(key, data),
   };
 }
 

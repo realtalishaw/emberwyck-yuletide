@@ -41,6 +41,8 @@ const fresh = () => ({
   club: { duels: 0, wins: 0, matches: 0, matchWins: 0, best: 0, live: 0, liveWins: 0 },
   exam: null,          // { score, grade, ... }
   posted: false,       // has the C.R.O.W. score been put on the leaderboard?
+  pass: null,          // this student's pass ('KQTM-RVBD'), once they have asked for one
+  saved: 0,            // when this game was last changed (ms), to tell which of two copies is newer
 });
 
 // Where is the game running? Published, it lives on Netlify; while it is being worked on it is run
@@ -50,9 +52,10 @@ const HOST = location.hostname;
 export const LOCAL = HOST === 'localhost' || HOST === '127.0.0.1' || HOST === '[::1]';
 
 // ---------- the school's records ----------
-// Every player's saved game stays in their own browser. What goes to the records office is only a
+// Every player's saved game is kept in their own browser. What goes to the records office is a
 // student's "standing": their house and points and, once they choose to post their exam score,
-// their name and that score. The office adds everyone's up into the House Cup and the honours
+// their name and that score. A player who asks for a student pass also has a copy of their whole
+// game kept there, so that it can be picked up on another computer (see `records.pass`). The office adds everyone's up into the House Cup and the honours
 // board, and tells every game that is watching the moment anything changes.
 const HOUSE_IDS = ['emberhart', 'quillmoor', 'hearthwell', 'duskthorn'];
 const SENT_KEY = 'emberwyck-sent-v2';
@@ -161,6 +164,32 @@ function watchTab() {
   });
 }
 
+// ----- the student pass
+// What travels with a pass is the game, not this computer's set-up: where the wand sits in the
+// hand (calib) is measured again wherever the game is picked up.
+const portable = d => { const { calib, ...game } = d; return game; };
+let keepT = 0, keeping = Promise.resolve(true);
+async function keep(d) {
+  const r = await fetch(`/api/saves/${d.id}`, { method: 'PUT', body: JSON.stringify({ save: portable(d) }), headers: { 'Content-Type': 'application/json' }, keepalive: true })
+    .then(res => (res.ok ? res.json() : null), () => null);
+  if (!r || typeof r.pass !== 'string') return false;
+  if (save.data.id === d.id && save.data.pass !== r.pass) { save.data.pass = r.pass; save.write(); }
+  return true;
+}
+const keepSoon = () => { clearTimeout(keepT); keepT = setTimeout(keepNow, 1500); };
+function keepNow() {
+  clearTimeout(keepT); keepT = 0;
+  const d = save.data;
+  keeping = keeping.then(() => keep(d));
+  return keeping;
+}
+// Take a copy from the records office as this browser's game.
+function takeCopy(r) {
+  save.adopt({ ...r.save, pass: r.pass || r.save.pass || null, calib: save.data.calib });
+  save.write();
+}
+addEventListener('pagehide', () => { if (keepT) keepNow(); });
+
 // The copy of the save in this browser is what the game plays from; every change to the student's
 // standing is also sent on to the records office.
 let syncT = 0, syncing = Promise.resolve();
@@ -184,6 +213,41 @@ export const records = {
   // they are now, then again whenever they change: `cheer` is { house, n, mine } when a student
   // has just won (or lost) n points, `mine` being true if it was this player; `here` is how many
   // players are in the school right now. Returns a function that stops the watching.
+  // The student pass: a short code that picks this game up on another computer.
+  pass: {
+    get code() { return save.data.pass || null; },
+    // Ask for a pass. From then on the records office keeps a copy of the game, brought up to date
+    // as it is played. Resolves the pass, or null if the office could not be reached.
+    async make() {
+      save.data.saved = save.data.saved || Date.now();
+      return (await keepNow()) ? save.data.pass : null;
+    },
+    // Pick up the game a pass leads to, in place of the one in this browser.
+    // Resolves 'ok', 'none' (no such pass), 'wait' (too many tries) or 'down' (no answer).
+    async use(typed) {
+      const pass = String(typed).toUpperCase().replace(/[^A-Z]/g, '');
+      if (pass.length !== 8) return 'none';
+      const res = await fetch(`/api/passes/${pass}`, { cache: 'no-store' }).catch(() => null);
+      if (!res) return 'down';
+      if (res.status === 404) return 'none';
+      if (res.status === 429) return 'wait';
+      const r = res.ok ? await res.json().catch(() => null) : null;
+      if (!r || !r.save || typeof r.save !== 'object') return 'down';
+      clearTimeout(keepT); keepT = 0;
+      takeCopy(r);
+      return 'ok';
+    },
+    // If this game has a pass and it has been played somewhere else since, fetch that newer copy.
+    // Resolves true if the game in this browser was replaced.
+    async refresh() {
+      const d = save.data;
+      if (!d.pass || keepT) return false;
+      const r = await getJSON(`/api/saves/${d.id}`);
+      if (!r || !r.save || save.data.id !== d.id || !((r.save.saved || 0) > (save.data.saved || 0))) return false;
+      takeCopy(r);
+      return true;
+    },
+  },
   live(fn) {
     feed.subs.add(fn);
     watchTab();
@@ -210,6 +274,8 @@ export const save = {
     if (!Array.isArray(this.data.log)) this.data.log = [];
     if (!Array.isArray(this.data.spells)) this.data.spells = [];
     if (!/^[a-f0-9-]{8,40}$/.test(this.data.id || '')) this.data.id = f.id;
+    if (!/^[A-Z]{4}-[A-Z]{4}$/.test(this.data.pass || '')) this.data.pass = null;
+    this.data.saved = +this.data.saved || 0;
     this.data.points = Math.round(+this.data.points || 0);
     return this.data;
   },
@@ -220,8 +286,13 @@ export const save = {
     } catch { /* fresh save */ }
     return this.data;
   },
+  // Write the game to this browser, as it is.
+  write() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch { /* private mode */ } },
+  // The game has changed: write it, and send word to the records office.
   store() {
-    try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch { /* private mode */ }
+    this.data.saved = Date.now();
+    this.write();
+    if (this.data.pass) keepSoon();
     if (!this.data.name) return;
     clearTimeout(syncT);
     syncT = setTimeout(() => records.flush(), 500);

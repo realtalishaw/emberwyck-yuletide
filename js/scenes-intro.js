@@ -137,6 +137,32 @@ async function title(ctx) {
       input, el('div', { class: 'row' }, goBtn)));
     input.focus();
   };
+  // a student pass brings a game here from another computer
+  const showPass = () => {
+    const input = el('input', { class: 'code-input long', type: 'text', maxlength: '9', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Student pass', placeholder: '····-····' });
+    const fetchBtn = el('button', { class: 'btn', text: 'Fetch my game', disabled: true });
+    const said = el('p', { class: 'fine pass-said', role: 'status' });
+    const letters = () => input.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 8);
+    input.oninput = () => { const v = letters(); input.value = v.length > 4 ? `${v.slice(0, 4)}-${v.slice(4)}` : v; fetchBtn.disabled = v.length !== 8; said.textContent = ''; };
+    input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !fetchBtn.disabled) fetchBtn.click(); };
+    fetchBtn.onclick = async () => {
+      sfx.click(); fetchBtn.disabled = true; said.textContent = 'Asking the records office…';
+      const r = await records.pass.use(letters());
+      if (!ctx.alive) return;
+      if (r === 'ok') { sfx.chime(); banner(`Welcome back, ${save.data.name || 'student'}.`, 3200); ctx.go('title'); return; }
+      fetchBtn.disabled = false;
+      said.textContent = r === 'none' ? 'The records office has no pass like that. Check the letters and try again.' : r === 'wait' ? 'Too many tries for now. Wait a while, then try again.' : 'The records office could not be reached. Try again in a moment.';
+    };
+    ctx.ui.append(el('div', { class: 'panel parchment center-panel versus-wait' },
+      el('h2', { text: 'Your student pass' }),
+      el('div', { class: 'panel-body' },
+        el('p', { text: 'Type the eight letters of your pass, and your game will be fetched from the school’s records.' }),
+        input,
+        d.done.letter ? el('p', { class: 'fine', text: `This takes the place of ${d.name}’s game in this browser${d.pass ? ' (which has a pass of its own, so it is not lost).' : ', which has no pass of its own and will be gone.'}` }) : null,
+        said),
+      el('div', { class: 'row' }, fetchBtn, el('button', { class: 'btn ghost', text: 'Back', onclick: () => { sfx.click(); ctx.go('title'); } }))));
+    input.focus();
+  };
   // other students saved in the school's records (the database) can be picked up from here
   const others = el('div', { class: 'others' });
   records.students().then(list => {
@@ -180,9 +206,10 @@ async function title(ctx) {
     el('p', { class: 'ways-note', text: 'For a desktop or laptop. You can change your mind at any time, from the top of the screen.' }),
     el('div', { class: 'row' },
       d.done.letter ? el('button', { class: 'btn', text: `Continue as ${d.name}`, onclick: () => (d.done.wand ? cont() : (sfx.unlock(), ctx.go('wandshop'))) }) : null,
-      el('button', { class: 'btn' + (d.done.letter ? ' ghost' : ''), text: d.done.letter ? 'New student' : 'Begin', onclick: () => { sfx.unlock(); sfx.click(); startNew(); } })),
+      el('button', { class: 'btn' + (d.done.letter ? ' ghost' : ''), text: d.done.letter ? 'New student' : 'Begin', onclick: () => { sfx.unlock(); sfx.click(); startNew(); } }),
+      el('button', { class: 'btn ghost', text: 'I have a student pass', onclick: () => { sfx.unlock(); sfx.click(); wrap.remove(); showPass(); } })),
     others,
-    records.shared ? el('p', { class: 'title-fine', text: 'Your progress is saved in this browser. Your house and points join the shared House Cup; your name is only shared if you choose to post your score. The camera picture never leaves your computer.' }) : null);
+    records.shared ? el('p', { class: 'title-fine', text: 'Your game is saved in this browser, and kept by the school too if you ask for a student pass. Your house and points join the shared House Cup; your name is shared only if you post your score. The camera picture never leaves your computer.' }) : null);
   ctx.ui.append(wrap);
 }
 
@@ -461,8 +488,8 @@ async function hub(ctx) {
   const d = save.data;
   if (!d.house) { ctx.go('sorting'); return; }            // students from before the Sorting existed are sorted now
   setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · Great Hall`);
-  $('#btn-recal').hidden = false;
-  ctx.cleanups.push(() => { $('#btn-recal').hidden = true; });
+  $('#btn-recal').hidden = false; $('#btn-pass').hidden = false;
+  ctx.cleanups.push(() => { $('#btn-recal').hidden = true; $('#btn-pass').hidden = true; });
   const h = houseOf(d), g = id => d.grades[id] || 0, top = id => g(id) >= ADVANCED_MARK;
   const need = (base, name) => (d.done[base] ? `Needs ${gradeOf(ADVANCED_MARK)} in ${name} — retake it` : `Needs ${gradeOf(ADVANCED_MARK)} in ${name}`);
   const rows = [
@@ -610,5 +637,45 @@ async function cup(ctx, params = {}) {
   }
 }
 
-export const scenes = { title, letter, wandshop, sorting, hub, graduation, cup };
+// ---------- the student pass ----------
+// A short code that picks this game up on another computer. Asking for one is what sends the game
+// to the school's records; until then it lives only in this browser.
+async function pass(ctx) {
+  setBackdrop('night'); world.clear(); hudTitle(`${SCHOOL} · Records Office`);
+  const d = save.data;
+  const back = () => el('button', { class: 'btn ghost', 'data-wand': true, text: 'Back to the Great Hall', onclick: () => { sfx.click(); ctx.go('hub'); } });
+  const show = () => {
+    const has = !!d.pass;
+    const said = el('p', { class: 'fine pass-said', role: 'status' });
+    const make = el('button', { class: 'btn', 'data-wand': true, text: 'Make my pass' });
+    make.onclick = async () => {
+      sfx.click(); make.disabled = true; said.textContent = 'The quill is scratching…';
+      const code = await records.pass.make();
+      if (!ctx.alive) return;
+      if (code) { sfx.chime(); panel.remove(); show(); return; }
+      make.disabled = false; said.textContent = 'The records office could not be reached. Try again in a moment.';
+    };
+    const copy = el('button', { class: 'btn', 'data-wand': true, text: 'Copy it' });
+    copy.onclick = async () => {
+      sfx.click();
+      try { await navigator.clipboard.writeText(d.pass); said.textContent = 'Copied.'; } catch { said.textContent = 'It could not be copied from here. Write it down instead.'; }
+    };
+    const panel = el('div', { class: 'panel parchment center-panel pass-panel' },
+      el('h2', { text: has ? `${d.name}’s student pass` : 'A student pass' }),
+      el('div', { class: 'panel-body' }, has ? [
+        el('p', { class: 'room-code pass-code', 'aria-label': `Your pass is ${d.pass.split('').join(' ')}`, text: d.pass }),
+        el('p', { html: 'Write it down, or copy it somewhere safe. On another computer, open the game and choose <b>I have a student pass</b>: your wand, your house, your marks and your points will be waiting.' }),
+        el('p', { class: 'fine', text: 'From now on the school keeps your game up to date as you play. Anyone who has this pass can play as you, so keep it to yourself.' }),
+      ] : [
+        el('p', { text: 'A student pass is eight letters that pick your game up on another computer — or bring it back if this browser ever forgets it.' }),
+        el('p', { html: 'To make one, the school’s records office keeps a copy of your game: <b>your name, wand, house, marks and points</b>. No email, no password, and nothing from your camera.' }),
+        el('p', { class: 'fine', text: 'Without a pass, your game stays in this browser and nowhere else.' }),
+      ], said),
+      el('div', { class: 'row' }, has ? copy : make, back()));
+    ctx.ui.append(panel);
+  };
+  show();
+}
+
+export const scenes = { title, letter, wandshop, sorting, hub, graduation, cup, pass };
 
