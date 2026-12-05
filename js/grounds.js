@@ -55,15 +55,14 @@ function places(d) {
     { id: 'potions', where: 'The Dungeons', title: 'Potions', prof: 'Professor Nettlewort', desc: 'Down by the loch, brew three winter potions, then keep them in your satchel for the duels to come.', open: d.done.charms, core: true, lock: 'Finish Charms to open it.' },
     { id: 'dada', where: 'The Defence Tower', title: 'Defence', prof: 'Professor Ironwood', desc: 'Shield, stun and disarm. Win three duels against enchanted snow-knights.', open: d.done.potions, core: true, lock: 'Finish Potions to open it.' },
     { id: 'flying', where: 'The Broom Shed', title: 'Flying', prof: 'Coach Gale', desc: 'Take a broom up over the snowy field and fly it through the rings.', open: true, core: true },
-    { id: 'exam', where: 'The Clock Tower', title: 'The C.R.O.W.', prof: 'Examiner Vane', desc: 'The final examination: one duel against the examiner, with everything you have learned. Pass it to graduate.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.` },
     { id: 'advCharms', where: 'The Observatory', title: 'Advanced Charms', prof: 'Professor Quillby', desc: 'Three charms you will not find in first year: Glassveil to vanish from sight, Hithercall to bring things flying to your hand, and Lanternsight to show what is hidden.', open: top('charms'), lock: need('charms', 'Charms'), adv: true },
     { id: 'advPotions', where: 'The Glasshouses', title: 'Advanced Potions', prof: 'Professor Nettlewort', desc: 'Master recipes among the winter plants, and an extra dose of every brew.', open: top('potions'), lock: need('potions', 'Potions'), adv: true },
     { id: 'advDada', where: 'The Old Watchtower', title: 'Advanced Defence', prof: 'Professor Ironwood', desc: 'No hints, and the knights send your own spells back at you.', open: top('dada'), lock: need('dada', 'Defence'), adv: true },
     { id: 'galehoop', where: 'The Galehoop Pitch', title: 'Galehoop', prof: 'House match', desc: 'The broom sport of Emberwyck. Fly for your house and win it points.', open: d.done.flying, lock: 'Finish Flying to open it.', stat: live.matches ? `${live.matchWins} won of ${live.matches}` : null },
     { id: 'versus', where: 'The Duelling Hall', title: 'Live Duel', prof: 'Open to all', desc: 'Duel another player, live, from wherever they are. Share a room code and bow.', open: true, live: true, stat: live.live ? `${live.liveWins} won of ${live.live}` : null },
     { id: 'duelclub', where: 'The Courtyard', title: 'Duelling Club', prof: 'After lessons', desc: 'Practise duelling against a partner you choose, as often as you like.', open: d.done.dada, lock: 'Finish Defence to open it.', stat: live.duels ? `${live.wins} won of ${live.duels}` : null },
-    { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'The four house trees, lit by every point every player wins, and the C.R.O.W. honours board.', open: true, cup: true },
-    { id: 'hall', where: 'The Great Hall', go: 'yuleball', title: 'The Yuletide Ball', prof: 'Midnight, the longest night of the year', desc: 'The hall is dressed for the ball, the tree is lit and the instruments play themselves. Pass the C.R.O.W. and you are invited.', open: !!d.done.exam, lock: 'Pass the C.R.O.W. to be invited to the ball.', stat: d.done.ball ? 'The four flames are still out there' : null },
+    { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'The four house trees, lit by every point every player wins, and the honours board.', open: true, cup: true },
+    { id: 'hall', where: 'The Great Hall', go: 'yuleball', done: 'ball', title: 'The Yuletide Ball', prof: 'The last night of term', desc: 'The hall is dressed for the ball, the great tree is lit and the instruments play themselves. Finish every class and you are invited, to the longest night of the year.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.`, stat: d.done.ball ? 'The four flames are still out there' : null },
     { id: 'gate', where: 'The Gatehouse', go: 'pass', title: 'Records Office', prof: 'Student passes', desc: 'Make a student pass: eight letters that pick up your game on another computer.', open: true, stat: d.pass ? 'You have a pass' : null },
   ];
 }
@@ -87,7 +86,7 @@ async function hub(ctx) {
   if (img) { world.clear(); under = img.cloneNode(); under.className = 'map-under'; stage.append(under, img); } else world.night();
   document.body.classList.add('on-grounds'); ctx.cleanups.push(() => document.body.classList.remove('on-grounds'));
 
-  const P = places(d), next = P.find(p => p.core && p.open && !d.done[p.id]);
+  const P = places(d), next = P.find(p => p.core && p.open && !d.done[p.done || p.id]);
 
   // The map covers the window when every seal still shows that way. In a narrower or squarer window it is
   // drawn smaller instead (never cut off), so all the seals and their names stay on screen.
@@ -126,7 +125,7 @@ async function hub(ctx) {
 
   // the seals
   const pins = P.map((p, i) => {
-    const passed = d.done[p.id] || (d.grades[p.id] || 0) > 0;
+    const passed = d.done[p.done || p.id] || (d.grades[p.id] || 0) > 0;
     const b = el('button', {
       class: 'seal' + (p.open ? '' : ' locked') + (passed ? ' passed' : '') + (p === next ? ' next' : '') + (p.adv ? ' adv' : ''),
       'data-wand': true, 'data-id': p.id, style: `--i:${i}`, 'aria-label': `${p.where}: ${p.title}${p.open ? '' : ' (locked)'}`,
@@ -147,9 +146,9 @@ async function hub(ctx) {
     if (cardFor === p) { close(); return; }
     close();
     sfx.click(); if (!p.open) sfx.tick();
-    const passed = d.done[p.id] || (d.grades[p.id] || 0) > 0;
-    const grade = d.grades[p.id] || (p.id === 'exam' && d.exam ? d.exam.pct : 0);
-    const status = p.stat || (!p.open ? 'Locked' : passed ? `Passed · ${gradeOf(grade || 60)}` : p === next ? 'Your next lesson' : p.core || p.adv ? 'Open' : '');
+    const passed = d.done[p.done || p.id] || (d.grades[p.id] || 0) > 0;
+    const grade = d.grades[p.id] || 0;
+    const status = p.stat || (!p.open ? 'Locked' : passed ? `Passed · ${gradeOf(grade || 60)}` : p === next ? (p.id === 'hall' ? 'You are invited' : 'Your next lesson') : p.core || p.adv ? 'Open' : '');
     const go = () => { sfx.click(); ctx.go(p.go || p.id); };
     card = el('div', { class: 'place-card' + (p.open ? '' : ' locked'), role: 'dialog', 'aria-label': p.title, onclick: e => e.stopPropagation() },
       el('button', { class: 'pc-x', 'aria-label': 'Close', 'data-wand': true, text: '×', onclick: close }),
@@ -216,7 +215,7 @@ async function hub(ctx) {
 
   // a hint along the bottom, once
   const how = wand.mode === 'camera' ? 'Hold your wand over a seal' : 'Click a seal';
-  stage.append(el('p', { class: 'grounds-tip', html: next ? `${how} to see what is there. Your next lesson: <b>${esc(next.title)}</b>, in ${esc(next.where.replace(/^The /, 'the '))}.` : `${how} to see what is there.` }));
+  stage.append(el('p', { class: 'grounds-tip', html: next ? `${how} to see what is there. ${next.id === 'hall' ? 'Tonight' : 'Your next lesson'}: <b>${esc(next.title)}</b>, in ${esc(next.where.replace(/^The /, 'the '))}.` : `${how} to see what is there.` }));
 }
 
 // Gold footprints wandering the paths between the places, a pair of feet at a time: each print

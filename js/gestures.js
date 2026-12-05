@@ -51,10 +51,28 @@ export const SPELLS = {
     does: 'Knocks the wand from a staggered opponent’s mittens.', hint: 'Across, then sharply down.',
     path: [[0, 0], [1, 0], [1, 1]],
   },
+  // ---- advanced charms (Advanced Charms, and the Yuletide Ball's finale). `words` is what you say aloud;
+  // the name is what the books call it. Rename a charm here and everything follows.
+  glassveil: {
+    name: 'Glassveil', words: 'Vitra Vela', say: 'VIT-ra VAY-la', kind: 'advanced', color: '#cfe9ff',
+    does: 'Makes you clear as window glass, unseen, until it wears off.', hint: 'A windowpane: across the top, down, back along the bottom, and up to close it.',
+    path: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]],
+  },
+  hithercall: {
+    name: 'Hithercall', words: 'Advenio', say: 'ad-VEN-ee-oh', kind: 'advanced', color: '#ffcf8a',
+    does: 'Calls the thing you point at into your hand.', hint: 'A spiral, winding inward, the way you reel in a line.',
+    path: Array.from({ length: 71 }, (_, i) => { const t = i / 70, a = -t * PI * 2.6, r = .5 * (1 - t * .8); return [.5 + r * Math.cos(a), .5 + r * Math.sin(a)]; }),
+  },
+  lanternsight: {
+    name: 'Lanternsight', words: 'Aperilux', say: 'ah-PERR-ih-lux', kind: 'advanced', color: '#ffe7a8',
+    does: 'A sweep of light that shows what has been hidden, for a few seconds.', hint: 'An eye: over the top from left to right, then back underneath.',
+    path: [...Array.from({ length: 21 }, (_, i) => { const t = i / 20; return [t, .5 - .32 * Math.sin(t * PI)]; }), ...Array.from({ length: 20 }, (_, i) => { const t = 1 - (i + 1) / 20; return [t, .5 + .32 * Math.sin(t * PI)]; })],
+  },
 };
 for (const [id, s] of Object.entries(SPELLS)) s.id = id;
 export const CHARMS = ['candelume', 'driftaloft', 'ribbonundo', 'hearthflare', 'thawsplash'];
 export const DEFENCE = ['frostguard', 'snowbolt', 'unmitten'];
+export const ADVANCED = ['glassveil', 'hithercall', 'lanternsight'];
 
 // ---------- geometry ----------
 const d2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

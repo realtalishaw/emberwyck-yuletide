@@ -527,7 +527,7 @@ async function cup(ctx, params = {}) {
     });
     const rowsHTML = b.scores.length
       ? b.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="empty">No scores posted yet. Pass the C.R.O.W. and post yours from your graduation certificate.</td></tr>';
+      : '<tr><td colspan="5" class="empty">No scores posted yet. Post yours from your graduation certificate.</td></tr>';
     return el('div', { class: 'cup' },
       el('section', { class: 'panel parchment cup-houses' },
         el('h2', { html: 'The House Cup <span class="live-tag"><i class="live-dot"></i>live</span>' }),
@@ -535,7 +535,7 @@ async function cup(ctx, params = {}) {
         el('ol', { class: 'cup-list' }, bars),
         d.house ? el('p', { class: 'fine', text: `You have earned ${d.points} points for ${HOUSES[d.house].name}.${here > 1 ? ` ${here} students are in the castle right now.` : ''} Every point lights a house’s tree a little more, for everyone, the moment it is won.` }) : null),
       el('section', { class: 'panel parchment cup-scores' },
-        el('h2', { text: 'C.R.O.W. Honours Board' }),
+        el('h2', { text: 'Honours Board' }),
         el('table', { class: 'board', html: `<thead><tr><th></th><th>Student</th><th>House</th><th>Rank</th><th>Score</th></tr></thead><tbody>${rowsHTML}</tbody>` }),
         d.exam && !d.posted ? el('p', { class: 'fine', text: `Your best score, ${d.exam.score}, is not on the board yet — post it from your graduation certificate.` }) : null),
       el('div', { class: 'row cup-back' }, back));

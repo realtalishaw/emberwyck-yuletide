@@ -771,7 +771,7 @@ body.in-hall #snow { z-index: 4; -webkit-mask-image: linear-gradient(#000 0, #00
 /* a narrow or squarish window: the map is drawn smaller so nothing is cut off, its edges melting into a
    blurred, darker copy of itself that fills the rest of the window */
 .map-under { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(22px) brightness(.5) saturate(.8); animation: map-in 1.6s ease-out both; pointer-events: none; }
-.map-plate.fitted { -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); mask-composite: intersect; }
+.map-plate.fitted, .fin-end.fitted { -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); mask-composite: intersect; }
 .grounds::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 75% 70% at 50% 52%, transparent 55%, rgba(4, 6, 18, .55) 100%); }
 body.on-grounds #snow { z-index: 4; opacity: .65; }
 .footsteps { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
@@ -888,3 +888,51 @@ body.on-grounds #snow { z-index: 4; opacity: .65; }
 @keyframes fin-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fin-panel { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .fin-mark, .fin-flame, .fin-panel { animation: none !important; opacity: 1; } }
+
+/* ---------- Advanced Charms: the watch-owl, what can be taken away, what Lanternsight shows (plate.js) ---------- */
+.room-plate .rp-owl { position: absolute; opacity: 0; background-repeat: no-repeat;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent 100%);
+          mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent 100%); }
+.room-plate .rp-owl.on { opacity: 1; }
+.room-plate .rp-eye { position: absolute; width: 30px; height: 30px; border-radius: 50%; opacity: 0; mix-blend-mode: screen; transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255,236,170,1) 0 14%, rgba(255,170,60,.75) 30%, rgba(255,120,20,.2) 55%, transparent 72%); }
+.room-plate .rp-eye.alarm { width: 46px; height: 46px; background: radial-gradient(circle, rgba(255,230,220,1) 0 12%, rgba(255,60,40,.9) 30%, rgba(220,20,10,.3) 55%, transparent 72%); }
+.room-plate .rp-patches { position: absolute; inset: 0; }
+.room-plate .rp-gone { position: absolute; background-repeat: no-repeat;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, transparent 100%);
+          mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, transparent 100%); }
+.room-plate .rp-secret { opacity: 0; }
+
+/* Glassveil: the view through a pane of glass, and how long you have */
+.glassveil { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; overflow: hidden;
+  -webkit-backdrop-filter: saturate(.7) brightness(1.06) hue-rotate(-8deg); backdrop-filter: saturate(.7) brightness(1.06) hue-rotate(-8deg); }
+.glassveil .gv-sheen { position: absolute; inset: -20%; mix-blend-mode: screen; opacity: .5;
+  background: repeating-linear-gradient(115deg, transparent 0 9%, rgba(210,235,255,.10) 11%, rgba(255,255,255,.22) 12%, rgba(210,235,255,.08) 13.5%, transparent 16% 31%);
+  animation: gvSheen 5s linear infinite; }
+.glassveil .gv-edge { position: absolute; inset: 0; box-shadow: inset 0 0 120px 30px rgba(170,215,255,.35), inset 0 0 18px 2px rgba(235,248,255,.6); }
+.glassveil.thin .gv-edge { animation: gvThin .5s steps(2) infinite; }
+.glassveil .gv-clock { position: absolute; right: 26px; top: 74px; width: 64px; height: 64px; display: grid; place-items: center; }
+.glassveil .gv-clock b { position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(rgba(220,240,255,.9) calc(var(--p, 1) * 360deg), rgba(220,240,255,.12) 0);
+  -webkit-mask: radial-gradient(circle, transparent 54%, #000 56%); mask: radial-gradient(circle, transparent 54%, #000 56%); }
+.glassveil .gv-clock span { font-family: var(--display); font-weight: 800; font-size: 24px; color: #eef8ff; text-shadow: 0 0 10px rgba(150,210,255,.9); }
+@keyframes gvSheen { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
+@keyframes gvThin { 50% { opacity: .35; } }
+
+/* Hithercall: the thing in flight */
+.hc-fly { position: fixed; left: 0; top: 0; z-index: 7; pointer-events: none; transform-origin: 50% 50%; filter: drop-shadow(0 0 10px rgba(255,200,120,.65)); }
+
+/* Lanternsight: the sweep of light, and the warm wash it leaves */
+.lantern-sweep { position: fixed; top: 0; bottom: 0; left: -40vw; width: 40vw; z-index: 2; pointer-events: none; mix-blend-mode: screen;
+  background: linear-gradient(90deg, transparent, rgba(255,214,140,.10) 35%, rgba(255,236,190,.55) 78%, rgba(255,250,230,.85) 88%, transparent 100%); }
+.lantern-wash { position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0; mix-blend-mode: soft-light;
+  background: radial-gradient(ellipse 80% 70% at 50% 55%, rgba(255,226,160,.6), rgba(255,190,110,.15) 70%, transparent); }
+
+/* found things */
+.found-mark { position: fixed; z-index: 4; pointer-events: none; transform: translate(-50%, -50%); border: 2px solid rgba(255,226,150,.85); border-radius: 50%;
+  box-shadow: 0 0 18px rgba(255,210,120,.7), inset 0 0 14px rgba(255,210,120,.45); animation: foundIn .5s ease-out; }
+.found-mark span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 8px); white-space: nowrap; font-family: var(--display); font-size: 14px; letter-spacing: .08em; color: #fff3c4; text-shadow: 0 1px 6px #000; }
+@keyframes foundIn { from { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } }
+.room-plate .rp-gone { animation: rpGone .45s ease-out; }
+@keyframes rpGone { from { opacity: 0; } }
+.task-wrap .combo-item { pointer-events: none; }

@@ -20,7 +20,7 @@ function spellCard(ctx, id) {
   const card = el('aside', { class: 'spell-card panel parchment' },
     el('div', { class: 'medal-wrap', html: medallion(id, 124) }),
     el('h3', { text: sp.name }),
-    el('p', { class: 'say', text: `say “${sp.say}”` }),
+    el('p', { class: 'say', text: sp.words ? `say “${sp.words}” · ${sp.say}` : `say “${sp.say}”` }),
     el('p', { class: 'does', text: sp.does }),
     el('p', { class: 'hint', text: sp.hint }),
     pips, note);
@@ -34,7 +34,7 @@ function spellCard(ctx, id) {
 
 // Trace the shape three times: bright chalk, fading chalk, then from memory.
 // each(i): what happens after the i-th tracing, in place of effect (it may take its time: it is awaited).
-async function teach(ctx, id, effect, stats, { each } = {}) {
+export async function teach(ctx, id, effect, stats, { each } = {}) {
   const sp = SPELLS[id], card = spellCard(ctx, id);
   const guides = [1, .5, .08];
   const notes = [byMouse() ? 'Click the glowing dot, then follow the chalk line.' : 'Touch the glowing dot, then follow the chalk line.', 'Again — the chalk is fading.', 'Once more, from memory.'];
@@ -101,9 +101,9 @@ export async function combo(ctx, seq, { hints = true, recall = true, time = 0, e
 // ---------- the Charms classroom: what each charm does there ----------
 const Q = 'Professor Quillby';
 // resolves once test() is true, or after `most` seconds
-const until = (ctx, test, most = 10) => new Promise(res => { let t = 0; const off = ctx.onUpdate(dt => { t += dt; if (test() || t > most) { off(); res(); } }); });
+export const until = (ctx, test, most = 10) => new Promise(res => { let t = 0; const off = ctx.onUpdate(dt => { t += dt; if (test() || t > most) { off(); res(); } }); });
 // one of Quillby's recordings, outside the dialogue box; resolves when it ends (or cannot play)
-function remark(ctx, key, ms = 4000) {
+export function remark(ctx, key, ms = 4000) {
   return new Promise(res => {
     const stop = voiceOver(['quillby/' + key]);
     ctx.cleanups.push(stop);
@@ -185,7 +185,7 @@ export function charmEffects(st, ctx = null, stats = null) {
 
 // Quillby shows a charm: he chalks its shape on the board, says its word, and it happens.
 // (What his own casting does is not the player's, so it never counts towards the fire.)
-async function demo(ctx, st, id) {
+export async function demo(ctx, st, id, act = null) {
   const sp = SPELLS[id], room = st.room, b = room.N?.board;
   const box = b ? [room.ox + b[0][0] * 1920 * room.k, room.oy + b[0][1] * 1080 * room.k, room.ox + b[1][0] * 1920 * room.k, room.oy + b[1][1] * 1080 * room.k]
     : [fx.W * .3, fx.H * .18, fx.W * .7, fx.H * .58];
@@ -209,6 +209,7 @@ async function demo(ctx, st, id) {
   const said = remark(ctx, 'word-' + id, 3000);
   await ctx.wait(.35);
   const fxAt = (n, dy, o) => { const p = room.at(n, dy); fx.sparkle(p[0], p[1], o); };
+  if (act) act();
   if (id === 'candelume') { st.act.candelume(); sfx.bell(); fxAt('orb', 0, { n: 40, color: '#fff1b8', speed: 320 }); }
   if (id === 'driftaloft') { st.act.driftaloft(3.5, false); const p = world.project(st.anchors.feather.position); fx.sparkle(p.x, p.y, { n: 24, color: '#bfe3ff' }); }
   if (id === 'ribbonundo') { st.act.ribbonundo(); sfx.plop(); fxAt('chest', -.08, { n: 30, color: '#ffd27a' }); }
@@ -226,9 +227,9 @@ async function demo(ctx, st, id) {
 
 // One charm, start to finish: Quillby introduces it, shows it, and the student learns it.
 let turnN = 0;
-async function lesson(ctx, st, id, intro, effects, stats, opts) {
+export async function lesson(ctx, st, id, intro, effects, stats, opts = {}) {
   await ctx.say(Q, intro);
-  await demo(ctx, st, id);
+  await demo(ctx, st, id, opts.act);
   const k = 'turn-' + (turnN++ % 3 + 1);
   banner(LINES[k], 1800); remark(ctx, k);
   await teach(ctx, id, effects[id], stats, opts);
@@ -522,7 +523,8 @@ async function potions(ctx) {
 // Duelling and Defence
 // ====================================================================
 export const satchel = generous => ({ healing: doses('healing', generous), focus: doses('focus', generous), thunder: doses('thunder', generous) });
-export const knownSpells = extra => [...new Set([...save.data.spells, ...extra])];
+// what a duel lets you cast: the spells you know, less the advanced charms (no use in a duel), plus `extra`
+export const knownSpells = extra => [...new Set([...save.data.spells.filter(id => SPELLS[id]?.kind !== 'advanced'), ...extra])];
 
 export async function duelUntilWon(ctx, who, cfg, lossLines) {
   let losses = 0;
@@ -575,7 +577,7 @@ async function dada(ctx) {
   await ctx.say(I, [
     'Last one, and I will not be gentle. Everything Professor Quillby taught you has a use in here.',
     'Darkness — light your wand. A sealing jinx on your attacks — unlock it. A stone dropped from the ceiling — catch it, and it goes straight back at me.',
-    'The hints will stay on for this duel. They will not be there in your examination.',
+    'The hints will stay on for this duel. Out there, nobody will be whispering them to you.',
   ]);
   results.push(await duelUntilWon(ctx, I, { ...base, staggerDur: 2.9, oppName: 'Ironwood’s wand · third duel', oppHP: 110, phases: [{ below: 1, windup: 3.0, gap: [1.8, 2.9], attacks: { bolt: 4, fire: 2, dark: 2, lock: 1.5, rubble: 2 }, shieldChance: .22 }] },
     ['Read the glow, then answer it. Hex — shield. Fire — water. Shadow — light. Seal — unlock. Stone — lift. Again.']));
@@ -586,7 +588,7 @@ async function dada(ctx) {
   save.data.done.dada = true; save.store();
   sfx.fanfare();
   classAward('dada', pct, { label: 'Defence' });
-  await ctx.say(I, [`Three duels won. Duelling and Defence: passed — ${gradeOf(pct)}.`, 'You are ready to sit your C.R.O.W. Examiner Vane does not give hints, and does not go easy. Brew well, block early, and bow properly.']);
+  await ctx.say(I, [`Three duels won. Duelling and Defence: passed — ${gradeOf(pct)}.`, 'Finish every class and the Great Hall opens for the Yuletide Ball. Keep your wand close that night: the longest night of the year is not always a quiet one.']);
   ctx.go('hub');
 }
 

@@ -68,6 +68,7 @@ async function yuleball(ctx) {
     const films = (async () => {
       // the doors open; the music has already begun, so that the ball's first frame lands on a beat
       if (ball) stage.append(ball);
+      if (flight) stage.append(flight);                         // waits, hidden, over the ball for the white-out
       if (doors) {
         stage.append(doors);
         const lead = doors.duration || 100 / fpsB;
@@ -113,11 +114,14 @@ async function yuleball(ctx) {
     if (flight && !flight.ended) flight.remove();
   }
   skip.remove();
-  if (!stage.querySelector('video')) {
-    const end = await picture('flight-end.webp', 'film-full fin-film');
-    if (!ctx.alive) return;
-    if (end) stage.prepend(end); else world.night?.();
-  }
+  // the flight's last frame, as a picture (it can then be fitted to any window, over a blurred copy)
+  const end = await picture('flight-end.webp', 'film-full fin-film fin-end');
+  if (!ctx.alive) return;
+  if (end) {
+    const under = end.cloneNode(); under.className = 'map-under';
+    stage.prepend(under, end);
+    stage.querySelectorAll('video').forEach(v => v.remove());
+  } else if (!stage.querySelector('video')) world.night?.();
   if (music.paused) { score.load(); score.play(SOFT, 3); } else score.level(SOFT, 2);
   d.done.ball = true; save.store();
   await told(ctx, stage, F);
@@ -127,7 +131,7 @@ async function yuleball(ctx) {
 function told(ctx, stage, F) {
   const d = save.data, pos = (F && F.flames) || { red: [.15, .67], blue: [.83, .67], gold: [.21, .2], violet: [.7, .45] };
   const size = (F && F.size) || [1600, 900];
-  const back = stage.querySelector('video, img');
+  const back = stage.querySelector('.fin-end') || stage.querySelector('video');
   const mine = d.house;
   const marks = FLAMES.map((f, i) => {
     const H = HOUSES[f.house], own = f.house === mine;
@@ -146,16 +150,50 @@ function told(ctx, stage, F) {
     el('p', { html: `At the twelfth stroke of midnight the storm tore the Lantern’s flame in four, one for each house, and flung them across the grounds. Until they burn together again, <b>the night will not end</b>. Bring all four home before dawn.` }),
     el('p', { class: 'fp-soon', text: 'The quests to bring them home open soon.' }),
     el('div', { class: 'fp-buttons' },
-      el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } }),
-      d.done.exam ? el('button', { class: 'title-link', 'data-wand': true, text: 'Collect my certificate', onclick: () => { sfx.click(); ctx.go('graduation'); } }) : null));
+      el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } })));
   stage.append(panel);
+  // each card beside or above its flame, never over the story panel or another card
+  const SIDE = { red: 'above', blue: 'above', gold: 'right', violet: 'left' };
+  const hit = (a, b) => a.l < b.r + 10 && b.l < a.r + 10 && a.t < b.b + 10 && b.t < a.b + 10;
+  // the picture covers the window when all four flames still show that way; in a narrower window it is drawn
+  // smaller instead (its edges melting into a blurred copy), so no flame is cut off
+  let view = null;
+  const fit = () => {
+    if (!back || !back.classList.contains('fin-end')) { view = null; return; }
+    const W = innerWidth, H = innerHeight, [w, h] = size, P = Object.values(pos);
+    const x0 = Math.min(...P.map(p => p[0])), x1 = Math.max(...P.map(p => p[0])), y0 = Math.min(...P.map(p => p[1])), y1 = Math.max(...P.map(p => p[1]));
+    const cov = Math.max(W / w, H / h), padX = 60, padT = 70, padB = 60;
+    const k = Math.min(cov, (W - 2 * padX) / ((x1 - x0) * w), (H - padT - padB) / ((y1 - y0) * h));
+    const axis = (len, span, lo, hi, a0, a1) => {
+      let o = (len - span) / 2;
+      const min = lo - a0 * span, max = len - hi - a1 * span;
+      o = min <= max ? Math.max(min, Math.min(max, o)) : (min + max) / 2;
+      if (span >= len) o = Math.max(len - span, Math.min(0, o));
+      return o;
+    };
+    view = { k, ox: axis(W, w * k, padX, padX, x0, x1), oy: axis(H, h * k, padT, padB, y0, y1) };
+    Object.assign(back.style, { inset: 'auto', left: view.ox + 'px', top: view.oy + 'px', width: w * k + 'px', height: h * k + 'px', objectFit: 'fill' });
+    back.classList.toggle('fitted', w * k < W - 1 || h * k < H - 1);
+  };
   const place = () => {
+    fit();
+    const pr = panel.getBoundingClientRect(), taken = [{ l: pr.left, r: pr.right, t: pr.top, b: pr.bottom }];
+    const at = p => view ? [view.ox + p[0] * size[0] * view.k, view.oy + p[1] * size[1] * view.k] : back ? cover(back, size, ...p) : [p[0] * innerWidth, p[1] * innerHeight];
+    for (const { f } of marks) { const [x, y] = at(pos[f.id]); taken.push({ id: f.id, l: x - 34, r: x + 34, t: y - 34, b: y + 34 }); }   // no card over a flame
     for (const { f, dot, card } of marks) {
-      const [x, y] = back ? cover(back, size, ...pos[f.id]) : [pos[f.id][0] * innerWidth, pos[f.id][1] * innerHeight];
+      const [x, y] = at(pos[f.id]);
       dot.style.left = x + 'px'; dot.style.top = y + 'px';
-      const w = card.offsetWidth, h = card.offsetHeight, right = f.id !== 'blue';
-      let cx = right ? x + 34 : x - 34 - w, cy = y - h / 2;
-      cx = Math.max(14, Math.min(innerWidth - w - 14, cx)); cy = Math.max(60, Math.min(innerHeight - h - 14, cy));
+      const w = card.offsetWidth, h = card.offsetHeight, side = SIDE[f.id];
+      let cx = side === 'right' ? x + 36 : side === 'left' ? x - 36 - w : x - w / 2;
+      let cy = side === 'above' ? y - 44 - h : y - h / 2;
+      cx = Math.max(14, Math.min(innerWidth - w - 14, cx)); cy = Math.max(56, Math.min(innerHeight - h - 14, cy));
+      for (let k = 0; k < 12; k++) {                            // nudge up, out of the way of what is already placed
+        const me = { l: cx, r: cx + w, t: cy, b: cy + h }, o = taken.find(t => t.id !== f.id && hit(me, t));
+        if (!o) break;
+        cy = Math.max(56, o.t - h - 12);
+        if (cy === 56 && hit({ l: cx, r: cx + w, t: cy, b: cy + h }, o)) { cx = cx + w / 2 < (o.l + o.r) / 2 ? o.l - w - 12 : o.r + 12; cx = Math.max(14, Math.min(innerWidth - w - 14, cx)); }
+      }
+      taken.push({ l: cx, r: cx + w, t: cy, b: cy + h });
       card.style.left = cx + 'px'; card.style.top = cy + 'px';
     }
   };

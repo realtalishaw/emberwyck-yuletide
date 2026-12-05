@@ -5,10 +5,10 @@ import { fx } from './fx.js';
 import { world, tween } from './world.js';
 import { wand } from './tracker.js';
 import { sfx } from './sfx.js';
-import { CHARMS } from './gestures.js';
 import { hudTitle, setBackdrop, banner, choice, reach } from './ui.js';
 import { runDuel, bow } from './duel.js';
-import { combo, brew, ING, charmEffects, satchel, knownSpells, duelUntilWon } from './scenes-class.js';
+import { combo, brew, ING, satchel, knownSpells, duelUntilWon } from './scenes-class.js';
+import { advCharms } from './advcharms-class.js';
 import { HOUSES, HOUSE_IDS, houseOf, givePoints, classAward } from './school.js';
 import { fly, startSteering, ringCourse, squallsFor, lane } from './flight.js';
 
@@ -190,40 +190,7 @@ async function galehoop(ctx) {
   ctx.go(again === 0 ? 'galehoop' : 'hub');
 }
 
-// ====================================================================
-// Advanced Charms — longer chains, no chalk, less sand
-// ====================================================================
-function chain(n) {
-  const out = [];
-  while (out.length < n) { const id = pick(CHARMS); if (id !== out[out.length - 1]) out.push(id); }
-  return out;
-}
-async function advCharms(ctx) {
-  setBackdrop(''); hudTitle('Advanced Charms · Professor Quillby');
-  const st = world.set('classroom'), Q = 'Professor Quillby', stats = { slips: 0 }, effects = charmEffects(st, ctx, stats);
-  await ctx.say(Q, [
-    'Ah, my advanced group! Which is to say: the ones who did not set fire to the feather.',
-    'No new shapes today. Instead, what separates a charm-caster from somebody waving a stick: fluency. Long chains, one charm straight into the next, against the sand.',
-    'Four rounds. They get longer. I shall name each charm and nothing more — no chalk, and no reminders if a shape escapes you.',
-  ]);
-  const rounds = [[4, 44], [5, 48], [5, 40], [6, 44]];
-  for (let r = 0; r < rounds.length; r++) {
-    for (;;) {
-      const ok = await combo(ctx, chain(rounds[r][0]), { hints: false, recall: false, time: rounds[r][1], effects, stats, title: `Advanced round ${r + 1} of ${rounds.length}` });
-      if (ok) break;
-      stats.slips += 3;
-      givePoints(-5, 'the sand ran out');
-      await ctx.say(Q, ['Sand’s out! A fresh chain, then — do keep up.']);
-    }
-    if (r < rounds.length - 1) banner('Round passed', 1500);
-  }
-  const pct = clamp(100 - stats.slips * 3, 40, 100);
-  save.data.grades.advCharms = Math.max(save.data.grades.advCharms || 0, pct); save.store();
-  sfx.fanfare();
-  classAward('advCharms', pct, { max: 60, label: 'Advanced Charms' });
-  await ctx.say(Q, [`Advanced Charms: ${gradeOf(pct)}. Twenty charms without a pause for breath — you will find duelling a good deal easier for it.`]);
-  ctx.go('hub');
-}
+// Advanced Charms is its own file now (advcharms-class.js): Glassveil, Hithercall and Lanternsight.
 
 // ====================================================================
 // Advanced Potions — master recipes; each one earns an extra dose
@@ -309,7 +276,7 @@ async function advDada(ctx) {
   save.data.grades.advDada = Math.max(save.data.grades.advDada || 0, pct); save.store();
   sfx.fanfare();
   classAward('advDada', pct, { max: 60, label: 'Advanced Defence' });
-  await ctx.say(I, [`Advanced Defence: ${gradeOf(pct)}. Examiner Vane will find you harder work than she expects. Good.`]);
+  await ctx.say(I, [`Advanced Defence: ${gradeOf(pct)}. Whatever is waiting on the longest night will find you harder work than it expects. Good.`]);
   ctx.go('hub');
 }
 

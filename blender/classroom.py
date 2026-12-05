@@ -40,18 +40,18 @@ A = H.A
 PIECE = A.get('piece', 'classroom')
 if PIECE.startswith('classroom-'): PIECE = PIECE[len('classroom-'):]
 if PIECE == 'classroom': PIECE = 'still'
-STILL, CHEST = PIECE == 'still', PIECE == 'chest'
-PASS = PIECE if PIECE in ('fire', 'lumos', 'blaze') else None
+STILL, CHEST, OWLF = PIECE == 'still', PIECE == 'chest', PIECE == 'owl'
+PASS = PIECE if PIECE in ('fire', 'lumos', 'blaze', 'secret') else None
 R = random.Random(1225)
 S = bpy.context.scene
 S.render.film_transparent = False
 S.render.use_motion_blur = False
 c = S.cycles
-c.samples = int(A.get('scene_samples', 256 if STILL else (96 if CHEST else 160)))
-c.adaptive_threshold = .015 if STILL else .03
+c.samples = int(A.get('scene_samples', 256 if PIECE in ('still', 'empty') else (96 if CHEST else 128 if PIECE in ('owl', 'items') else 160)))
+c.adaptive_threshold = .015 if PIECE in ('still', 'empty') else .03
 c.max_bounces = 6; c.diffuse_bounces = 3; c.glossy_bounces = 3; c.transmission_bounces = 4
 c.sample_clamp_indirect = 6.0
-S.render.use_persistent_data = CHEST
+S.render.use_persistent_data = CHEST or OWLF
 S.view_settings.exposure = float(A.get('exposure', 0.35))
 
 # ---------- the plan (metres, z up; y runs from the player toward the board) ----------
@@ -537,15 +537,7 @@ def quillby_corner():
     k.lathe([(0, .33), (.03, .36), (.055, .4), (.06, .44), (0, .44)], sand, n=20)
     k.lathe([(0, .14), (.002, .14), (.002, .33), (0, .33)], sand, n=6)
     o = k.build('Sand-timer'); o.location = (x0 + .1, y0 - .05, .78)
-    # a globe of the heavens
-    k = Kit()
-    k.lathe([(0, 0), (.08, 0), (.08, .02), (.02, .04), (.015, .16), (0, .16)], MAT['brass'], n=16)
-    sky = mat('Celestial globe', (.02, .04, .14), .35, coat=.6)
-    nz = N(sky, 'ShaderNodeTexVoronoi'); nz.inputs['Scale'].default_value = 60.0; L(sky, obj_coords(sky), nz.inputs['Vector'])
-    L(sky, mixc(sky, M(sky, 'LESS_THAN', nz.outputs['Distance'], .1), (.02, .04, .14), (.9, .7, .3)), P(sky).inputs['Base Color'])
-    k.lathe(ball(.13, 12), sky, n=24, loc=(0, 0, .3))
-    k.add(*H.torus_geo(.145, .006, 32, 6), MAT['brass'], TRS((0, 0, .3), (math.radians(90), 0, math.radians(20))))
-    o = k.build('Globe'); o.location = (x0 + .52, y0, .78)
+    # (the globe that stood here went up to the high shelf; the watch-owl has its place)
     # a lamp: a brass candle lamp with a glass chimney
     k = Kit()
     k.lathe([(0, 0), (.06, 0), (.06, .015), (.015, .04), (.012, .22), (.04, .23), (0, .24)], MAT['brass'], n=16)
@@ -570,6 +562,248 @@ def quillby_corner():
             if R.random() < .05: y += R.uniform(.06, .14)
     k.build('Bookcase')
     H.garland([Vector((bx1 + .05, by0, 3.65)), Vector((bx1 + .05, by1, 3.65))], .25, 2, r=.08, name='Bookcase garland')
+
+# ====================================================================
+# Advanced Charms: the watch-owl, the high shelf of curios, the tin of mince pies, and what Lanternsight finds
+# ====================================================================
+OWL_AT = Vector((-2.8, 4.6, .78))
+OWL_SIZE = 1.6      # on Quillby's desk, where the globe used to stand (it went up to the shelf)
+TIN_AT = Vector((-3.5, 4.47, .78))       # Quillby's tin of mince pies, the thing to fetch from under the owl's nose
+OWL_FRAMES, OWL_YAW0, OWL_STEP = 33, -80, 5
+SHELF = dict(x=2.55, z=4.48, y0=YB - .3, y1=YB)
+CALLABLE = ['teapot', 'snowglobe', 'bell', 'sweetjar', 'drum', 'globe']
+SHELF_X = dict(teapot=-2.0, snowglobe=-1.2, bell=-.4, sweetjar=.4, drum=1.2, globe=2.0)
+SECRET = {}                               # name -> list of objects (hidden from all but the 'secret' pass)
+REMOVABLE = {}                            # item -> list of objects (the shelf's curios and the tin)
+OWL = {}
+RUNES_AT = Vector((-.5, .42, DESK['top']))
+KEY_AT = Vector((1.9, BOARD['y'] - .1, BOARD['z0'] - .11 + .004))
+DOOR_AT = Vector((4.35, YB - .056, 0))
+SNEAK = [Vector((-.7, 5.3, 0)), Vector((-1.75, 4.55, 0))]   # where the invisible student steps on the way to the tin
+
+def tag(objs, store, key_):
+    store.setdefault(key_, []).extend(objs); return objs
+
+def owl():
+    """A bronze owl on a little stone plinth: the classroom's watch-owl. Its head turns (an empty at the neck)."""
+    bronze = metal('Owl bronze', (.42, .27, .13), .36, .12, (.1, .16, .1))
+    vo = N(bronze, 'ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 55.0; L(bronze, obj_coords(bronze), vo.inputs['Vector'])
+    bump_from(bronze, vo.outputs['Distance'], .35, .003)
+    face = metal('Owl face', (.7, .5, .26), .25, .08)
+    eye = emit('Owl eyes', (1.0, .62, .18), 2.2); glowing(eye.node_tree.nodes['Emission'].inputs['Strength'])
+    pupil = mat('Owl pupil', (.01, .008, .006), .1, coat=1.0)
+    yaw0 = math.atan2(-OWL_AT.x, OWL_AT.y + 1.4)          # turned to face the student's seat
+    k = Kit()
+    k.box(-.12, .12, -.1, .1, 0, .07, MAT['trim'])
+    k.box(-.13, .13, -.11, .11, .07, .085, MAT['trim'])
+    k.lathe([(0, .085), (.09, .09), (.125, .14), (.135, .22), (.12, .3), (.085, .35), (0, .37)], bronze, n=28, mtx=Matrix.Diagonal(Vector((1, .86, 1, 1))))
+    for sx in (-1, 1):                                    # folded wings
+        k.lathe(ball(.1, 8), bronze, n=16, mtx=TRS((sx * .1, .02, .22), (math.radians(-12), sx * math.radians(10), 0), (.32, .62, 1.45)))
+        for t in (-.03, 0, .03):                          # talons on the plinth
+            k.lathe(ball(.014, 4), face, n=8, mtx=TRS((sx * .045 + t, -.1, .095), (0, 0, 0), (1, 1.6, .7)))
+    body = k.build('Watch-owl'); body.location = OWL_AT; body.rotation_euler = (0, 0, yaw0); body.scale = (OWL_SIZE,) * 3
+    pivot = empty('Watch-owl neck', (0, 0, .36)); pivot.parent = body
+    k = Kit()
+    k.lathe(ball(.115, 10), bronze, n=28, mtx=TRS((0, 0, .1), (0, 0, 0), (1.1, .95, .88)))
+    for sx in (-1, 1):
+        k.lathe(ball(.062, 8), face, n=20, mtx=TRS((sx * .048, -.072, .105), (math.radians(90), 0, 0), (1, 1, .38)))
+        k.lathe([(0, 0), (.03, 0), (0, .075)], bronze, n=10, mtx=TRS((sx * .068, -.01, .175), (math.radians(-10), sx * math.radians(28), 0)))
+    k.lathe([(0, 0), (.019, 0), (0, .05)], MAT['antique'], n=10, mtx=TRS((0, -.112, .085), (math.radians(160), 0, 0)))
+    head = k.build('Watch-owl head'); head.parent = pivot
+    ek = Kit()
+    for sx in (-1, 1):
+        ek.lathe(ball(.029, 8), eye, n=16, mtx=TRS((sx * .048, -.098, .108)))
+        ek.lathe(ball(.013, 6), pupil, n=12, mtx=TRS((sx * .048, -.124, .108)))
+    eyes = ek.build('Watch-owl eyes'); eyes.parent = pivot
+    for sx in (-1, 1):
+        e = empty(f'Watch-owl eye {sx}', (sx * .048, -.13, .108)); e.parent = pivot; OWL.setdefault('eyes', []).append(e)
+    OWL.update(body=body, pivot=pivot)
+    lamp(point_light('Owl eye light', (OWL_AT.x, OWL_AT.y - .3, OWL_AT.z + .48 * OWL_SIZE), .6, (1, .6, .2), .05), 'warm')
+
+def tin():
+    k = Kit()
+    red = mat('Tin red', (.62, .03, .03), .3, 1.0, coat=.6)
+    k.lathe([(0, 0), (.1, 0), (.1, .075), (0, .075)], red, n=32)
+    k.lathe([(0, .07), (.104, .07), (.104, .095), (.09, .1), (0, .1)], red, n=32)
+    k.lathe([(.1, .03), (.1015, .03), (.1015, .045), (.1, .045)], MAT['gold'], n=32)
+    k.lathe([(.104, .074), (.106, .074), (.106, .09), (.104, .09)], MAT['gold'], n=32)
+    k.lathe(ball(.025, 5), MAT['gold'], n=12, mtx=TRS((0, 0, .1), (0, 0, 0), (1, 1, .35)))
+    o = k.build('Mince pie tin'); o.location = TIN_AT; o.scale = (1.4,) * 3
+    tag([o], REMOVABLE, 'tin')
+
+def shelf():
+    """A long oak shelf above the board, crowded with Quillby's curios: what Hithercall calls down."""
+    x, z, y0, y1 = SHELF['x'], SHELF['z'], SHELF['y0'], SHELF['y1']
+    k = Kit()
+    k.box(-x, x, y0, y1, z - .05, z, ROOM['deskv'])
+    k.box(-x - .02, x + .02, y0 - .02, y0 + .01, z - .07, z + .005, ROOM['deskv'])
+    for bx in (-2.2, -.8, .8, 2.2):                       # brackets
+        k.box(bx - .025, bx + .025, y1 - .05, y1, z - .45, z - .05, MAT['iron'])
+        k.add([(bx - .02, y1 - .05, z - .43), (bx - .02, y0 + .04, z - .06), (bx + .02, y0 + .04, z - .06), (bx + .02, y1 - .05, z - .43)], [(0, 1, 2, 3)], MAT['iron'])
+    k.build('High shelf')
+    yc = (y0 + y1) / 2
+    def item(name, k_, dx=0.0):
+        o = k_.build(f'Shelf {name}'); o.location = (SHELF_X[name] + dx, yc, z); o.scale = (1.35,) * 3; tag([o], REMOVABLE, name); return o
+    clear = mat('Clear glass', (1, 1, 1), .03, transmission=1.0, ior=1.45)
+    copper = metal('Copper', (.8, .38, .2), .3, .1, (.25, .12, .06))
+    # a big copper teapot
+    k = Kit()
+    k.lathe([(0, 0), (.13, 0), (.19, .07), (.2, .16), (.17, .25), (.09, .29), (.08, .31), (0, .31)], copper, n=32)
+    k.lathe([(0, .31), (.085, .31), (.07, .33), (.02, .34), (.03, .37), (0, .38)], copper, n=24)
+    k.lathe([(0, 0), (.035, 0), (.012, .22), (0, .22)], copper, n=12, mtx=TRS((.17, 0, .08), (0, math.radians(48), 0)))
+    k.add(*H.torus_geo(.1, .016, 24, 8), copper, TRS((-.2, 0, .17), (math.radians(90), 0, 0), (1, 1, 1.15)))
+    item('teapot', k)
+    # a snow globe on a turned base
+    k = Kit()
+    k.lathe([(0, 0), (.12, 0), (.12, .02), (.105, .03), (.1, .08), (.08, .09), (0, .09)], ROOM['deskv'], n=28)
+    k.lathe([(.104, .045), (.107, .045), (.107, .06), (.104, .06)], MAT['gold'], n=28)
+    k.lathe(ball(.13, 12), clear, n=32, mtx=TRS((0, 0, .2)))
+    k.lathe([(0, .09), (.09, .09), (.08, .11), (0, .11)], MAT['snow'], n=20)
+    k.lathe([(0, .11), (.045, .12), (0, .25)], MAT['needles'], n=12)
+    k.lathe([(0, .25), (.008, .25), (0, .265)], MAT['star'], n=6)
+    item('snowglobe', k)
+    # a brass hand bell
+    k = Kit()
+    k.lathe([(0, .02), (.13, .0), (.125, .03), (.09, .1), (.07, .19), (.045, .23), (0, .24)], MAT['brass'], n=32)
+    k.lathe([(0, .24), (.025, .24), (.019, .38), (.032, .4), (.03, .43), (0, .44)], ROOM['deskv'], n=16)
+    item('bell', k)
+    # a jar of sweets
+    k = Kit()
+    sweets = [mat('Sweet red', (.5, .02, .03), .2, coat=1.0), mat('Sweet green', (.04, .3, .06), .2, coat=1.0), mat('Sweet white', (.85, .82, .78), .25, coat=1.0), MAT['gold']]
+    k.lathe([(0, 0), (.1, 0), (.11, .02), (.11, .28), (.09, .3), (.09, .32), (0, .32)], clear, n=32)
+    k.lathe([(0, .32), (.1, .32), (.1, .35), (.06, .37), (0, .38)], MAT['gilt'], n=24)
+    for i in range(34):
+        a, r = R.uniform(0, 6.3), R.uniform(0, .075)
+        k.lathe(ball(.022, 4), sweets[i % 4], n=8, mtx=TRS((math.cos(a) * r, math.sin(a) * r, .03 + (i // 7) * .04 + R.uniform(0, .02))))
+    item('sweetjar', k)
+    # a toy drum with its sticks
+    k = Kit()
+    k.lathe([(0, 0), (.15, 0), (.15, .17), (0, .17)], ROOM['wrap'][0], n=32)
+    for zz in (0, .155):
+        k.lathe([(.148, zz), (.158, zz), (.158, zz + .02), (.148, zz + .02)], MAT['gold'], n=32)
+    k.lathe([(0, .17), (.149, .17), (.149, .172), (0, .172)], ROOM['pages'], n=32)
+    for i in range(8):
+        a = i * math.pi / 4
+        k.box(-.004, .004, -.002, .002, .02, .155, MAT['gold'], TRS((math.cos(a) * .152, math.sin(a) * .152, 0), (0, math.radians(30), a)))
+    for sx in (-1, 1):
+        k.lathe([(0, 0), (.008, 0), (.008, .3), (0, .3)], ROOM['deskv'], n=8, mtx=TRS((sx * .05, -.06, .19), (math.radians(88), 0, sx * .4)))
+    item('drum', k)
+    # the celestial globe (it lived on Quillby's desk)
+    k = Kit()
+    k.lathe([(0, 0), (.11, 0), (.11, .025), (.025, .05), (.02, .2), (0, .2)], MAT['brass'], n=16)
+    sky = mat('Celestial globe', (.02, .04, .14), .35, coat=.6)
+    nz = N(sky, 'ShaderNodeTexVoronoi'); nz.inputs['Scale'].default_value = 60.0; L(sky, obj_coords(sky), nz.inputs['Vector'])
+    L(sky, mixc(sky, M(sky, 'LESS_THAN', nz.outputs['Distance'], .1), (.02, .04, .14), (.9, .7, .3)), P(sky).inputs['Base Color'])
+    k.lathe(ball(.17, 12), sky, n=28, loc=(0, 0, .38))
+    k.add(*H.torus_geo(.19, .008, 36, 6), MAT['brass'], TRS((0, 0, .38), (math.radians(90), 0, math.radians(20))))
+    item('globe', k)
+    # clutter that stays put: books on end and lying down, a pewter candlestick
+    k = Kit()
+    for bx in (-2.42, -1.62, -.8, -.03, .8, 1.6, 2.4):
+        for j in range(R.randint(1, 3)):
+            th, hh = R.uniform(.04, .07), R.uniform(.22, .34)
+            k.box(-th / 2, th / 2, -.11, .11, 0, hh, ROOM['books'][R.randrange(7)], TRS((bx + j * .065 - .06, yc, z), (0, R.uniform(-.08, .08) if j else .0, 0)))
+    for bx in (-1.6, .8):
+        for j in range(2):
+            k.box(-.12, .12, -.09, .09, j * .045, j * .045 + .04, ROOM['books'][(j + 3) % 7], TRS((bx + .25, yc, z), (0, 0, R.uniform(-.2, .2))))
+    k.build('Shelf books')
+    lamp(rect_light('Shelf wash', (0, YB - 1.3, z + .8), (42, 0, 0), 5.4, .3, 130, (1, .7, .45)), 'warm')
+
+def hidden_things():
+    """What Lanternsight shows: runes in the desk's wood, a key on the chalk ledge, a little door in the panelling.
+    Not in the still at all; the 'secret' pass is them alone, glowing, for the game to sweep in."""
+    g = (1.0, .82, .5)
+    rm = emit('Rune glow', g, 6.0); glowing(rm.node_tree.nodes['Emission'].inputs['Strength'], 'secret')
+    k = Kit()
+    k.add(*H.torus_geo(.12, .003, 64, 4), rm)
+    k.add(*H.torus_geo(.095, .002, 64, 4), rm)
+    rr = random.Random(7)
+    for i in range(9):                                    # nine glyphs round the ring, original sigils of straight strokes
+        a = i * 2 * math.pi / 9
+        cx, cy = math.cos(a) * .107, math.sin(a) * .107
+        for s in range(rr.randint(2, 3)):
+            ang, ln = rr.uniform(0, math.pi), rr.uniform(.008, .014)
+            k.box(-ln, ln, -.0012, .0012, 0, .0008, rm, TRS((cx + rr.uniform(-.004, .004), cy + rr.uniform(-.004, .004), 0), (0, 0, ang)))
+    for i in range(3):                                    # an eye in the middle
+        a = i * 2 * math.pi / 3 + math.pi / 2
+        k.box(-.04, .04, -.0015, .0015, 0, .0008, rm, TRS((math.cos(a) * .023, math.sin(a) * .023, 0), (0, 0, a + math.pi / 2)))
+    o = k.build('Hidden runes'); o.location = RUNES_AT + Vector((0, 0, .0006)); o.visible_shadow = False
+    tag([o], SECRET, 'runes')
+    tag([lamp(point_light('Rune light', RUNES_AT + Vector((0, 0, .06)), 2.5, g, .1), 'secret')], SECRET, 'runes')
+    km = emit('Key glow', (1.0, .78, .45), 4.0); glowing(km.node_tree.nodes['Emission'].inputs['Strength'], 'secret')
+    k = Kit()
+    k.add(*H.torus_geo(.022, .005, 20, 6), km, TRS((-.05, 0, .005)))
+    k.lathe([(0, 0), (.004, 0), (.004, .09), (0, .09)], km, n=8, mtx=TRS((-.028, 0, .005), (0, math.radians(90), 0)))
+    k.box(.03, .042, -.004, .004, -.002, .012, km, TRS((0, 0, .002)))
+    k.box(.046, .058, -.004, .004, -.002, .008, km, TRS((0, 0, .002)))
+    o = k.build('Hidden key'); o.location = KEY_AT; o.rotation_euler = (0, 0, .25); o.scale = (2.2,) * 3; o.visible_shadow = False
+    tag([o], SECRET, 'key')
+    tag([lamp(point_light('Key light', KEY_AT + Vector((0, -.06, .05)), 2.0, (1, .78, .45), .05), 'secret')], SECRET, 'key')
+    dm = emit('Door glow', (1.0, .8, .5), 5.0); glowing(dm.node_tree.nodes['Emission'].inputs['Strength'], 'secret')
+    w, hgt, t = .32, .86, .012
+    pts = [(-w, 0), (-w, hgt - w)] + [(w * math.cos(a), hgt - w + w * .9 * math.sin(a)) for a in [math.pi - i * math.pi / 18 for i in range(19)]] + [(w, 0)]
+    k = Kit()
+    for (x0_, z0_), (x1_, z1_) in zip(pts, pts[1:]):
+        ln = math.hypot(x1_ - x0_, z1_ - z0_); ang = math.atan2(z1_ - z0_, x1_ - x0_)
+        k.box(0, ln, -.002, .002, -t / 2, t / 2, dm, TRS((x0_, 0, z0_), (0, -ang, 0)))
+    k.lathe(ball(.014, 4), dm, n=10, mtx=TRS((w * .55, -.003, .42)))
+    k.box(-.004, .004, -.002, .002, -.028, 0, dm, TRS((w * .55, 0, .42)))
+    o = k.build('Hidden door'); o.location = DOOR_AT; o.visible_shadow = False
+    tag([o], SECRET, 'door')
+    tag([lamp(rect_light('Door light', (DOOR_AT.x, DOOR_AT.y - .05, .45), (90, 0, 0), .6, .85, 6, (1, .78, .45)), 'secret')], SECRET, 'door')
+    if PIECE != 'secret':
+        for objs in SECRET.values():
+            for o in objs:
+                if o.type != 'LIGHT': o.hide_render = True
+                else: o.data.energy = 0
+
+def owl_film():
+    pv = OWL['pivot']
+    for i in range(OWL_FRAMES):
+        pv.rotation_euler = (0, 0, math.radians(OWL_YAW0 + i * OWL_STEP)); pv.keyframe_insert('rotation_euler', frame=i + 1)
+    for fc in pv.animation_data.action.fcurves if hasattr(pv.animation_data.action, 'fcurves') else []:
+        for kp in fc.keyframe_points: kp.interpolation = 'CONSTANT'
+
+def owl_notes(cam):
+    """Where the eyes are on screen at every frame of the owl's film (worked out, not played, so the still stays put)."""
+    body, pv = OWL['body'], OWL['pivot']
+    bpy.context.view_layer.update()
+    eyes = []
+    for i in range(OWL_FRAMES):
+        R_ = Matrix.Rotation(math.radians(OWL_YAW0 + i * OWL_STEP), 4, 'Z')
+        M_ = body.matrix_world @ Matrix.Translation(pv.location) @ R_
+        eyes.append([screen(cam, M_ @ e.location) for e in OWL['eyes']])
+    p = OWL_AT
+    z_ = OWL_SIZE
+    pts = [screen(cam, (p.x + dx * z_, p.y + dy * z_, p.z + dz * z_)) for dx in (-.24, .24) for dy in (-.24, .24) for dz in (.0, .68)]
+    return eyes, crop_px(pts)
+
+def crop_px(pts, pad=0):
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    X0, X1 = math.floor(max(0, min(xs)) * 1920 / 2) * 2 - pad, math.ceil(min(1, max(xs)) * 1920 / 2) * 2 + pad
+    Y0, Y1 = math.floor(max(0, min(ys)) * 1080 / 2) * 2 - pad, math.ceil(min(1, max(ys)) * 1080 / 2) * 2 + pad
+    return [max(0, X0), max(0, Y0), min(1920, X1), min(1080, Y1)]
+
+def bbox_screen(cam, objs):
+    pts = []
+    for o in objs:
+        if o.type == 'LIGHT': continue
+        for c in o.bound_box: pts.append(screen(cam, o.matrix_world @ Vector(c)))
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    return [round(min(xs), 4), round(min(ys), 4), round(max(xs), 4), round(max(ys), 4)]
+
+def adv_notes(cam):
+    bpy.context.view_layer.update()
+    eyes, crop = owl_notes(cam)
+    def box_at(objs):
+        b = bbox_screen(cam, objs); return {'box': b, 'at': [round((b[0] + b[2]) / 2, 4), round((b[1] + b[3]) / 2, 4)]}
+    return {
+        'owl': {'crop': crop, 'frames': OWL_FRAMES, 'yaw0': OWL_YAW0, 'step': OWL_STEP, 'eyes': eyes, 'at': screen(cam, OWL_AT + Vector((0, 0, .46 * OWL_SIZE)))},
+        'tin': box_at(REMOVABLE['tin']),
+        'shelf': {name: box_at(REMOVABLE[name]) for name in CALLABLE},
+        'secret': {name: box_at(objs) for name, objs in SECRET.items()},
+        'sneak': [screen(cam, p) for p in SNEAK],
+    }
 
 def lanterns():
     """Two brass lanterns hung on chains from the beams, each with a fat candle burning inside."""
@@ -601,7 +835,7 @@ def lanterns():
 
 def hanging_stars():
     """Gold paper stars hung on threads near the ceiling, turning a little."""
-    for i, (x, y, z) in enumerate(((-1.5, 4.8, 4.75), (-.4, 5.2, 4.55), (.9, 4.9, 4.85), (1.9, 5.3, 4.5), (-2.6, 5.4, 4.6), (2.9, 4.6, 4.8), (-.9, 3.9, 4.95))):
+    for i, (x, y, z) in enumerate(((-1.5, 4.8, 3.72), (-2.1, 5.2, 3.5), (1.4, 4.9, 3.78), (1.95, 5.3, 3.48), (-2.6, 5.4, 3.86), (2.9, 4.6, 3.7), (-1.3, 3.9, 3.3))):
         pts = []
         for j in range(10):
             a = math.pi / 2 + j * math.pi / 5; rr = .1 if j % 2 == 0 else .042
@@ -779,6 +1013,7 @@ def build():
     world_sky(); outside()
     shell(); board(); windows_dressing(); desk(); chest(); brazier(); papers()
     quillby_corner(); lanterns(); hanging_stars(); tree_and_presents(); lights()
+    owl(); tin(); shelf(); hidden_things()
     if float(A.get('air', .0035)) > 0: haze(float(A.get('air', .0035)))
     return build_camera()
 
@@ -787,13 +1022,24 @@ def main():
     if PASS: only(PASS)
     else: base_state()
     if CHEST: chest_film()
+    if OWLF: owl_film()
+    if PIECE == 'empty':                                  # the room with the curios and the tin taken away
+        for objs in REMOVABLE.values():
+            for o in objs: o.hide_render = True
+    if PIECE == 'items':                                  # only the curios and the tin, cut out (everything else holds out)
+        S.render.film_transparent = True
+        keep = {o.name for objs in REMOVABLE.values() for o in objs}
+        for o in bpy.data.objects:
+            if o.type == 'MESH' and o.name not in keep: o.is_holdout = True
+        if 'Room air' in bpy.data.objects: bpy.data.objects['Room air'].hide_render = True
     post(vignette=not PASS)
     if A.get('mute'):
         for grp in A['mute'].split(','):
             for o in bpy.data.objects:
                 if o.type == 'LIGHT' and o.get('grp', '') == grp: o.data.energy = 0
     info = notes(cam)
-    print('NOTES', json.dumps(info))
+    adv = adv_notes(cam); info.update(adv)
+    print('ADV', json.dumps({k: v for k, v in adv.items() if k != 'owl'}), json.dumps({k: v for k, v in adv['owl'].items() if k != 'eyes'}), adv['owl']['eyes'][16])
     if A.get('save') and STILL:
         with open(os.path.join(HERE, '..', 'media', 'classroom.json'), 'w') as f: json.dump(info, f)
     name = 'classroom' if STILL else f'classroom-{PIECE}'
@@ -803,6 +1049,12 @@ def main():
         S.render.border_min_x, S.render.border_max_x = X0 / 1920, X1 / 1920
         S.render.border_min_y, S.render.border_max_y = 1 - Y1 / 1080, 1 - Y0 / 1080
         finish(name, (1, 100), (1920, 1080), preview_frame=40)
+    elif OWLF:
+        X0, Y0, X1, Y1 = info['owl']['crop']
+        S.render.use_border = S.render.use_crop_to_border = True
+        S.render.border_min_x, S.render.border_max_x = X0 / 1920, X1 / 1920
+        S.render.border_min_y, S.render.border_max_y = 1 - Y1 / 1080, 1 - Y0 / 1080
+        finish(name, (1, OWL_FRAMES), (1920, 1080), preview_frame=17)
     else:
         finish(name, (1, 1), (1920, 1080), preview_frame=1)
 
