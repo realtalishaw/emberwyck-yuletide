@@ -1,5 +1,7 @@
 # Emberwyck Academy: The Yuletide Term
 
+**Play it: https://emberwyck-yuletide.netlify.app**
+
 A holiday game for the browser, played on a desktop or laptop. The castle is under snow, the
 halls are hung with pine, and each of the four houses has put up a tree. Get your wand, be
 sorted into a house, learn winter charms, brew Peppermint Cocoa, duel with snow bolts, fly a
@@ -71,7 +73,8 @@ window: a tab you cannot see stops playing). Open a room in one and join it from
 
 Netlify Server is in Early Access and needs Node.js 24, which [netlify.toml](netlify.toml) asks
 for. Import this repository as a new Netlify project; the build settings come from
-`netlify.toml`, and there is nothing to configure by hand.
+`netlify.toml`, and there is nothing to configure by hand. Or deploy from your own computer with
+the Netlify CLI (27.17 or later, run with Node.js 24 or later): `netlify deploy --prod`.
 
 ## What is where
 
