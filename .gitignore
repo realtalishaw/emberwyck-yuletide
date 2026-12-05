@@ -1,0 +1,15 @@
+# Private: my own photos, videos and their labels, the trained wand finders made from them,
+# and the local database with saved games. These never go to GitHub or the web.
+training-data/
+training/cloud-out/
+training/weights/
+models/
+data/
+
+# Built or local-only
+web/site/
+.herenow/
+.claude/
+node_modules/
+__pycache__/
+.DS_Store

@@ -1,0 +1,112 @@
+// Boot, the frame loop, and moving between scenes.
+import { $, save, LOCAL } from './core.js';
+import { fx } from './fx.js';
+import { world } from './world.js';
+import * as tracker from './tracker.js';
+import { wand } from './tracker.js';
+import { sfx, voice } from './sfx.js';
+import { makeCtx, dwellTick, dwell, banner } from './ui.js';
+import { scenes as intro, applyWand, switchPlay } from './scenes-intro.js';
+import { scenes as classes } from './scenes-class.js';
+import { scenes as extra } from './scenes-extra.js';
+
+const scenes = { ...intro, ...classes, ...extra };
+const params = new URLSearchParams(location.search);
+let ctx = null, last = performance.now(), shownPlay = null;
+
+async function go(name, p = {}) {
+  if (ctx) { ctx.alive = false; for (const f of ctx.cleanups) { try { f(); } catch (e) { console.warn(e); } } }
+  const fade = $('#fade');
+  fade.classList.add('on');
+  await new Promise(r => setTimeout(r, 360));
+  fx.stroke = null; fx.parts.length = 0; fx.showCursor = true;
+  document.body.classList.remove('is-dark');
+  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub'].includes(name);
+  ctx = makeCtx(go);
+  document.body.dataset.scene = name;
+  fade.classList.remove('on');
+  Promise.resolve().then(() => scenes[name](ctx, p)).catch(e => console.error(e));
+}
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000);
+  last = now;
+  tracker.tick(now);
+  voice.tick(now);
+  dwellTick(dt);
+  if (ctx) for (const f of [...ctx.updaters]) f(dt, now / 1000);
+  world.render(dt, now / 1000, wand);
+  fx.frame(dt, wand, ctx ? ctx.drawers : []);
+  // the little camera picture is only there while the camera is on
+  const box = $('#cam-box'), camOn = wand.mode === 'camera';
+  if (box.hidden === camOn) box.hidden = !camOn;
+  if (camOn) {
+    tracker.drawOverlay($('#cam-overlay'));
+    box.classList.toggle('lost', !wand.visible);
+    $('#cam-status').textContent = wand.visible ? '' : wand.style === 'finger' ? 'Hand not in view' : 'Wand not in view';
+  }
+  // the "Play with" chip appears once the game is under way, and always says how it is being played
+  const now_ = wand.mode === 'none' ? null : wand.play;
+  if (now_ !== shownPlay) {
+    shownPlay = now_;
+    $('#play-pick').hidden = !now_;
+    if (now_) $('#btn-play').textContent = `Play with: ${now_}`;
+    for (const b of $('#play-menu').children) b.setAttribute('aria-checked', String(b.dataset.way === now_));
+    document.body.dataset.play = now_ || '';
+  }
+  requestAnimationFrame(frame);
+}
+
+function boot() {
+  save.load();
+  applyWand();
+  fx.resize(); world.resize();
+  addEventListener('resize', () => { fx.resize(); world.resize(); });
+
+  const small = () => innerWidth < 900 || innerHeight < 540 || matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const gate = () => { $('#desktop-only').hidden = !small(); };
+  gate(); addEventListener('resize', gate);
+
+  // ?mouse starts straight in mouse play, whatever was chosen last time (handy when tinkering)
+  if (params.has('mouse')) { tracker.startMouse(); dwell.force = params.has('dwell'); }
+
+  $('#btn-leave').onclick = () => go('hub');
+  $('#btn-recal').onclick = () => go('wandshop', { recal: true });
+  // three ways to play — finger, wand or mouse — switchable at any time from the top bar
+  const menu = $('#play-menu'), playBtn = $('#btn-play');
+  const openMenu = open => { menu.hidden = !open; playBtn.setAttribute('aria-expanded', String(open)); };
+  playBtn.onclick = e => { e.stopPropagation(); openMenu(menu.hidden); };
+  addEventListener('pointerdown', e => { if (!menu.hidden && !e.target.closest('#play-pick')) openMenu(false); });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { openMenu(false); playBtn.focus(); } });
+  let switching = false;
+  for (const b of menu.children) b.onclick = async () => {
+    openMenu(false);
+    if (switching || b.dataset.way === wand.play) return;
+    switching = true;
+    const ok = await switchPlay(b.dataset.way);
+    switching = false;
+    if (ok && document.body.dataset.scene === 'hub') go('hub');      // its hints depend on how you play
+  };
+  $('#btn-mic').onclick = async () => {
+    if (voice.enabled) return;
+    try { await voice.enable(); $('#btn-mic').textContent = 'Voice: listening'; $('#btn-mic').classList.add('on'); banner('Say each incantation aloud as you cast.', 2600); }
+    catch { banner('The microphone was blocked — voice is optional, so carry on without it.', 3200); }
+  };
+  addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+
+  // ?scene=charms jumps straight to a scene (handy when tinkering; only on this computer)
+  const jump = LOCAL && params.get('scene');
+  if (jump && scenes[jump]) {
+    const d = save.data;
+    if (!d.name) d.name = 'Apprentice';
+    if (!d.wand) d.wand = { wood: 'Hawthorn', hex: 0x7a4a2c, note: 'a wood that favours the bold of heart', core: 'phoenix feather', spark: '#ffe08a', length: '11½' };
+    if (!d.house && !['sorting', 'title', 'letter', 'wandshop'].includes(jump)) d.house = 'emberhart';
+    if (params.has('all')) { d.grades = { charms: 90, potions: 90, dada: 90, flying: 90, ...d.grades }; d.spells = ['lumos', 'leviosa', 'alohomora', 'incendio', 'aguamenti', 'protego', 'stupefy', 'expelliarmus']; d.brews = { healing: 90, focus: 80, thunder: 90 }; Object.keys(d.done).forEach(k => { if (k !== 'exam') d.done[k] = true; }); }
+    applyWand();
+    go(jump);
+  } else go('title');
+
+  window.__game = { go, save, wand, world, fx, scenes, get ctx() { return ctx; } };
+  requestAnimationFrame(frame);
+}
+boot();

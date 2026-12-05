@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8"><title>Teach the mirror your wand</title>
+<style>
+  body { margin: 0; background: #1b1418; color: #f3e6c8; font: 15px/1.45 system-ui, sans-serif; display: flex; height: 100vh; }
+  #stage { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; min-width: 0; }
+  video { max-width: 100%; max-height: 100vh; transform: scaleX(-1); background: #000; border-radius: 8px; }
+  #prompt { position: absolute; left: 0; right: 0; top: 5%; text-align: center; font-size: 30px; font-weight: 700; color: #ffe08a; text-shadow: 0 2px 8px #000, 0 0 2px #000; pointer-events: none; padding: 0 20px; }
+  #side { width: 320px; padding: 18px; box-sizing: border-box; background: #2a1a20; display: flex; flex-direction: column; gap: 12px; }
+  h1 { font-size: 19px; margin: 0; color: #f1cf7c; }
+  button, a.btn { font: inherit; padding: 11px 14px; border-radius: 8px; border: 1px solid #b08d44; background: #4a0e14; color: #f6e3a1; cursor: pointer; text-align: center; text-decoration: none; }
+  button:hover, a.btn:hover { background: #641520; } button:disabled { opacity: .5; cursor: default; }
+  #bar { height: 8px; background: #3a242c; border-radius: 4px; overflow: hidden; } #bar i { display: block; height: 100%; background: #f1cf7c; width: 0; }
+  .fine { font-size: 12.5px; color: #cdbf9f; } #next { display: none; } #status { min-height: 1.4em; color: #9fe6a0; }
+</style>
+<div id="stage"><video id="v" playsinline muted></video><div id="prompt"></div></div>
+<div id="side">
+  <h1>Teach the mirror your wand</h1>
+  <p>Sit where you normally play, with the lighting you normally have, and hold the thing you use as a wand. Press record and follow the words on the picture for about 45 seconds.</p>
+  <button id="cam">Switch on my camera</button>
+  <button id="rec" disabled>Record 45 seconds</button>
+  <div id="bar"><i></i></div>
+  <div id="status"></div>
+  <a class="btn" id="next" href="label.html?set=webcam">Now show me the wand in each snapshot →</a>
+  <p class="fine">About 100 snapshots are saved into this game's own folder on this computer (training-data/webcam). Nothing is uploaded anywhere. You can record more than once — a second go with a different wand, jumper or lighting makes the mirror better still.</p>
+</div>
+<script>
+const v = document.getElementById('v'), prompt = document.getElementById('prompt'), status = document.getElementById('status');
+const DIR = 'training-data/webcam/', EVERY = 450, SECONDS = 45;
+const STEPS = ['Wave the wand slowly around the whole picture', 'Draw big circles', 'Point the tip at each corner in turn', 'Quick flicks and swishes', 'Hold the wand close to the camera, and move it about',
+  'Lean back and hold it far from the camera', 'Draw a zig-zag, then a triangle', 'Put the wand down — show just your hands', 'Pick it up in your other hand and wave', 'Back to your wand hand — wave slowly everywhere'];
+document.getElementById('cam').onclick = async e => {
+  try {
+    v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    await v.play(); e.target.disabled = true; e.target.textContent = 'Camera is on'; document.getElementById('rec').disabled = false;
+  } catch (err) { status.textContent = 'The camera could not start — allow camera access for this page and try again.'; }
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+document.getElementById('rec').onclick = async e => {
+  e.target.disabled = true;
+  for (let i = 3; i > 0; i--) { prompt.textContent = `Get ready… ${i}`; await sleep(1000); }
+  const cv = document.createElement('canvas'); cv.width = v.videoWidth; cv.height = v.videoHeight;
+  const g = cv.getContext('2d'), session = Date.now().toString(36), names = [], sends = [];
+  const total = Math.round(SECONDS * 1000 / EVERY), t0 = performance.now();
+  for (let i = 0; i < total; i++) {
+    await sleep(Math.max(0, t0 + i * EVERY - performance.now()));
+    prompt.textContent = STEPS[Math.min(STEPS.length - 1, Math.floor(i / total * STEPS.length))];
+    g.drawImage(v, 0, 0);
+    const name = `w_${session}_${String(i + 1).padStart(3, '0')}.jpg`;
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', .9));
+    sends.push(fetch(DIR + name, { method: 'PUT', body: blob }).then(r => { if (r.ok) names.push(name); }).catch(() => {}));
+    document.querySelector('#bar i').style.width = (100 * (i + 1) / total) + '%';
+  }
+  prompt.textContent = 'Done — thank you!';
+  await Promise.all(sends);
+  const before = await fetch(DIR + 'frames.json').then(r => r.ok ? r.json() : []).catch(() => []);
+  const all = [...before, ...names.sort()];
+  const ok = names.length && (await fetch(DIR + 'frames.json', { method: 'PUT', body: JSON.stringify(all) }).catch(() => null))?.ok;
+  if (ok) { status.textContent = `${names.length} snapshots saved (${all.length} in all).`; document.getElementById('next').style.display = 'block'; }
+  else status.textContent = 'The snapshots could not be saved. Open the game with play.command (or from the Claude app) and try again.';
+  e.target.disabled = false; e.target.textContent = 'Record another 45 seconds';
+};
+</script>

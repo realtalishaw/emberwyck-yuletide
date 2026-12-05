@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberwyck Academy — a wand-waving adventure</title>
+<meta name="description" content="Enrol at Emberwyck Academy: get your wand, be sorted into a house, learn charms, potions, duelling and flying, and win points for the House Cup. Play with a finger or a wand in front of your webcam, or with the mouse.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;800&family=Cinzel+Decorative:wght@700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="backdrop"></div>
+<canvas id="world"></canvas>
+<div id="dark"></div>
+<div id="ui"></div>
+<canvas id="fx"></canvas>
+<div id="vignette"></div>
+
+<div id="hud">
+  <div id="hud-title"></div>
+  <div id="hud-right">
+    <button id="btn-leave" class="chip-btn" data-wand hidden>Leave class</button>
+    <button id="btn-recal" class="chip-btn" data-wand hidden>Re-fit my wand</button>
+    <div id="play-pick" hidden>
+      <button id="btn-play" class="chip-btn" aria-haspopup="menu" aria-expanded="false" title="Change how you play: with your finger, with a wand, or with the mouse.">Play with: finger</button>
+      <div id="play-menu" role="menu" hidden>
+        <button role="menuitemradio" data-way="finger"><b>Finger</b><span>webcam · point with one finger</span></button>
+        <button role="menuitemradio" data-way="wand"><b>Wand</b><span>webcam · a stick, pencil or toy wand</span></button>
+        <button role="menuitemradio" data-way="mouse"><b>Mouse</b><span>camera off · the pointer is your wand</span></button>
+      </div>
+    </div>
+    <button id="btn-mic" class="chip-btn" title="Optional: the game listens for you saying the incantation. Nothing is recorded.">Voice: off</button>
+    <div id="cam-box" hidden>
+      <video id="cam" playsinline muted></video>
+      <canvas id="cam-overlay" width="176" height="132"></canvas>
+      <span id="cam-status"></span>
+    </div>
+  </div>
+</div>
+
+<div id="dialogue" hidden>
+  <div id="dlg-speaker"></div>
+  <p id="dlg-text"></p>
+  <button class="btn small" id="dlg-next" data-wand>Continue</button>
+</div>
+<div id="banner" role="status"></div>
+<div id="fade"></div>
+
+<div id="desktop-only" hidden>
+  <div>
+    <h2>This adventure needs a bigger desk</h2>
+    <p>Emberwyck Academy is played on a desktop or laptop, with a webcam or a mouse. Open it there, in a window at least 900 pixels wide.</p>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
