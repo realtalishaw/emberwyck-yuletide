@@ -14,8 +14,9 @@ import { scenes as classes } from './scenes-class.js';
 import { scenes as extra } from './scenes-extra.js';
 import { scenes as live } from './versus.js';
 import { scenes as grounds } from './grounds.js';
+import { scenes as finale } from './finale.js';
 
-const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds };
+const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 

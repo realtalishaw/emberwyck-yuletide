@@ -97,6 +97,42 @@ export const sfx = {
     noise(.18, { vol: .02 * k, from: 3000, to: 1500, q: 1, at: .02 });
   },
 
+  // ---- the Yuletide Ball, at midnight ----
+  // one stroke of the great clock: a deep bronze bell, its hum ringing on under the strike
+  strike(k = 0) {
+    const f = 98, pan = (k % 2 ? .12 : -.12);
+    tone(f, 3.2, { vol: .13, pan }); tone(f * 2.01, 2.4, { vol: .06, pan }); tone(f * 2.76, 1.6, { vol: .04, pan });
+    tone(f * 4.07, .9, { vol: .025, pan }); tone(f * 5.4, .5, { type: 'triangle', vol: .02, pan });
+    noise(.08, { vol: .08, from: 1800, to: 600, q: .8, pan });                        // the hammer
+  },
+  // the lights going out along the hall: candles snuffed in a soft run of puffs
+  snuff(n = 6) {
+    for (let i = 0; i < n; i++) noise(.14, { vol: .035, from: 900, to: 220, q: .6, type: 'lowpass', at: i * .05 + Math.random() * .04, pan: Math.random() * 1.6 - .8 });
+  },
+  // the great window bursts in: a boom, glass and ice shattering everywhere, and a roar of wind
+  burst() {
+    noise(1.2, { vol: .32, from: 260, to: 35, q: .5, type: 'lowpass' });
+    tone(70, .9, { vol: .14, to: 30 });
+    for (let i = 0; i < 46; i++) {
+      const at = Math.pow(Math.random(), 1.8) * 1.6, p = Math.random() * 2 - 1;
+      noise(.03 + Math.random() * .08, { vol: .09 * (1 - at / 2), from: 4000 + Math.random() * 4000, to: 2500, q: 2.2, at, pan: p });
+      if (Math.random() < .4) tone(2600 + Math.random() * 3000, .18, { vol: .02, at, pan: p });
+    }
+    noise(3, { vol: .14, from: 300, to: 1400, q: .45, attack: .15 });
+  },
+  // the storm pouring in: gusts and a howl, for 'sec' seconds
+  storm(sec = 8, vol = 1) {
+    for (let t = 0; t < sec; t += .6 + Math.random() * .7) {
+      noise(1.6 + Math.random(), { vol: (.05 + Math.random() * .05) * vol, from: 250 + Math.random() * 300, to: 600 + Math.random() * 900, q: .5, at: t, attack: .5, pan: Math.random() * 1.6 - .8 });
+    }
+    tone(420, sec, { vol: .012 * vol, to: 300 }); tone(610, sec * .8, { vol: .008 * vol, to: 450, at: .5 });
+  },
+  // a flame torn out and flung away: a rising rush
+  whoosh(k = 1, pan = 0) {
+    noise(.7, { vol: .08 * k, from: 300, to: 3200, q: .9, attack: .25, pan });
+    tone(300, .6, { vol: .02 * k, to: 900, pan });
+  },
+
   // ---- Alderwick's: what a wrong wand does to the shop ----
   // the tip sputters: a run of little cracks and pops, and a sour falling whistle
   misfire(sour = 1) {

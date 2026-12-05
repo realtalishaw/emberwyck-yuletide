@@ -768,6 +768,10 @@ body.in-hall #snow { z-index: 4; -webkit-mask-image: linear-gradient(#000 0, #00
 .grounds { position: absolute; inset: 0; overflow: hidden; --seal: 46px; }
 .map-plate { cursor: default; animation: map-in 1.6s ease-out both; }
 @keyframes map-in { from { opacity: 0; transform: scale(1.04); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+/* a narrow or squarish window: the map is drawn smaller so nothing is cut off, its edges melting into a
+   blurred, darker copy of itself that fills the rest of the window */
+.map-under { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(22px) brightness(.5) saturate(.8); animation: map-in 1.6s ease-out both; pointer-events: none; }
+.map-plate.fitted { -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 5%, #000 95%, transparent); mask-composite: intersect; }
 .grounds::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 75% 70% at 50% 52%, transparent 55%, rgba(4, 6, 18, .55) 100%); }
 body.on-grounds #snow { z-index: 4; opacity: .65; }
 .footsteps { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
@@ -777,6 +781,9 @@ body.on-grounds #snow { z-index: 4; opacity: .65; }
 .gh-text b { display: block; font: 600 13px var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--h); line-height: 1.2; }
 .gh-text i { font: italic 15px var(--body); color: #efe2c4; }
 @keyframes rise-in { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* when the window is too narrow for title, house and buttons in one row, your house sits under the title */
+.grounds-house.low { left: 16px; top: 42px; transform: none; animation-name: rise-in-low; }
+@keyframes rise-in-low { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
 
 .seal { position: absolute; z-index: 3; width: var(--seal); height: var(--seal); margin: calc(var(--seal) * -1.18) 0 0 calc(var(--seal) * -.5); padding: 0; border: 0; background: none; color: #ffe3a3; cursor: pointer; animation: seal-in .6s ease-out both; animation-delay: calc(var(--i, 0) * 60ms + .7s); }
 .seal::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: calc(var(--seal) * .2); transform: translateX(-50%); background: linear-gradient(#f1cf7c, transparent); }
@@ -834,3 +841,50 @@ body.on-grounds #snow { z-index: 4; opacity: .65; }
 .grounds-tip b { font-style: normal; color: #ffe3a3; }
 @keyframes tip-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .map-plate, .seal, .seal.next .seal-disc, .seal.next::before, .grounds-house, .grounds-tip, .place-card { animation: none !important; } }
+
+/* ---------- the Charms classroom: a Blender render with the live parts laid over it (plate.js) ---------- */
+.room-plate { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #120b07; }
+.room-plate .rp-base, .room-plate .rp-light, .room-plate .rp-snow { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.room-plate .rp-light { mix-blend-mode: screen; opacity: 0; will-change: opacity, filter; }
+.room-plate .rp-chest { position: absolute; opacity: 0; transition: opacity .25s;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 52%, #000 72%, transparent 100%);
+          mask-image: radial-gradient(ellipse 50% 50% at 50% 52%, #000 72%, transparent 100%); }
+.room-plate .rp-chest.on { opacity: 1; }
+.room-plate .rp-flame { position: absolute; mix-blend-mode: screen; }
+.room-plate .rp-orb { position: absolute; border-radius: 50%; opacity: 0; mix-blend-mode: screen; transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255,250,225,.95) 0 9%, rgba(255,236,170,.55) 18%, rgba(255,214,130,.18) 42%, transparent 70%); }
+.room-plate .rp-steam { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(235,240,245,.55), rgba(235,240,245,0) 70%);
+  animation: rpSteam 2.4s ease-out forwards; opacity: 0; }
+@keyframes rpSteam {
+  0% { opacity: 0; transform: translate(0, 0) scale(calc(var(--s) * .5)); }
+  15% { opacity: .8; }
+  100% { opacity: 0; transform: translate(var(--d), -140px) scale(calc(var(--s) * 2.6)); }
+}
+.combo-wrap.paused .combo-timer { opacity: .45; }
+
+/* ---------- the finale: the Yuletide Ball and the Longest Night ---------- */
+.finale { position: absolute; inset: 0; overflow: hidden; background: #04060d; }
+.fin-film { cursor: default; }
+.fin-hide { visibility: hidden; }
+.finale .intro-skip { z-index: 8; }
+/* where each flame came down: a ring in its colour, breathing */
+.fin-mark { position: absolute; z-index: 4; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; pointer-events: none; border: 2px solid var(--c); box-shadow: 0 0 18px var(--c), inset 0 0 14px color-mix(in srgb, var(--c) 60%, transparent); opacity: 0; animation: fin-in .8s ease-out both, fin-mark 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * .35s + .6s); }
+.fin-mark.mine { width: 66px; height: 66px; margin: -33px 0 0 -33px; border-width: 3px; }
+@keyframes fin-mark { 0%, 100% { transform: scale(.9); } 50% { transform: scale(1.12); } }
+.fin-flame { position: absolute; z-index: 5; width: 236px; padding: 11px 15px 12px; border-radius: 12px; background: rgba(8, 9, 22, .74); backdrop-filter: blur(6px); border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); box-shadow: 0 0 24px color-mix(in srgb, var(--c) 30%, transparent), 0 10px 30px rgba(0, 0, 0, .55); color: #efe2c4; opacity: 0; animation: fin-in .7s ease-out both; animation-delay: calc(var(--i) * .35s + .8s); }
+.fin-flame.mine { border-width: 2px; box-shadow: 0 0 34px color-mix(in srgb, var(--c) 55%, transparent), 0 10px 30px rgba(0, 0, 0, .55); }
+.fin-flame .ff-house { margin: 0; font: 600 10.5px var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--c); }
+.fin-flame h3 { margin: 2px 0 1px; font: 700 21px var(--display); letter-spacing: .05em; color: #fff3d6; }
+.fin-flame .ff-where { margin: 0 0 5px; font: italic 15px var(--body); color: #f4d896; }
+.fin-flame .ff-text { margin: 0; font: 15px/1.35 var(--body); }
+.fin-panel { position: absolute; z-index: 6; left: 50%; bottom: 22px; width: min(560px, calc(100vw - 40px)); transform: translateX(-50%); padding: 18px 26px 18px; border-radius: 16px; text-align: center; background: rgba(8, 9, 22, .8); backdrop-filter: blur(8px); border: 1px solid rgba(232, 195, 106, .55); box-shadow: 0 0 0 4px rgba(20, 14, 34, .5), 0 18px 50px rgba(0, 0, 0, .6), 0 0 40px rgba(255, 210, 120, .15); color: #efe2c4; animation: fin-panel 1s 2.4s ease-out both; }
+.fin-panel .fp-eyebrow { margin: 0; font: 600 11px var(--display); letter-spacing: .3em; text-transform: uppercase; color: #a9c6ff; }
+.fin-panel h2 { margin: 4px 0 8px; font: 700 27px var(--display); letter-spacing: .04em; color: #ffe3a3; text-shadow: 0 0 18px rgba(255, 200, 110, .35); }
+.fin-panel p { margin: 0 0 8px; font: 17px/1.45 var(--body); }
+.fin-panel b { color: #fff3d6; }
+.fin-panel .fp-soon { font-style: italic; font-size: 14.5px; color: #bfb39a; }
+.fin-panel .fp-buttons { display: flex; gap: 18px; justify-content: center; align-items: center; margin-top: 10px; }
+@keyframes fin-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fin-panel { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .fin-mark, .fin-flame, .fin-panel { animation: none !important; opacity: 1; } }

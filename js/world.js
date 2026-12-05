@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { rand, lerp, clamp } from './core.js';
 import { dress } from './winter.js';
 import { buildCastle } from './castle3d.js';
+import { charmsRoom } from './plate.js';
 
 const canvas = document.getElementById('world');
 let renderer = null;
@@ -95,110 +96,213 @@ function room(scene, { w, h, d, zc, wall, floor }) {
 }
 
 // A wand whose base sits at the origin and whose tip points down -Z.
-export function makeWandMesh(len = .5, color = 0x6a4428, tip = 0xfff0b8, thick = 1) {
+// `style` makes it one of Mr. Alderwick's: the same profile, carving and metal as the wand in its box (blender/
+// wandbox.py), so the wand in your hand is the one that chose you. Without it, a plain wand (a duelling rival's).
+export const WAND_STYLE = {
+  Hawthorn: { carve: 'spiral', metal: 'gold', contrast: 1.0 },
+  'Silver Birch': { carve: 'rings', metal: 'gold', contrast: .55 },
+  Applewood: { carve: 'twist', metal: 'gold', contrast: .7 },
+  Ebony: { carve: 'facets', metal: 'silver', contrast: .7 },
+};
+// the box wand's profile: (distance from the pommel, radius), 3.2 long
+const WAND_L = 3.2, WAND_KEYS = [[0, .098], [.06, .106], [.12, .097], [.16, .072], [.2, .07], [.235, .094], [.27, .094], [.3, .077],
+  [.335, .084], [.56, .091], [.8, .086], [.835, .078], [.865, .095], [.9, .095], [.93, .074], [.98, .07], [1.08, .066], [WAND_L, .025]];
+function wandRadius(x, carve) {
+  let r = WAND_KEYS[WAND_KEYS.length - 1][1];
+  for (let i = 1; i < WAND_KEYS.length; i++) {
+    const [x0, r0] = WAND_KEYS[i - 1], [x1, r1] = WAND_KEYS[i];
+    if (x <= x1) { let t = (x - x0) / (x1 - x0); t = x1 === WAND_L ? Math.pow(t, 1.1) : smooth(t); r = r0 + (r1 - r0) * t; break; }
+  }
+  if (carve === 'rings') for (const c of [.42, .57, .72]) r += .008 * Math.exp(-(((x - c) / .009) ** 2));
+  const c0 = .055, c1 = .03;
+  if (x < c0) r *= Math.sqrt(Math.max(0, 1 - ((c0 - x) / c0) ** 2));
+  if (x > WAND_L - c1) r *= Math.sqrt(Math.max(0, 1 - ((x - (WAND_L - c1)) / c1) ** 2));
+  return r;
+}
+function wandCut(x, th, carve) {
+  if (!(x > .345 && x < .79)) return 0;
+  const win = Math.min(1, (x - .345) / .03, (.79 - x) / .03);
+  if (carve === 'spiral') return .011 * win * Math.max(0, Math.cos(3 * th - x * 2 * Math.PI / .16)) ** 8;
+  if (carve === 'twist') return .014 * win * (.5 + .5 * Math.cos(2 * th - x * 2 * Math.PI / .3)) ** 2;
+  if (carve === 'facets') { const r = wandRadius(x), a = (th % (Math.PI / 4)) - Math.PI / 8; return win * r * (1 - Math.cos(Math.PI / 8) / Math.max(.5, Math.cos(a))); }
+  return 0;
+}
+// swept along -Z: z = -x / WAND_L * len, radius scaled the same way
+function wandGeometry(len, thick, carve, x0 = 0, x1 = WAND_L, radius = x => wandRadius(x, carve) - 0, cut = true) {
+  const seg = carve === 'facets' ? 40 : 36, steps = 150, k = len / WAND_L, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps, x = x0 + (x1 - x0) * (x1 - x0 > 1 ? Math.pow(u, 1.6) : u);
+    for (let j = 0; j <= seg; j++) {
+      const th = j / seg * Math.PI * 2, r = Math.max(0, radius(x) - (cut ? wandCut(x, th, carve) : 0)) * k * thick;
+      pos.push(r * Math.cos(th), r * Math.sin(th), -x * k); uv.push(j / seg, x / WAND_L);
+    }
+  }
+  for (let i = 0; i < steps; i++) for (let j = 0; j < seg; j++) {
+    const a = i * (seg + 1) + j, b = a + seg + 1;
+    idx.push(a, a + 1, b, a + 1, b + 1, b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const grainTex = contrast => canvasTex(64, 512, (g, w, h) => {
+  g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * w, v = Math.random() < .5 ? 0 : 255;
+    g.fillStyle = `rgba(${v},${v},${v},${(.05 + Math.random() * .14) * contrast})`;
+    g.fillRect(x, 0, 1 + Math.random() * 3, h);
+  }
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(0,0,0,${.12 * contrast})`; g.fillRect(0, Math.random() * h, w, 1); }
+});
+export function makeWandMesh(len = .5, color = 0x6a4428, tip = 0xfff0b8, thick = 1, style = null) {
   const g = new THREE.Group();
-  const shaft = add(g, new THREE.CylinderGeometry(len * .012 * thick, len * .028 * thick, len, 10), std(color, { roughness: .5 }), [0, 0, -len / 2], [-Math.PI / 2, 0, 0]);
-  const dark = new THREE.Color(color).multiplyScalar(.55);
-  add(g, new THREE.CylinderGeometry(len * .034 * thick, len * .038 * thick, len * .26, 10), std(dark, { roughness: .45 }), [0, 0, -len * .13], [-Math.PI / 2, 0, 0]);
-  add(g, new THREE.TorusGeometry(len * .037 * thick, len * .008 * thick, 6, 14), std(0xd9b25c, { metalness: .6, roughness: .35 }), [0, 0, -len * .27]);
-  add(g, new THREE.SphereGeometry(len * .04 * thick, 10, 8), std(dark, { roughness: .45 }), [0, 0, 0]);
+  let shaft;
+  if (style) {
+    const sty = WAND_STYLE[style] || WAND_STYLE.Hawthorn;
+    const woodM = new THREE.MeshPhysicalMaterial({ color, map: grainTex(sty.contrast), roughness: .42, clearcoat: .45, clearcoatRoughness: .2 });
+    const metalM = std(sty.metal === 'silver' ? 0xc9ccd4 : 0xd9b25c, { metalness: .85, roughness: .28 });
+    shaft = new THREE.Mesh(wandGeometry(len, thick, sty.carve), woodM); g.add(shaft);
+    // the metal band at the head of the grip, and the cap on the pommel
+    const band = x => .078 + .006 * Math.exp(-(((x - 1.012) / .006) ** 2)) + .006 * Math.exp(-(((x - 1.088) / .006) ** 2));
+    g.add(new THREE.Mesh(wandGeometry(len, thick, sty.carve, 1.0, 1.1, band, false), metalM));
+    g.add(new THREE.Mesh(wandGeometry(len, thick, sty.carve, -.006, .03, x => .06 * Math.sqrt(Math.max(0, 1 - ((.03 - x) / .036) ** 2)) + .004, false), metalM));
+  } else {
+    shaft = add(g, new THREE.CylinderGeometry(len * .012 * thick, len * .028 * thick, len, 10), std(color, { roughness: .5 }), [0, 0, -len / 2], [-Math.PI / 2, 0, 0]);
+    const dark = new THREE.Color(color).multiplyScalar(.55);
+    add(g, new THREE.CylinderGeometry(len * .034 * thick, len * .038 * thick, len * .26, 10), std(dark, { roughness: .45 }), [0, 0, -len * .13], [-Math.PI / 2, 0, 0]);
+    add(g, new THREE.TorusGeometry(len * .037 * thick, len * .008 * thick, 6, 14), std(0xd9b25c, { metalness: .6, roughness: .35 }), [0, 0, -len * .27]);
+    add(g, new THREE.SphereGeometry(len * .04 * thick, 10, 8), std(dark, { roughness: .45 }), [0, 0, 0]);
+  }
   const spark = glow(tip, len * .28, .9); spark.position.set(0, 0, -len); g.add(spark);
   g.userData = { shaft, spark, len };
   return g;
 }
+// '11½' inches → metres of wand in your hand (an 11½-inch wand is drawn .5 long)
+export function wandLen(inches) {
+  if (!inches) return .5;
+  const s = String(inches), n = parseFloat(s) || 11.5;
+  const frac = s.includes('½') ? .5 : s.includes('¼') ? .25 : s.includes('¾') ? .75 : 0;
+  return clamp(.5 * (n + frac) / 11.5, .4, .62);
+}
 
 // ====================================================================
-// Charms classroom
+// Charms classroom: rendered in Blender (plate.js lays the picture and its live parts behind the 3D), so this
+// stage draws only what moves in front of it: the feather (which a Driftaloft charm lets you steer with your
+// wand) and the wand in your hand. Its camera is the Blender camera's, fitted to however the picture is cropped.
 // ====================================================================
+const featherTex = () => canvasTex(96, 320, (g, w, h) => {
+  const cx = w / 2;
+  g.clearRect(0, 0, w, h);
+  g.save();
+  g.beginPath(); g.moveTo(cx, h * .985);
+  g.bezierCurveTo(cx - w * .5, h * .78, cx - w * .4, h * .2, cx + 2, h * .015);
+  g.bezierCurveTo(cx + w * .34, h * .26, cx + w * .46, h * .74, cx, h * .985); g.closePath(); g.clip();
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#fffdf8'); gr.addColorStop(.75, '#f1ece2'); gr.addColorStop(1, '#ddd5c8');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.lineWidth = 1;
+  for (let y = h * .03; y < h; y += 3.2) {
+    g.strokeStyle = `rgba(140,128,112,${.16 + Math.random() * .2})`;
+    g.beginPath(); g.moveTo(cx, y); g.quadraticCurveTo(cx - w * .18, y + 7, cx - w * .52, y + 26); g.moveTo(cx, y); g.quadraticCurveTo(cx + w * .18, y + 7, cx + w * .52, y + 26); g.stroke();
+  }
+  g.globalCompositeOperation = 'destination-out'; g.lineWidth = 2.2;
+  for (const [y, sd] of [[.32, -1], [.55, 1], [.7, -1]]) { g.beginPath(); g.moveTo(cx + sd * 4, h * y); g.lineTo(cx + sd * w * .55, h * y + 30); g.stroke(); }
+  g.restore();
+  g.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < 60; i++) { const y = h * (.82 + Math.random() * .16); g.strokeStyle = 'rgba(250,247,240,.55)'; g.beginPath(); g.moveTo(cx, y); g.lineTo(cx + (Math.random() - .5) * w * .7, y - Math.random() * 18); g.stroke(); }
+  g.strokeStyle = '#d7cdb9'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(cx, h); g.quadraticCurveTo(cx + 1.5, h * .5, cx + 2, h * .03); g.stroke();
+});
+const blobTex = () => canvasTex(64, 64, g => {
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(.6, 'rgba(0,0,0,.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+});
+
 function classroom() {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0e0911); scene.fog = new THREE.Fog(0x0e0911, 9, 24);
+  const scene = new THREE.Scene();                         // no background: the rendered room shows through
   const camera = new THREE.PerspectiveCamera(58, 1, .05, 80);
   camera.position.set(0, 1.6, 1.4); camera.lookAt(0, 1.38, -5); scene.add(camera);
-  scene.add(new THREE.HemisphereLight(0xa79ad6, 0x2c1b12, 1.25));
-  room(scene, { w: 10, h: 5.4, d: 9.5, zc: -1.5, wall: [92, 82, 88], floor: woodTex(5, 4) });
+  scene.add(new THREE.HemisphereLight(0xffdcb4, 0x3a2414, 1.25));
+  const key = new THREE.DirectionalLight(0xffc890, .9); key.position.set(-2.5, 3.2, 1.6); scene.add(key);
+  const fireLight = new THREE.PointLight(0xff8a3a, 0, 4); fireLight.position.set(.85, 1.35, -.58); scene.add(fireLight);
+  const lum = new THREE.PointLight(0xfff2c8, 0, 8); lum.position.set(0, 1.9, .2); scene.add(lum);
+  const room = charmsRoom();
 
-  // slate board the chalk shapes appear on
-  add(scene, new THREE.PlaneGeometry(6.1, 3.9), std(0x121816, { roughness: .92 }), [0, 2.0, -6.2]);
-  const frameM = std(0x5a3a20, { roughness: .6 });
-  add(scene, new THREE.BoxGeometry(6.4, .16, .12), frameM, [0, 4.0, -6.18]);
-  add(scene, new THREE.BoxGeometry(6.4, .16, .12), frameM, [0, .02, -6.18]);
-  add(scene, new THREE.BoxGeometry(.16, 4.1, .12), frameM, [-3.12, 2.0, -6.18]);
-  add(scene, new THREE.BoxGeometry(.16, 4.1, .12), frameM, [3.12, 2.0, -6.18]);
-  // moonlit windows either side
-  for (const x of [-4.15, 4.15]) add(scene, new THREE.PlaneGeometry(1.3, 3.2), new THREE.MeshBasicMaterial({ map: windowTex() }), [x, 2.6, -6.22]);
-  const moon = new THREE.DirectionalLight(0x9fb4ff, .9); moon.position.set(-3, 5, -6); scene.add(moon);
+  // the feather, and its soft shadow on the desk
+  const REST = V(-.85, .935, -.55), DESK = .921;
+  const feather = new THREE.Group(); feather.position.copy(REST); feather.rotation.set(0, .7, 0); scene.add(feather);
+  const fg = new THREE.PlaneGeometry(.1, .34, 1, 10);
+  { const p = fg.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, .012 * Math.sin((p.getY(i) / .34 + .5) * Math.PI)); fg.computeVertexNormals(); }
+  const fm = add(feather, fg, new THREE.MeshStandardMaterial({ map: featherTex(), transparent: true, alphaTest: .04, side: THREE.DoubleSide, roughness: .85, emissive: 0x2a241c }), [0, 0, 0], [-Math.PI / 2, 0, 0]);
+  const shadow = add(scene, new THREE.PlaneGeometry(.2, .42), new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false }), [REST.x, DESK + .001, REST.z], [-Math.PI / 2, 0, .7]);
 
-  // floating candles
-  const candles = [];
-  [[-2.6, 3.3, -2.2], [-1.2, 3.9, -3.6], [1.4, 3.7, -3.1], [2.8, 3.2, -2.0], [0.2, 4.3, -4.4], [-3.4, 3.8, -4.2], [3.5, 4.1, -4.6]].forEach((p, i) => {
-    const c = new THREE.Group(); c.position.set(p[0], p[1], p[2]);
-    add(c, new THREE.CylinderGeometry(.035, .035, .26, 8), std(0xf1e6cf, { emissive: 0x5a4020, emissiveIntensity: .5 }));
-    const f = glow(0xffb866, .5); f.position.y = .2; c.add(f);
-    scene.add(c); candles.push({ c, f, y: p[1], ph: i * 1.7 });
-  });
-  const warm1 = new THREE.PointLight(0xffb070, 26, 14); warm1.position.set(-2.4, 3.3, -2.4); scene.add(warm1);
-  const warm2 = new THREE.PointLight(0xffb070, 26, 14); warm2.position.set(2.4, 3.4, -2.8); scene.add(warm2);
-  const lum = new THREE.PointLight(0xfff2c8, 0, 16); lum.position.set(0, 1.9, .2); scene.add(lum);
+  const F = { float: 0, steer: false, vel: V(0, 0, 0), spin: 0, trailT: 0 };
+  const chest = new THREE.Object3D(); chest.position.set(0, .92, -.62); scene.add(chest);
+  const brazier = new THREE.Object3D(); brazier.position.set(.85, .92, -.58); scene.add(brazier);
 
-  // desk with the things you practise on
-  add(scene, new THREE.BoxGeometry(3.0, .08, .8), std(0xffffff, { map: woodTex(3, 1, [110, 72, 44]) }), [0, .88, -.6]);
-  for (const x of [-1.4, 1.4]) add(scene, new THREE.BoxGeometry(.1, .88, .7), std(0x4a2f1c), [x, .44, -.6]);
-
-  const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(.08, .14, 0, .38); sh.quadraticCurveTo(-.08, .14, 0, 0);
-  const feather = add(scene, new THREE.ShapeGeometry(sh), std(0xf6f1e8, { side: THREE.DoubleSide, emissive: 0x6a6258, emissiveIntensity: .35 }), [-.85, .93, -.55], [-Math.PI / 2 + .08, 0, .7]);
-
-  const chest = new THREE.Group(); chest.position.set(0, .92, -.62); scene.add(chest);
-  add(chest, new THREE.BoxGeometry(.4, .2, .26), std(0x5b3a22, { roughness: .6 }), [0, .1, 0]);
-  const gold = std(0xd9b25c, { metalness: .7, roughness: .3 });
-  for (const x of [-.13, .13]) add(chest, new THREE.BoxGeometry(.03, .21, .27), gold, [x, .1, 0]);
-  const lid = new THREE.Group(); lid.position.set(0, .2, -.13); chest.add(lid);
-  add(lid, new THREE.BoxGeometry(.41, .07, .27), std(0x6b4428, { roughness: .6 }), [0, .035, .135]);
-  for (const x of [-.13, .13]) add(lid, new THREE.BoxGeometry(.03, .075, .275), gold, [x, .035, .135]);
-  const lock = add(chest, new THREE.BoxGeometry(.06, .07, .02), gold, [0, .17, .14]);
-  const treasure = glow(0xffd76a, .01, .95); treasure.position.set(0, .26, 0); chest.add(treasure);
-
-  const brazier = new THREE.Group(); brazier.position.set(.85, .92, -.58); scene.add(brazier);
-  add(brazier, new THREE.CylinderGeometry(.03, .08, .16, 10), std(0x2a2428, { metalness: .6, roughness: .5 }), [0, .08, 0]);
-  add(brazier, new THREE.CylinderGeometry(.15, .07, .09, 14, 1, true), std(0x2a2428, { metalness: .6, roughness: .5, side: THREE.DoubleSide }), [0, .2, 0]);
-  const flame = glow(0xff8a2a, .01); flame.position.y = .34; brazier.add(flame);
-  const flame2 = glow(0xffe08a, .01); flame2.position.y = .3; brazier.add(flame2);
-  const fireLight = new THREE.PointLight(0xff8a3a, 0, 6); fireLight.position.y = .4; brazier.add(fireLight);
-
-  const state = { lit: false, float: 0, t: 0 };
-  return {
-    scene, camera,
+  const st = {
+    scene, camera, room, ready: room.ready,
     anchors: { feather, chest, brazier },
-    update(dt, t) {
-      state.t = t;
-      for (const c of candles) { c.c.position.y = c.y + Math.sin(t * .8 + c.ph) * .07; c.f.scale.setScalar(.46 + Math.sin(t * 9 + c.ph) * .05); }
-      const k = state.lit ? 1 : 0;
-      flame.scale.setScalar(lerp(flame.scale.x, k * (.5 + Math.sin(t * 13) * .06), .15));
-      flame2.scale.setScalar(lerp(flame2.scale.x, k * (.26 + Math.sin(t * 17) * .04), .15));
-      fireLight.intensity = lerp(fireLight.intensity, k * 9, .1);
-      if (state.float > 0) {
-        state.float -= dt;
-        feather.position.y = lerp(feather.position.y, 1.75 + Math.sin(t * 2) * .1, .04);
-        feather.rotation.z += dt * 1.2; feather.rotation.x = -Math.PI / 2 + .5 + Math.sin(t * 1.5) * .3;
+    fire: 0,
+    onFeather: null,                                       // (x, y) on screen, a few times a second while it flies
+    get flying() { return F.float > 0; },
+    get landed() { return F.float <= 0 && feather.position.distanceTo(REST) < .02; },
+    resize(w, h) {
+      // see exactly the part of the picture that 'cover' shows: the still is 1920 x 1080 at 58 degrees
+      const k = Math.max(w / 1920, h / 1080);
+      camera.fov = 2 * Math.atan(Math.tan(29 * Math.PI / 180) * (h / k) / 1080) * 180 / Math.PI;
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      room.place();
+    },
+    update(dt, t, w) {
+      room.update(dt);
+      fireLight.intensity = lerp(fireLight.intensity, [0, 2, 3, 4.2, 5.5][Math.round(room.fireShown)] || 0, .1) * (1 + Math.sin(t * 13) * .05);
+      const p = feather.position;
+      if (F.float > 0) {
+        F.float -= dt;
+        let target;
+        if (F.steer && w && w.visible) {
+          target = world.pointOnPlaneZ(w.x, w.y, -.55);
+          target.x = clamp(target.x, -1.7, 1.7); target.y = clamp(target.y, 1.0, 2.5); target.z = -.55;
+        } else target = V(REST.x + Math.sin(t * .9) * .35, 1.55 + Math.sin(t * 1.7) * .12, -.55);
+        F.vel.add(target.clone().sub(p).multiplyScalar(16 * dt)).multiplyScalar(Math.exp(-5.5 * dt));
+        p.addScaledVector(F.vel, dt);
+        F.spin += dt * (1.2 + F.vel.length() * 3);
+        feather.rotation.set(1.05 + Math.sin(t * 2.6) * .25 - F.vel.y * .4, .7 + Math.sin(F.spin) * .5, Math.sin(t * 3.4) * .3 - F.vel.x * .5);
+        F.trailT += dt;
+        if (st.onFeather && F.trailT > .06) { F.trailT = 0; const s = world.project(p); st.onFeather(s.x, s.y, F.vel.length()); }
       } else {
-        feather.position.y = lerp(feather.position.y, .93, .05);
-        feather.rotation.x = lerp(feather.rotation.x, -Math.PI / 2 + .08, .06);
+        // the charm has worn off: it sways down like a real feather, back to its place on the desk
+        const d = REST.clone().sub(p), far = d.length();
+        F.vel.multiplyScalar(Math.exp(-3 * dt));
+        F.vel.x += (d.x * 2.2 + Math.sin(t * 2.4) * far * 1.6) * dt; F.vel.z += d.z * 2.2 * dt;
+        F.vel.y = Math.max(-.45, Math.min(F.vel.y + d.y * 3 * dt, .2));
+        p.addScaledVector(F.vel, dt);
+        if (p.y < REST.y) { p.y = REST.y; F.vel.set(0, 0, 0); }
+        if (far < .03) { p.lerp(REST, .2); F.vel.multiplyScalar(.5); }
+        const k = clamp(far * 3, 0, 1);
+        feather.rotation.x = lerp(0, 1.05 + Math.sin(t * 2.6) * .25, k);
+        feather.rotation.y = lerp(feather.rotation.y, .7, .08);
+        feather.rotation.z = lerp(0, Math.sin(t * 2.4) * .45, k);
       }
+      const hgt = Math.max(0, p.y - REST.y);
+      shadow.position.set(p.x + hgt * .1, DESK + .001, p.z);
+      shadow.material.opacity = clamp(1 - hgt * 1.4, 0, 1);
+      shadow.scale.setScalar(1 + hgt * 1.2);
+      fm.material.emissiveIntensity = 1 + lum.intensity * .02;
     },
     act: {
-      candelume() { tween(.35, k => { lum.intensity = 70 * k; }).then(() => tween(3.2, k => { lum.intensity = 70 * (1 - k); })); },
-      driftaloft() { state.float = 4; },
-      ribbonundo() {
-        lock.visible = false;
-        tween(.8, k => { lid.rotation.x = -1.9 * k; treasure.scale.setScalar(.01 + k * .7); })
-          .then(() => tween(2.2, () => {}))
-          .then(() => tween(.7, k => { lid.rotation.x = -1.9 * (1 - k); treasure.scale.setScalar(.01 + (1 - k) * .7); }))
-          .then(() => { lock.visible = true; });
-      },
-      hearthflare() { state.lit = true; },
-      thawsplash() { state.lit = false; },
+      candelume() { room.flash(); tween(.35, k => { lum.intensity = 9 * k; }).then(() => tween(3.2, k => { lum.intensity = 9 * (1 - k); })); },
+      // the feather rises and, while the charm holds, follows the wand (steer: false = it just drifts about)
+      driftaloft(sec = 6, steer = true) { F.float = sec; F.steer = steer; F.vel.y += 1.2; },
+      ribbonundo() { room.openChest(); },
+      hearthflare() { st.fire = Math.min(4, st.fire + 1); room.setFire(st.fire); },
+      thawsplash() { const was = st.fire; st.fire = 0; room.setFire(0); room.setBlaze(false); if (was) setTimeout(() => room.steam(room.N?.brazier[0] || .7, room.N?.brazier[1] || .66), 250); },
+      blaze(on) { room.setBlaze(on); },
     },
+    dispose() { room.dispose(); },
   };
+  return st;
 }
 
 // ====================================================================
@@ -543,7 +647,7 @@ const flickAngle = t => {          // radians, tip up is positive: a wind-up, a 
 // ====================================================================
 export const world = {
   THREE, V, stage: null, name: null, castle: null,
-  wandColor: 0x6a4428, wandSpark: 0xfff0b8, playerWand: null,
+  wandColor: 0x6a4428, wandSpark: 0xfff0b8, wandWood: null, wandLength: null, playerWand: null,
 
   // The castle by night, behind the title and every other night screen. It is built once and kept;
   // `view` says where the camera should be ('title' square on, 'aside' further off behind a panel).
@@ -564,21 +668,23 @@ export const world = {
     const festive = dress(name, s);
     if (festive) { const own = s.update.bind(s); s.update = (dt, t) => { own(dt, t); festive(dt, t); }; }
     this.stage = s; this.name = name;
-    this.holdWand(this.wandColor, this.wandSpark);
+    this.holdWand(this.wandColor, this.wandSpark, this.wandWood, this.wandLength);
     canvas.style.opacity = 1;
     this.resize();
     return s;
   },
-  // Put a wand of this wood and spark in your hand (the fitting hands you a different one each try).
-  holdWand(color, spark) {
+  // Put a wand of this wood and spark in your hand (the fitting hands you a different one each try). With the
+  // wood's name (Hawthorn, Silver Birch, Applewood, Ebony) it is carved and banded like that wand in its box,
+  // and its length ('11½') sets how long it is.
+  holdWand(color, spark, wood = null, length = null) {
     const s = this.stage;
     if (!s) return;
     if (this.playerWand) s.camera.remove(this.playerWand);
-    const w = this.playerWand = makeWandMesh(.5, color, spark);
+    const w = this.playerWand = makeWandMesh(wood ? wandLen(length) : .5, color, spark, 1, wood);
     w.position.set(.23, -.26, -.46);
     // the glow that runs up the wand when it is the one
-    const aura = glow(spark, .1, 0); aura.position.set(0, 0, -.27); w.add(aura);
-    const bloom = glow(spark, .2, 0); bloom.position.set(0, 0, -.5); w.add(bloom);
+    const aura = glow(spark, .1, 0); aura.position.set(0, 0, -w.userData.len * .54); w.add(aura);
+    const bloom = glow(spark, .2, 0); bloom.position.set(0, 0, -w.userData.len); w.add(bloom);
     w.userData.aura = aura; w.userData.bloom = bloom;
     w.userData.shaft.material.emissive = new THREE.Color(spark);
     w.userData.shaft.material.emissiveIntensity = 0;
@@ -602,6 +708,7 @@ export const world = {
     tweens.length = 0;
     if (this.stage && this.stage === this.castle) this.stage.leave();
     else if (this.stage) {
+      if (this.stage.dispose) this.stage.dispose();
       this.stage.scene.traverse(o => {
         if (o.geometry) o.geometry.dispose();
         const m = o.material;
@@ -640,7 +747,7 @@ export const world = {
     }
     const s = this.stage;
     if (!s) return;
-    s.update(dt, t);
+    s.update(dt, t, w);
     if (this.playerWand) {
       // aim the wand in your hand at wherever the tip is pointing on screen
       const cam = s.camera, half = Math.tan(cam.fov * Math.PI / 360);

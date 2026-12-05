@@ -603,6 +603,7 @@ def sky_dome():
     stars = M(m, 'MULTIPLY', stars, map_r(m, elev, .03, .15, 0, 1))
     col = mixc(m, stars, base, (.85, .9, 1.0), 'ADD')
     # the aurora: curtains whose bottoms wander along the sky, sharp below and fading up, with fine upright rays
+    aurora = N(m, 'ShaderNodeValue'); aurora.name = 'Aurora'; aurora.outputs[0].default_value = 1.0   # the ball film dims it
     def curtain(e0, wander, up, gain, c_low, c_high, seed):
         wn = N(m, 'ShaderNodeTexNoise', Scale=1.0, Detail=3.0); wn.noise_dimensions = '2D'
         cv = N(m, 'ShaderNodeCombineXYZ'); L(m, M(m, 'MULTIPLY', az, 1.3), cv.inputs['X']); cv.inputs['Y'].default_value = seed
@@ -621,6 +622,7 @@ def sky_dome():
         L(m, cw.outputs[0], vn.inputs['Vector'])
         folds = map_r(m, vn.outputs['Fac'], .35, .65, .2, 1.0)
         amt = M(m, 'MULTIPLY', M(m, 'MULTIPLY', band, rays), M(m, 'MULTIPLY', folds, gain))
+        amt = M(m, 'MULTIPLY', amt, aurora.outputs[0])
         hue = mixc(m, map_r(m, s_, 0, .22, 0, 1), c_low, c_high)
         return amt, hue
     a1, h1 = curtain(.36, .16, 3.6, .5, (.12, 1.0, .42), (.5, .18, 1.0), 1.3)
@@ -1593,32 +1595,37 @@ def build():
     cam = build_camera()
     return cam, hinges
 
-cam, hinges = build()
-# the still has a faint volume of warm air; the film leaves it out (at the film's few samples it turns to blotches
-# and costs a third more) and the game's cross-fade into the still lets the haze settle in
-if float(A.get('air', .006 if PIECE == 'hall' else 0)) > 0: haze_volume(float(A.get('air', .006)))
-if PIECE == 'hall':
-    for h in hinges:                            # the doors stand open behind the player, as the film leaves them
-        h.rotation_euler = (0, 0, math.radians(97 if h.location.x < 0 else -97))
-    set_state(STATE)
-else:
-    doors_animation(cam, hinges)
-post()
-if A.get('exposure'): S.view_settings.exposure = float(A['exposure'])          # for trying looks
-if A.get('border'):                                                              # --border x0,x1,y0,y1 (0..1 from bottom left): render a crop
-    S.render.use_border = S.render.use_crop_to_border = True
-    S.render.border_min_x, S.render.border_max_x, S.render.border_min_y, S.render.border_max_y = [float(v) for v in A['border'].split(',')]
-for grp in (A.get('mute') or '').split(','):                                     # --mute fire,moon: light groups off
-    for o in LIGHTS.get(grp, []): o.data.energy = 0
-probe(cam)
-if A.get('save'):
-    if PIECE == 'hall' and STATE == 'normal':
-        info = lantern_json(cam)
-        with open(os.path.join(HERE, '..', 'media', 'hall.json'), 'w') as f: json.dump(info, f)
-        print('JSON', info)
-    if PIECE == 'doors':
-        with open(os.path.join(HERE, '..', 'media', 'doors.json'), 'w') as f: json.dump({'size': [1600, 900], 'fps': FPS}, f)
-if PIECE == 'hall':
-    finish(f'hall-{STATE}', (1, 1), (1920, 1080), preview_frame=1)
-else:
-    finish('doors', (1, 100), (1600, 900), preview_frame=1)
+def main():
+    global cam, hinges
+    cam, hinges = build()
+    # the still has a faint volume of warm air; the film leaves it out (at the film's few samples it turns to blotches
+    # and costs a third more) and the game's cross-fade into the still lets the haze settle in
+    if float(A.get('air', .006 if PIECE == 'hall' else 0)) > 0: haze_volume(float(A.get('air', .006)))
+    if PIECE == 'hall':
+        for h in hinges:                            # the doors stand open behind the player, as the film leaves them
+            h.rotation_euler = (0, 0, math.radians(97 if h.location.x < 0 else -97))
+        set_state(STATE)
+    else:
+        doors_animation(cam, hinges)
+    post()
+    if A.get('exposure'): S.view_settings.exposure = float(A['exposure'])          # for trying looks
+    if A.get('border'):                                                              # --border x0,x1,y0,y1 (0..1 from bottom left): render a crop
+        S.render.use_border = S.render.use_crop_to_border = True
+        S.render.border_min_x, S.render.border_max_x, S.render.border_min_y, S.render.border_max_y = [float(v) for v in A['border'].split(',')]
+    for grp in (A.get('mute') or '').split(','):                                     # --mute fire,moon: light groups off
+        for o in LIGHTS.get(grp, []): o.data.energy = 0
+    probe(cam)
+    if A.get('save'):
+        if PIECE == 'hall' and STATE == 'normal':
+            info = lantern_json(cam)
+            with open(os.path.join(HERE, '..', 'media', 'hall.json'), 'w') as f: json.dump(info, f)
+            print('JSON', info)
+        if PIECE == 'doors':
+            with open(os.path.join(HERE, '..', 'media', 'doors.json'), 'w') as f: json.dump({'size': [1600, 900], 'fps': FPS}, f)
+    if PIECE == 'hall':
+        finish(f'hall-{STATE}', (1, 1), (1920, 1080), preview_frame=1)
+    else:
+        finish('doors', (1, 100), (1600, 900), preview_frame=1)
+
+if __name__ == '__main__':      # blender/ball.py imports this file for its parts
+    main()

@@ -161,15 +161,7 @@ function kit(scene) {
 }
 
 const ROOMS = {
-  // Charms: the slate board wears a garland, each window a wreath, and a tree stands by the wall.
-  classroom(k) {
-    k.garland([-3.25, 4.28, -6.02], [0, 4.2, -6.02], { sag: .34, thick: .11, lights: 7 });
-    k.garland([0, 4.2, -6.02], [3.25, 4.28, -6.02], { sag: .34, thick: .11, lights: 7 });
-    for (const x of [-4.15, 4.15]) k.wreath([x, 3.15, -6.1], .44);
-    k.tree([4.35, 0, -4.1], 3.1);
-    k.presents([3.6, 0, -3.5], 4, .32);
-    k.snow({ min: [-4.6, 2.5, -6], max: [4.6, 5.3, .5], n: 170, size: .06, fall: .32, opacity: .6 });
-  },
+  // (The Charms classroom is rendered in Blender, decorations and all, with snow only beyond its windows: plate.js.)
   // Potions: a swag of pine along the back wall, and a small wreath.
   dungeon(k) {
     for (const [a, b] of [[-3.7, -1.25], [-1.25, 1.25], [1.25, 3.7]]) k.garland([a, 2.75, -3.78], [b, 2.75, -3.78], { sag: .3, thick: .09, lights: 5 });

@@ -56,14 +56,14 @@ function places(d) {
     { id: 'dada', where: 'The Defence Tower', title: 'Defence', prof: 'Professor Ironwood', desc: 'Shield, stun and disarm. Win three duels against enchanted snow-knights.', open: d.done.potions, core: true, lock: 'Finish Potions to open it.' },
     { id: 'flying', where: 'The Broom Shed', title: 'Flying', prof: 'Coach Gale', desc: 'Take a broom up over the snowy field and fly it through the rings.', open: true, core: true },
     { id: 'exam', where: 'The Clock Tower', title: 'The C.R.O.W.', prof: 'Examiner Vane', desc: 'The final examination: one duel against the examiner, with everything you have learned. Pass it to graduate.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.` },
-    { id: 'advCharms', where: 'The Observatory', title: 'Advanced Charms', prof: 'Professor Quillby', desc: 'Longer chains of charms under the stars, with no chalk guide and less sand in the glass.', open: top('charms'), lock: need('charms', 'Charms'), adv: true },
+    { id: 'advCharms', where: 'The Observatory', title: 'Advanced Charms', prof: 'Professor Quillby', desc: 'Three charms you will not find in first year: Glassveil to vanish from sight, Hithercall to bring things flying to your hand, and Lanternsight to show what is hidden.', open: top('charms'), lock: need('charms', 'Charms'), adv: true },
     { id: 'advPotions', where: 'The Glasshouses', title: 'Advanced Potions', prof: 'Professor Nettlewort', desc: 'Master recipes among the winter plants, and an extra dose of every brew.', open: top('potions'), lock: need('potions', 'Potions'), adv: true },
     { id: 'advDada', where: 'The Old Watchtower', title: 'Advanced Defence', prof: 'Professor Ironwood', desc: 'No hints, and the knights send your own spells back at you.', open: top('dada'), lock: need('dada', 'Defence'), adv: true },
     { id: 'galehoop', where: 'The Galehoop Pitch', title: 'Galehoop', prof: 'House match', desc: 'The broom sport of Emberwyck. Fly for your house and win it points.', open: d.done.flying, lock: 'Finish Flying to open it.', stat: live.matches ? `${live.matchWins} won of ${live.matches}` : null },
     { id: 'versus', where: 'The Duelling Hall', title: 'Live Duel', prof: 'Open to all', desc: 'Duel another player, live, from wherever they are. Share a room code and bow.', open: true, live: true, stat: live.live ? `${live.liveWins} won of ${live.live}` : null },
     { id: 'duelclub', where: 'The Courtyard', title: 'Duelling Club', prof: 'After lessons', desc: 'Practise duelling against a partner you choose, as often as you like.', open: d.done.dada, lock: 'Finish Defence to open it.', stat: live.duels ? `${live.wins} won of ${live.duels}` : null },
     { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'The four house trees, lit by every point every player wins, and the C.R.O.W. honours board.', open: true, cup: true },
-    { id: 'hall', where: 'The Great Hall', go: 'graduation', title: 'Graduation', prof: 'Headmaster Marrowmere', desc: 'Where you were sorted. Pass the C.R.O.W. and your certificate waits for you here.', open: !!d.done.exam, lock: 'Pass the C.R.O.W. to graduate.' },
+    { id: 'hall', where: 'The Great Hall', go: 'yuleball', title: 'The Yuletide Ball', prof: 'Midnight, the longest night of the year', desc: 'The hall is dressed for the ball, the tree is lit and the instruments play themselves. Pass the C.R.O.W. and you are invited.', open: !!d.done.exam, lock: 'Pass the C.R.O.W. to be invited to the ball.', stat: d.done.ball ? 'The four flames are still out there' : null },
     { id: 'gate', where: 'The Gatehouse', go: 'pass', title: 'Records Office', prof: 'Student passes', desc: 'Make a student pass: eight letters that pick up your game on another computer.', open: true, stat: d.pass ? 'You have a pass' : null },
   ];
 }
@@ -82,13 +82,41 @@ async function hub(ctx) {
   if (!ctx.alive) return;
   const size = (N && N.size) || [2560, 1440];
   const spot = id => (N && N.places && N.places[id]) || SPOTS[id] || [.5, .5];
-  if (img) { world.clear(); stage.append(img); } else world.night();
+  // under the map, a soft blurred copy fills any part of the window the map itself leaves (narrow windows)
+  let under = null;
+  if (img) { world.clear(); under = img.cloneNode(); under.className = 'map-under'; stage.append(under, img); } else world.night();
   document.body.classList.add('on-grounds'); ctx.cleanups.push(() => document.body.classList.remove('on-grounds'));
-  // where a point of the map is on screen (with no map picture, the fallback layout fills the window)
-  const at = (x, y) => img ? cover(img, size, x, y) : [x * innerWidth, y * innerHeight];
-  const scale = () => img ? Math.max(innerWidth / size[0], innerHeight / size[1]) : innerWidth / size[0];
 
   const P = places(d), next = P.find(p => p.core && p.open && !d.done[p.id]);
+
+  // The map covers the window when every seal still shows that way. In a narrower or squarer window it is
+  // drawn smaller instead (never cut off), so all the seals and their names stay on screen.
+  const box = P.reduce((b, p) => { const [x, y] = spot(p.id); return [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; }, [1, 1, 0, 0]);
+  let view = { k: 1, ox: 0, oy: 0 };
+  function fit() {
+    const W = innerWidth, H = innerHeight, [w, h] = size;
+    const cov = Math.max(W / w, H / h);
+    // what sits along the top: the title, your house and the buttons
+    const top = Math.max(56, ...['#hud-right', '#hud-title', '.grounds-house'].map(q => { const n = q[0] === '#' ? $(q) : stage.querySelector(q); const r = n && n.getBoundingClientRect(); return r && r.height ? r.bottom : 0; }));
+    const seal = 46 * Math.max(.78, Math.min(1.25, cov * w / 1700));
+    const pad = { l: 64, r: 64, t: top + seal * 1.25 + 8, b: 64 + seal * .5 };   // a seal stands above its spot; its name hangs below
+    const k = Math.min(cov, (W - pad.l - pad.r) / Math.max(1, (box[2] - box[0]) * w), (H - pad.t - pad.b) / Math.max(1, (box[3] - box[1]) * h));
+    const axis = (len, span, lo, hi, a0, a1) => {                            // where the map's left (or top) edge goes
+      let o = (len - span) / 2;
+      const min = lo - a0 * span, max = len - hi - a1 * span;               // keep every seal inside the margins
+      if (min <= max) o = Math.max(min, Math.min(max, o)); else o = (min + max) / 2;
+      if (span >= len) o = Math.max(len - span, Math.min(0, o));            // and, when it can, leave no gap at the edge
+      return o;
+    };
+    view = { k, ox: axis(W, w * k, pad.l, pad.r, box[0], box[2]), oy: axis(H, h * k, pad.t, pad.b, box[1], box[3]) };
+    if (img) {
+      Object.assign(img.style, { inset: 'auto', left: view.ox + 'px', top: view.oy + 'px', width: w * k + 'px', height: h * k + 'px', objectFit: 'fill' });
+      img.classList.toggle('fitted', w * k < W - 1 || h * k < H - 1);
+    }
+  }
+  // where a point of the map is on screen (with no map picture, the fallback layout fills the window)
+  const at = (x, y) => img ? [view.ox + x * size[0] * view.k, view.oy + y * size[1] * view.k] : [x * innerWidth, y * innerHeight];
+  const scale = () => img ? view.k : innerWidth / size[0];
   const h = houseOf(d);
 
   // your house, top centre: the only thing over the map besides the seals
@@ -132,7 +160,7 @@ async function hub(ctx) {
       p.cup ? cupLine() : null,
       status ? el('p', { class: 'pc-status' + (passed ? ' passed' : '') + (p.open ? '' : ' locked'), text: status }) : null,
       p.open
-        ? el('button', { class: 'btn pc-go', 'data-wand': true, text: p.id === 'gate' ? 'Go in' : p.go === 'graduation' ? 'Collect my certificate' : p.cup ? 'Open the trophy room' : passed && (p.core || p.adv) ? 'Take it again' : 'Go in', onclick: go })
+        ? el('button', { class: 'btn pc-go', 'data-wand': true, text: p.id === 'gate' ? 'Go in' : p.go === 'yuleball' ? (d.done.ball ? 'Back to the ball' : 'Go to the ball') : p.cup ? 'Open the trophy room' : passed && (p.core || p.adv) ? 'Take it again' : 'Go in', onclick: go })
         : el('p', { class: 'pc-locknote', html: `${LOCK}<span>${esc(p.lock || 'Not open yet.')}</span>` }));
     stage.append(card);
     cardFor = p; b.classList.add('chosen');
@@ -164,6 +192,14 @@ async function hub(ctx) {
     card.style.left = x + 'px'; card.style.top = y + 'px';
   }
   function place() {
+    // your house moves under the title when the buttons on the right would run into it
+    const house = stage.querySelector('.grounds-house');
+    if (house) {
+      house.classList.remove('low');
+      const a = house.getBoundingClientRect(), b = $('#hud-right').getBoundingClientRect(), t = $('#hud-title').getBoundingClientRect();
+      if (b.width && a.right + 12 > b.left || t.width && a.left - 12 < t.right) house.classList.add('low');
+    }
+    fit();
     const k = scale(), s = Math.max(.78, Math.min(1.25, k * size[0] / 1700));
     stage.style.setProperty('--seal', (46 * s).toFixed(1) + 'px');
     for (const [p, b] of pins) { const [x, y] = at(...spot(p.id)); b.style.left = x + 'px'; b.style.top = y + 'px'; }

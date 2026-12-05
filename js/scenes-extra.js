@@ -200,7 +200,7 @@ function chain(n) {
 }
 async function advCharms(ctx) {
   setBackdrop(''); hudTitle('Advanced Charms · Professor Quillby');
-  const st = world.set('classroom'), Q = 'Professor Quillby', stats = { slips: 0 }, effects = charmEffects(st);
+  const st = world.set('classroom'), Q = 'Professor Quillby', stats = { slips: 0 }, effects = charmEffects(st, ctx, stats);
   await ctx.say(Q, [
     'Ah, my advanced group! Which is to say: the ones who did not set fire to the feather.',
     'No new shapes today. Instead, what separates a charm-caster from somebody waving a stick: fluency. Long chains, one charm straight into the next, against the sand.',

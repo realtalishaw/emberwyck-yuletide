@@ -33,6 +33,7 @@ export function applyWand() {
   const w = save.data.wand;
   if (!w) return;
   fx.color = w.spark; world.wandColor = w.hex; world.wandSpark = new world.THREE.Color(w.spark).getHex();
+  world.wandWood = w.wood; world.wandLength = w.length;
 }
 const hexCss = h => '#' + h.toString(16).padStart(6, '0');
 function wandSVG(hex, w = 300) {
@@ -382,7 +383,7 @@ async function wandshop(ctx, params = {}) {
       if (!ctx.alive) return false;
       const from = box ? box.getBoundingClientRect() : null;
       sparkle(); sparkle = () => {};
-      world.holdWand(w.hex, hex(w.spark)); world.showWand(true, 0);
+      world.holdWand(w.hex, hex(w.spark), w.wood, w.length); world.showWand(true, 0);
       if (from) {
         const n = boxTip(box) || [from.left + from.width / 2, from.top + from.height * .4], to = [innerWidth * .78, innerHeight * .82];
         for (let k = 0; k <= 8; k++) setTimeout(() => fx.sparkle(n[0] + (to[0] - n[0]) * k / 8, n[1] + (to[1] - n[1]) * k / 8, { n: 6, speed: 50, life: .8, size: 2, color: w.spark }), k * 30);

@@ -1362,15 +1362,18 @@ def build():
         if m.name not in ('Steam',): add_haze(m)
     return cam
 
-cam = build()
-use_gpu()
-glow_pass()
-s.view_settings.exposure = float(A.get('exposure', 0.0))
+# Run as a script, this builds the train film. Imported (by flight.py), it only lends its world: the line,
+# the land, the loch, the mountains, the pines, the snow and the sky.
+if __name__ == '__main__':
+    cam = build()
+    use_gpu()
+    glow_pass()
+    s.view_settings.exposure = float(A.get('exposure', 0.0))
 
-def write_json():
-    path = os.path.join(HERE, '..', 'media', 'train.json')
-    with open(path, 'w') as f: json.dump({'size': [1600, 900], 'fps': FPS}, f)
-    print('JSON', path)
+    def write_json():
+        path = os.path.join(HERE, '..', 'media', 'train.json')
+        with open(path, 'w') as f: json.dump({'size': [1600, 900], 'fps': FPS}, f)
+        print('JSON', path)
 
-if A.get('save'): write_json()
-finish('train', FRAMES, (1600, 900), preview_frame=80)
+    if A.get('save'): write_json()
+    finish('train', FRAMES, (1600, 900), preview_frame=80)

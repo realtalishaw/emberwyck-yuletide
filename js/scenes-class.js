@@ -4,8 +4,9 @@ import { fx } from './fx.js';
 import { world, tween } from './world.js';
 import { wand } from './tracker.js';
 import { sfx, voice } from './sfx.js';
-import { SPELLS, CHARMS, medallion } from './gestures.js';
-import { hudTitle, setBackdrop, banner, choice, trace, makeCaster, floatText, castHelp, byMouse } from './ui.js';
+import { SPELLS, CHARMS, medallion, fitPath, densify } from './gestures.js';
+import { hudTitle, setBackdrop, banner, choice, trace, makeCaster, floatText, castHelp, byMouse, voiceOver } from './ui.js';
+import { line, LINES } from './quillby.js';
 import { runDuel, bow, flashShield, POTIONS } from './duel.js';
 import { givePoints, classAward } from './school.js';
 
@@ -32,7 +33,8 @@ function spellCard(ctx, id) {
 }
 
 // Trace the shape three times: bright chalk, fading chalk, then from memory.
-async function teach(ctx, id, effect, stats) {
+// each(i): what happens after the i-th tracing, in place of effect (it may take its time: it is awaited).
+async function teach(ctx, id, effect, stats, { each } = {}) {
   const sp = SPELLS[id], card = spellCard(ctx, id);
   const guides = [1, .5, .08];
   const notes = [byMouse() ? 'Click the glowing dot, then follow the chalk line.' : 'Touch the glowing dot, then follow the chalk line.', 'Again — the chalk is fading.', 'Once more, from memory.'];
@@ -41,8 +43,8 @@ async function teach(ctx, id, effect, stats) {
     const r = await trace(ctx, id, { guide: guides[i], demo: i === 0 });
     if (stats) stats.slips += r.resets;
     card.rep(i + 1);
-    if (effect) effect();
     if (voice.enabled) banner(r.spoke ? `✦ “${sp.name}!” — spoken with intent.` : `Say it aloud next time: “${sp.say}”`, 1700);
+    if (each) await each(i); else if (effect) effect();
     await ctx.wait(1.15);
   }
   card.remove();
@@ -53,6 +55,8 @@ async function teach(ctx, id, effect, stats) {
 
 // Cast a sequence from memory. Returns true, or false if the sand ran out.
 // `recall: false` (advanced classes) means a forgotten shape is never shown again, however many tries it takes.
+// A charm does what it does even when it is the wrong one. While effects.busy() is true (a fire to put out,
+// a feather being steered) the wand casts nothing and the sand stops.
 export async function combo(ctx, seq, { hints = true, recall = true, time = 0, effects = {}, stats, title = 'Cast these in order' }) {
   const items = seq.map(id => el('div', { class: 'combo-item', html: (hints ? medallion(id, 82) : '<div class="medal-blank">?</div>') + `<span>${SPELLS[id].name}</span>` }));
   const sand = el('i');
@@ -69,9 +73,9 @@ export async function combo(ctx, seq, { hints = true, recall = true, time = 0, e
     allowed: () => save.data.spells,
     onCast(id) {
       if (result !== null) return;
+      if (effects[id]) effects[id]();
       if (id === seq[i]) {
         items[i].classList.remove('now'); items[i].classList.add('done');
-        if (effects[id]) effects[id]();
         sfx.chime(); i++; miss = 0;
         if (i >= seq.length) result = true; else items[i].classList.add('now');
       } else { if (stats) stats.slips++; miss++; banner(`That was ${SPELLS[id].name} — I asked for ${SPELLS[seq[i]].name}.`, 1900); if (miss >= 2) reveal(); }
@@ -81,8 +85,11 @@ export async function combo(ctx, seq, { hints = true, recall = true, time = 0, e
   await new Promise(res => {
     const off = ctx.onUpdate(dt => {
       if (help.textContent !== castHelp()) help.textContent = castHelp();
-      if (time && result === null) { left -= dt; sand.style.width = clamp(left / time, 0, 1) * 100 + '%'; if (left <= 0) result = false; }
-      if (result !== null) { off(); res(); }
+      const busy = !!effects.busy?.();
+      caster.active = !busy && result === null;
+      wrap.classList.toggle('paused', busy);
+      if (time && result === null && !busy) { left -= dt; sand.style.width = clamp(left / time, 0, 1) * 100 + '%'; if (left <= 0) result = false; }
+      if (result !== null && !busy) { off(); res(); }
     });
   });
   caster.stop();
@@ -91,16 +98,140 @@ export async function combo(ctx, seq, { hints = true, recall = true, time = 0, e
   return result;
 }
 
-// What each charm does to the things on the classroom desk.
-export function charmEffects(st) {
-  const at = name => world.project(st.anchors[name].position.clone().add(V(0, .15, 0)));
+// ---------- the Charms classroom: what each charm does there ----------
+const Q = 'Professor Quillby';
+// resolves once test() is true, or after `most` seconds
+const until = (ctx, test, most = 10) => new Promise(res => { let t = 0; const off = ctx.onUpdate(dt => { t += dt; if (test() || t > most) { off(); res(); } }); });
+// one of Quillby's recordings, outside the dialogue box; resolves when it ends (or cannot play)
+function remark(ctx, key, ms = 4000) {
+  return new Promise(res => {
+    const stop = voiceOver(['quillby/' + key]);
+    ctx.cleanups.push(stop);
+    let done = false;
+    const end = () => { if (!done) { done = true; res(); } };
+    const a = new Audio('media/quillby/' + key + '.mp3');
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => setTimeout(end, a.duration * 1000 + 150);
+    a.onerror = end;
+    setTimeout(end, ms);
+  });
+}
+
+// What each charm does to the things on the classroom desk. Fire is the one to watch: every Hearthflare in
+// a row feeds the brazier, and the fifth sets Quillby's marking alight (ctx and stats are needed for that).
+export function charmEffects(st, ctx = null, stats = null) {
+  const room = st.room, at = (n, dy) => room.at(n, dy);
+  let streak = 0, saidFour = false, mishapOn = false;
+  st.onFeather = (x, y, v) => fx.sparkle(x, y, { n: v > .6 ? 2 : 1, color: '#bfe3ff', speed: 30, life: .7, size: 2, grav: 20 });
+  const run = id => { if (id === 'hearthflare') streak++; else { streak = 0; saidFour = false; } };
+
+  // a jet of water from Quillby's wand (off to the lower left) onto the marking
+  const jet = (to, dur = .5) => new Promise(res => {
+    const from = [fx.W * .04, fx.H * .98];
+    let t = 0;
+    const off = ctx.onUpdate(dt => {
+      t += dt;
+      const u = Math.min(1, t / dur);
+      for (let k = 0; k < 4; k++) {
+        const s = Math.random() * u;
+        fx.sparkle(from[0] + (to[0] - from[0]) * s, from[1] + (to[1] - from[1]) * s - Math.sin(s * Math.PI) * fx.H * .16, { n: 1, color: k % 2 ? '#bfeaff' : '#7fd0ff', speed: 30, life: .45, size: 2.6, grav: 120 });
+      }
+      if (t > dur + .05) { off(); fx.sparkle(to[0], to[1], { n: 34, color: '#bfeaff', speed: 260, grav: 380, life: .9 }); sfx.fizz(); res(); }
+    });
+    sfx.cast();
+  });
+
+  async function mishap() {
+    mishapOn = true;
+    const P = at('papers', -.03);
+    st.act.blaze(true); sfx.flare(2.2); sfx.boom();
+    for (let i = 0; i < 4; i++) setTimeout(() => fx.sparkle(P[0] + (Math.random() - .5) * 60, P[1], { n: 18, color: i % 2 ? '#ffb347' : '#ff7a2a', speed: 200, grav: -120, life: 1.2 }), i * 180);
+    banner('The marking has caught fire!', 2400);
+    await ctx.wait(1.1);
+    let out = false;
+    const putOut = () => {
+      if (out) return; out = true;
+      st.fire = 0; room.setFire(0); room.setBlaze(false);
+      const B = room.N?.brazier || [.716, .677], Pp = room.N?.papers || [.835, .77];
+      room.steam(Pp[0], Pp[1], 9); room.steam(B[0], B[1], 6); sfx.gutter(1.3);
+    };
+    await ctx.say(Q, [line('mishap-1'), line('mishap-2'), line('mishap-3'), line('mishap-4')], {
+      onLine: async i => {
+        if (i === 1) { for (let k = 0; k < 3 && !out; k++) { await jet(at('papers', -.03 - k * .015)); await ctx.wait(.35); } putOut(); }
+        if (i >= 2) putOut();
+      },
+    });
+    putOut();
+    givePoints(-10, 'set the marking alight');
+    if (stats) stats.slips += 3;
+    streak = 0; saidFour = false; mishapOn = false;
+  }
+
   return {
-    candelume() { st.act.candelume(); fx.sparkle(fx.W / 2, fx.H * .4, { n: 40, color: '#fff1b8', speed: 320 }); },
-    driftaloft() { st.act.driftaloft(); const p = at('feather'); fx.sparkle(p.x, p.y, { n: 24, color: '#bfe3ff' }); },
-    ribbonundo() { st.act.ribbonundo(); const p = at('chest'); fx.sparkle(p.x, p.y, { n: 30, color: '#ffd27a' }); sfx.plop(); },
-    hearthflare() { st.act.hearthflare(); const p = at('brazier'); fx.sparkle(p.x, p.y, { n: 30, color: '#ff9a4a', grav: -60 }); },
-    thawsplash() { st.act.thawsplash(); const p = at('brazier'); fx.sparkle(p.x, p.y, { n: 36, color: '#7fd0ff', grav: 160 }); },
+    busy: () => mishapOn || (st.flying && !byMouse()),
+    candelume() { run('candelume'); st.act.candelume(); sfx.bell(); const p = at('orb'); fx.sparkle(p[0], p[1], { n: 40, color: '#fff1b8', speed: 320 }); },
+    driftaloft(sec = 6) { run('driftaloft'); st.act.driftaloft(sec, true); const p = world.project(st.anchors.feather.position); fx.sparkle(p.x, p.y, { n: 24, color: '#bfe3ff' }); },
+    ribbonundo() { run('ribbonundo'); st.act.ribbonundo(); const p = at('chest', -.08); fx.sparkle(p[0], p[1], { n: 30, color: '#ffd27a' }); sfx.plop(); },
+    hearthflare() {
+      run('hearthflare');
+      if (streak >= 5 && ctx && !mishapOn) { mishap(); return; }
+      st.act.hearthflare(); sfx.flare(.6 + st.fire * .3);
+      const p = at('brazier', -.05); fx.sparkle(p[0], p[1], { n: 24 + st.fire * 8, color: '#ff9a4a', grav: -60, speed: 120 + st.fire * 40 });
+      if (streak === 4 && !saidFour && ctx) { saidFour = true; banner(LINES.four, 2600); remark(ctx, 'four'); }
+    },
+    thawsplash() { run('thawsplash'); const lit = st.fire > 0; st.act.thawsplash(); const p = at('brazier', -.05); fx.sparkle(p[0], p[1], { n: 36, color: '#7fd0ff', grav: 160 }); if (lit) sfx.gutter(.8); else sfx.plop(); },
   };
+}
+
+// Quillby shows a charm: he chalks its shape on the board, says its word, and it happens.
+// (What his own casting does is not the player's, so it never counts towards the fire.)
+async function demo(ctx, st, id) {
+  const sp = SPELLS[id], room = st.room, b = room.N?.board;
+  const box = b ? [room.ox + b[0][0] * 1920 * room.k, room.oy + b[0][1] * 1080 * room.k, room.ox + b[1][0] * 1920 * room.k, room.oy + b[1][1] * 1080 * room.k]
+    : [fx.W * .3, fx.H * .18, fx.W * .7, fx.H * .58];
+  const size = Math.min(box[2] - box[0], box[3] - box[1]) * .66;
+  const pts = densify(fitPath(sp.path, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, size), 4);
+  const DRAW = 1.4;
+  let t = 0, fade = 0, dust = 0;
+  const offD = ctx.onDraw(() => {
+    const a = fade ? Math.max(0, 1 - fade / .9) : 1;
+    const n = Math.max(2, Math.round(pts.length * Math.min(1, t / DRAW)));
+    fx.path(pts.slice(0, n), { color: '#eeeadc', width: Math.max(4, size * .022), alpha: .82 * a });
+    if (t > DRAW) fx.path(pts, { color: sp.color, width: Math.max(2, size * .01), glow: true, alpha: .75 * a * Math.min(1, (t - DRAW) * 3) });
+  });
+  const offU = ctx.onUpdate(dt => {
+    t += dt; if (fade) fade += dt;
+    if (t < DRAW && (dust += dt) > .05) { dust = 0; if (Math.random() < .35) sfx.stir(); const p = pts[Math.min(pts.length - 1, Math.round(pts.length * t / DRAW))]; fx.sparkle(p[0], p[1], { n: 2, color: '#f4f0e2', speed: 40, life: .5, size: 1.6, grav: 90 }); }
+  });
+  await ctx.wait(DRAW + .2);
+  const end = pts[pts.length - 1];
+  sfx.cast(); floatText(sp.name + '!', end[0], end[1] - 30, sp.color, 30);
+  const said = remark(ctx, 'word-' + id, 3000);
+  await ctx.wait(.35);
+  const fxAt = (n, dy, o) => { const p = room.at(n, dy); fx.sparkle(p[0], p[1], o); };
+  if (id === 'candelume') { st.act.candelume(); sfx.bell(); fxAt('orb', 0, { n: 40, color: '#fff1b8', speed: 320 }); }
+  if (id === 'driftaloft') { st.act.driftaloft(3.5, false); const p = world.project(st.anchors.feather.position); fx.sparkle(p.x, p.y, { n: 24, color: '#bfe3ff' }); }
+  if (id === 'ribbonundo') { st.act.ribbonundo(); sfx.plop(); fxAt('chest', -.08, { n: 30, color: '#ffd27a' }); }
+  if (id === 'hearthflare') { if (st.fire < 1) st.act.hearthflare(); sfx.flare(.8); fxAt('brazier', -.05, { n: 30, color: '#ff9a4a', grav: -60 }); }
+  if (id === 'thawsplash') {                               // he only damps it down: putting it out is the student's job
+    const was = st.fire; st.fire = Math.max(was ? 1 : 0, was - 2); room.setFire(st.fire);
+    fxAt('brazier', -.05, { n: 36, color: '#7fd0ff', grav: 160 }); if (was) { const B = room.N?.brazier || [.716, .677]; room.steam(B[0], B[1], 4); sfx.gutter(.6); }
+  }
+  await said;
+  await ctx.wait(.5);
+  fade = .001;
+  await ctx.wait(.9);
+  offD(); offU();
+}
+
+// One charm, start to finish: Quillby introduces it, shows it, and the student learns it.
+let turnN = 0;
+async function lesson(ctx, st, id, intro, effects, stats, opts) {
+  await ctx.say(Q, intro);
+  await demo(ctx, st, id);
+  const k = 'turn-' + (turnN++ % 3 + 1);
+  banner(LINES[k], 1800); remark(ctx, k);
+  await teach(ctx, id, effects[id], stats, opts);
 }
 
 // ====================================================================
@@ -109,39 +240,34 @@ export function charmEffects(st) {
 async function charms(ctx) {
   setBackdrop(''); hudTitle('Charms · Professor Quillby');
   const st = world.set('classroom');
-  const Q = 'Professor Quillby', stats = { slips: 0 };
-  const effects = charmEffects(st);
+  const stats = { slips: 0 };
+  const effects = charmEffects(st, ctx, stats);
+  turnN = 0;
+  await Promise.race([st.ready, ctx.wait(4)]);
 
-  await ctx.say(Q, [
-    'Welcome, welcome! Wands out, sleeves up.',
-    'A charm is two things at once: a shape drawn with the wand, and a word spoken as if you mean it.',
-    byMouse() ? 'I shall chalk each shape on the board. Click the glowing dot and follow the line. Three clean castings and the charm is yours.'
-      : 'I shall chalk each shape on the board. Touch the glowing dot with the tip of your wand and follow the line. Three clean castings and the charm is yours.',
-  ]);
-  await teach(ctx, 'candelume', effects.candelume, stats);
-  await ctx.say(Q, ['Lovely. Now something with a little lift to it. On the desk in front of you is a feather.']);
-  await teach(ctx, 'driftaloft', effects.driftaloft, stats);
+  await ctx.say(Q, [line('welcome'), line('twothings'), line(byMouse() ? 'show-mouse' : 'show-wand')]);
+  await lesson(ctx, st, 'candelume', [line('candelume')], effects, stats);
+  await lesson(ctx, st, 'driftaloft', [line('driftaloft')], effects, stats, {
+    // twice it bobs up for a moment; the third time it is the student's to fly until the charm wears off
+    each: async i => {
+      if (i < 2) { effects.driftaloft(3); return; }
+      effects.driftaloft(8);
+      banner(LINES.steer, 5200); remark(ctx, 'steer');
+      await until(ctx, () => !st.flying, 10);
+      await until(ctx, () => st.landed, 6);
+      await ctx.say(Q, [line('landed')]);
+    },
+  });
 
-  await ctx.say(Q, [
-    'Now a small test — without my chalk.',
-    byMouse() ? 'Press the mouse button and hold it down. Draw the shape in one flowing motion. Then let go, and the spell is released.'
-      : 'Hold your wand still for a moment. Draw the shape in one flowing motion. Then hold still again, and the spell is released.',
-    'If the wand sputters, simply try again.',
-  ]);
+  await ctx.say(Q, [line(byMouse() ? 'test-mouse' : 'test-wand'), line('sputter')]);
   await combo(ctx, ['candelume', 'driftaloft'], { effects, stats });
-  await ctx.say(Q, ['Just so! Two more. That little chest on your desk is locked — let us fix that.']);
-  await teach(ctx, 'ribbonundo', effects.ribbonundo, stats);
-  await ctx.say(Q, ['And now, carefully: fire. Aim it at the brazier, not at me.']);
-  await teach(ctx, 'hearthflare', effects.hearthflare, stats);
-  await ctx.say(Q, ['A longer test. Three charms, one after another.']);
+  await lesson(ctx, st, 'ribbonundo', [line('chest')], effects, stats);
+  await lesson(ctx, st, 'hearthflare', [line('fire')], effects, stats);
+  await ctx.say(Q, [line('toasty'), line('longer')]);
   await combo(ctx, ['ribbonundo', 'hearthflare', 'candelume'], { effects, stats });
-  await ctx.say(Q, ['The brazier is still burning, I notice. Every student who learns fire must also learn water.']);
-  await teach(ctx, 'thawsplash', effects.thawsplash, stats);
+  await lesson(ctx, st, 'thawsplash', [line('water')], effects, stats);
 
-  await ctx.say(Q, [
-    'Your end-of-term test. Three rounds of three charms.',
-    'This time I shall only name them — and you will be racing my sand-timer. If you are truly stuck, the shape will come back to you after a couple of tries.',
-  ]);
+  await ctx.say(Q, [line('final-1'), line('final-2')]);
   const rounds = [['candelume', 'hearthflare', 'thawsplash'], ['driftaloft', 'ribbonundo', 'candelume'], ['hearthflare', 'thawsplash', 'driftaloft']];
   for (let r = 0; r < rounds.length; r++) {
     for (;;) {
@@ -149,7 +275,7 @@ async function charms(ctx) {
       if (ok) break;
       stats.slips += 2;
       givePoints(-5, 'the sand ran out');
-      await ctx.say(Q, ['The sand has run out! No matter — the same three again.']);
+      await ctx.say(Q, [line('sand')]);
     }
     if (r < rounds.length - 1) banner('Round passed', 1500);
   }
@@ -157,8 +283,8 @@ async function charms(ctx) {
   save.data.grades.charms = Math.max(save.data.grades.charms || 0, pct);
   save.data.done.charms = true; save.store();
   sfx.fanfare();
-  classAward('charms', pct, { label: 'Charms' });
-  await ctx.say(Q, [`Charms: passed — ${gradeOf(pct)}. Five charms to your name. Professor Nettlewort is expecting you in the dungeons.`]);
+  if (!classAward('charms', pct, { label: 'Charms' })) banner(`Charms: ${gradeOf(pct)}`, 3000);
+  await ctx.say(Q, [line('passed')]);
   ctx.go('hub');
 }
 
