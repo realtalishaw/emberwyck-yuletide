@@ -4,6 +4,7 @@
 // left or right of the view (or hold ← / →) and you take that way; with nothing chosen you go straight on, and
 // where there is no straight on you stop and wait. Turn back with ↓ (or the button), stop and start with the
 // space bar. Your wand's light fades as you go: Candelume brings it back, a brazier lit with Hearthflare fills it.
+// Hearthflare lights the cold torches on the walls too, and they burn on to show where you have been.
 //
 // Nothing tells you what to do (the Help button does, if asked). In the way: walls of ice (Thawsplash), a locked
 // door (Ribbonundo), fallen beams (Driftaloft), a passage hidden in the stones (Lanternsight, or Candelume held
@@ -79,8 +80,6 @@ async function maze(ctx) {
   for (const i of run.sconces) st.kindle(st.sconces[i]);
   for (const k of run.took) { T[k].done = true; T[k].flask.visible = false; }
   st.light = run.light;
-  const sconceAt = {};
-  st.sconces.forEach((S, i) => { (sconceAt[key(S.x, S.y)] = sconceAt[key(S.x, S.y)] || []).push(i); });
   const ledge = Object.values(T).find(t => t.c === 'L'), farLedge = Object.values(T).find(t => t.c === 'Q');
   const cauldron = Object.values(T).find(t => t.c === 'C');
   if (run.brewed && cauldron) st.kindle(cauldron.cauldron);
@@ -197,12 +196,31 @@ async function maze(ctx) {
     if (r) return { title: 'A cold brazier', text: 'Light it with Hearthflare, and your wand will drink its light.' };
     if (n.find(o => o.t.c === 'C')) return { title: 'An old cauldron', text: 'Light a fire under it with Hearthflare, and you can brew a potion here from memory.' };
     if (st.light < .32) return { title: 'Your light is failing', text: 'Cast Candelume, or find a brazier and light it.' };
-    return { title: 'The frozen passages', text: 'Find the Eternal Flame. You walk on by yourself: at a fork, point to the left or right of the view (or hold ← / →) to take that way. ↓ turns you back; the space bar stops and starts you.' };
+    if (torchesNear().length) return { title: 'A cold torch', text: 'Light it with Hearthflare. Once lit it burns on, so you can see where you have been.' };
+    return { title: 'The frozen passages', text: 'Find the Eternal Flame. You walk on by yourself: at a fork, point to the left or right of the view (or hold ← / →) as you come up to it, to take that way. ↓ turns you back; the space bar stops and starts you. Hearthflare lights the cold torches on the walls.' };
   }
 
   // ---------- walking ----------
+  // As in the old grid-walking games: you keep to the middle of the passage, and you take a corner in an arc
+  // rather than walking into it and turning on the spot. The way on is chosen as you come up to a turning (a lean
+  // made in the last few steps still counts), so a turn is never late. You stop well short of a wall, and of
+  // whatever bars the way.
+  const ACC = 6, BRAKE = 7;                                  // m/s²: setting off, and slowing to a stop
+  const ARC = 1.8;                                           // how wide a corner is taken at a walk (the passage is 4 m)
+  const SWING = 2.6;                                         // rad/s: the fastest the view swings round a tight corner
+  const WAIT = 2.4;                                          // where the way divides, you wait this far short of its middle:
+                                                             // still in the passage, the ways to either side in view
+  const SHORT = 1.4;                                         // at a dead end, this far short of the middle
+  const ASIDE = 1.0;                                         // facing what bars a corner, this far back from the middle
+  const LEAN_MEM = 1.2;                                      // a lean let go this recently still chooses the next turning
   let leg = null, auto = false, halted = false, turning = false, v = 0;
-  let lean = 0, keyLean = 0, leanHeld = 0, leanUsed = false;
+  let lean = 0, keyLean = 0, leanHeld = 0, leanUsed = false, lastLean = 0, leanAge = 9, byLean = false;
+  const rev = d => (d + 2) % 4;
+  const unit = d => ({ x: DIRS[d][0], z: DIRS[d][1] });
+  const ease = q => q * q * (3 - 2 * q);
+  const setYaw = y => { view.yaw += wrap(y - view.yaw); };
+  // how far the middle of cell c lies ahead of you, going the way d
+  const ahead = (c, d) => { const p = st.centre(c.x, c.y), u = unit(d); return (p.x - view.x) * u.x + (p.z - view.z) * u.z; };
   function setHalt(on) { halted = on; haltLab.textContent = on ? 'Walk on' : 'Halt'; haltIcon.textContent = on ? '▶' : '❚❚'; if (!on && !leg && !busy) go(); }
   function toggleHalt() { sfx.click(); setHalt(!halted); }
   async function turnTo(d) {
@@ -218,92 +236,207 @@ async function maze(ctx) {
   function go() {
     if (busy || turning || flying || inChamber) return;
     if (halted) setHalt(false);
+    if (leg) { auto = true; return; }
     const n = at(dir);
     if (!passable(n.x, n.y) || barred(n.x, n.y)) { auto = false; return; }
     auto = true; leg = legTo(dir);
   }
+  // about turn, and back the way you came
   async function turnBack() {
     if (busy || turning || flying || inChamber) return;
-    sfx.click(); leg = null; auto = false;
-    // back to the middle of the cell first, if you stood aside in it
-    const c = st.centre(here.x, here.y);
-    if (Math.hypot(view.x - c.x, view.z - c.z) > .05) { const a = { x: view.x, z: view.z }; await tween(.3, k => { view.x = lerp(a.x, c.x, k); view.z = lerp(a.z, c.z, k); }); }
-    await turnTo((dir + 2) % 4);
-    if (!halted) go();
+    sfx.click(); auto = false;
+    const L = leg; leg = null; v = 0;
+    let nd = rev(dir), into = null;
+    if (L && L.arc) nd = rev(L.arc.d0);                                          // halfway round a corner
+    else if (L && (L.x !== here.x || L.y !== here.y)) { nd = rev(L.d); into = { x: here.x, y: here.y }; }   // partway along a passage
+    else if (!passable(at(nd).x, at(nd).y)) {                                    // standing where the way turned
+      const ex = exits(here.x, here.y).filter(e => e !== dir);
+      if (ex.length === 1) nd = ex[0];
+    }
+    await turnTo(nd);
+    if (halted || busy || flying || inChamber) return;
+    if (into) { leg = legFor(into, nd); auto = true; } else go();
   }
-  // the next stretch: into the next cell the way d, and whether to stop there (and how to stand)
-  function legTo(d) {
-    const n = at(d);
+  // a stretch of the way: into cell n going the way d, and where (and how) to stop in it, if you do
+  function legFor(n, d) {
+    const B = st.centre(n.x, n.y), u = unit(d);
+    const ex2 = exits(n.x, n.y).filter(e => e !== rev(d));
+    const L = { x: n.x, y: n.y, d, to: B, stop: false };
+    if (!ex2.length) {                                                           // a dead end
+      L.stop = true;
+      L.to = 'RPCE'.includes(M.at(n.x, n.y)) ? spot(n.x, n.y, d) : V(B.x - u.x * SHORT, 0, B.z - u.z * SHORT);
+      return L;
+    }
+    const m = at(d, n), on = ex2.includes(d) && !barred(m.x, m.y);
+    if (ex2.length === 1 && !on) {
+      const e = ex2[0], m2 = at(e, n);
+      if (e === d) { L.stop = true; L.to = spot(n.x, n.y, d); }                  // straight on, and barred
+      else if (barred(m2.x, m2.y)) faceLeg(L, e);                                // round the corner, and barred
+    } else if (!on) {                                                            // the way divides, with no straight on
+      L.stop = true; L.wait = true;
+      L.to = ex2.includes(d) ? spot(n.x, n.y, d) : V(B.x - u.x * WAIT, 0, B.z - u.z * WAIT);
+    }
+    return L;
+  }
+  // stop in the cell facing e, set back from what bars it
+  function faceLeg(L, e) {
+    const B = st.centre(L.x, L.y), w = unit(e);
+    L.stop = true; L.wait = false; L.face = e; L.off = undefined;
+    L.to = V(B.x - w.x * ASIDE, 0, B.z - w.z * ASIDE);
+  }
+  function legTo(d, from = here) {
+    const n = at(d, from);
     if (!passable(n.x, n.y) || barred(n.x, n.y)) return null;
-    const ex2 = exits(n.x, n.y).filter(e => e !== (d + 2) % 4);
-    let stop = false, face;
-    if (!ex2.length) stop = true;                                 // a dead end
-    else if (ex2.length === 1) {
-      const m = at(ex2[0], n);
-      if (barred(m.x, m.y)) { stop = true; if (ex2[0] !== d) face = ex2[0]; }
-    }
-    const to = stop && face === undefined ? spot(n.x, n.y, d) : st.centre(n.x, n.y);
-    return { x: n.x, y: n.y, d, to, stop, face };
+    return legFor(n, d);
   }
-  // at the middle of a cell, walking: which way on
-  function plan() {
-    const back = (dir + 2) % 4, ex = exits(here.x, here.y).filter(d => d !== back);
+  // coming into cell n the way d: which way on (null: wait to be told)
+  function choose(n, d) {
+    byLean = false;
+    const ex = exits(n.x, n.y).filter(e => e !== rev(d));
     if (!ex.length) return null;
-    let nd;
-    if (ex.length === 1) nd = ex[0];
-    else {
-      const L = (dir + 3) % 4, R = (dir + 1) % 4;
-      if (lean < 0 && ex.includes(L)) nd = L;
-      else if (lean > 0 && ex.includes(R)) nd = R;
-      else if (ex.includes(dir)) nd = dir;
-      else return null;                                          // a fork with no way straight on: wait to be told
-    }
+    if (ex.length === 1) return ex[0];
+    const s = lean && !leanUsed ? lean : leanAge < LEAN_MEM ? lastLean : 0, L = (d + 3) % 4, R = (d + 1) % 4;
+    if (s < 0 && ex.includes(L)) { byLean = true; return L; }
+    if (s > 0 && ex.includes(R)) { byLean = true; return R; }
+    return ex.includes(d) ? d : null;
+  }
+  // round the corner the way nd, in an arc of radius r from where you stand, and on along the next stretch
+  function arcLeg(nd, r) {
+    const next = legTo(nd);
+    if (!next) return null;
+    const u = unit(dir), w = unit(nd);
+    next.arc = { ox: view.x + w.x * r, oz: view.z + w.z * r, u, w, r, phi: 0, d0: dir, y0: yawOf(dir), off: wrap(view.yaw - yawOf(dir)) };
+    if (byLean) { if (lean) leanUsed = true; lastLean = 0; byLean = false; }
+    dir = nd; run.d = dir;
+    return next;
+  }
+  // you have come into a cell (or the corner of one): note it
+  function reach(x, y) {
+    here.x = x; here.y = y;
+    run.x = x; run.y = y; run.d = dir; run.light = st.light;
+    save.store();
+  }
+  // at the middle of a cell, walking on, with nothing yet chosen: which way on
+  function plan() {
+    const nd = choose(here, dir);
+    if (nd === null) return null;
     const n = at(nd);
     if (barred(n.x, n.y)) { if (nd !== dir) turnTo(nd); return null; }
+    if (nd !== dir) {
+      const r = ahead(here, dir);
+      if (r > .5) return arcLeg(nd, r);
+      turnTo(nd).then(() => { if (!halted) go(); });
+      return null;
+    }
     return legTo(nd);
   }
+  // coming up to the cell you walk into: choose the way on, and if it turns, set off round the corner
+  function decide() {
+    if (leg.face !== undefined) return;
+    const a = ahead(leg, leg.d);
+    if (a > (leg.wait ? WAIT + .2 : ARC) || a < .6) return;
+    const nd = choose(leg, leg.d);
+    if (nd === null || nd === leg.d) return;
+    const m = at(nd, leg);
+    if (barred(m.x, m.y)) { faceLeg(leg, nd); return; }
+    dir = leg.d; reach(leg.x, leg.y);
+    const next = arcLeg(nd, a);
+    if (next) leg = next;
+  }
+  function speed(top, dt) { v = v < top ? Math.min(top, v + ACC * dt) : Math.max(top, v - BRAKE * 1.6 * dt); }
+  const stopping = dist => Math.min(WALK, Math.sqrt(2 * BRAKE * Math.max(0, dist)) + .2);
   function stepLeg(dt) {
-    const dx = leg.to.x - view.x, dz = leg.to.z - view.z, dist = Math.hypot(dx, dz);
-    const top = leg.stop ? Math.min(WALK, Math.sqrt(2 * 6 * dist) + .25) : WALK;
-    v = Math.min(top, v + dt * 6);
+    if (!leg.arc) decide();
+    if (leg.arc) { stepArc(dt); return; }
+    const L = leg, dx = L.to.x - view.x, dz = L.to.z - view.z, dist = Math.hypot(dx, dz);
+    speed(halted ? 0 : L.stop ? stopping(dist) : WALK, dt);
     const s = Math.min(dist, v * dt);
     if (dist > 1e-4) { view.x += dx / dist * s; view.z += dz / dist * s; }
-    view.yaw += wrap(yawOf(leg.d) - view.yaw) * Math.min(1, dt * 7);
+    // look the way you go; stopping to face what bars a corner, the view comes round to it as you slow
+    let y = yawOf(L.d);
+    if (L.face !== undefined) y += wrap(yawOf(L.face) - y) * ease(clamp(1 - (dist - s) / 2.4, 0, 1));
+    if (L.off === undefined) L.off = wrap(view.yaw - y);
+    L.off *= Math.exp(-dt * 9);
+    setYaw(y + L.off);
     view.bob += s * 2.3;
-    // the torches catch from your wand as you go by
-    if (dist < CELL * .55 && !leg.entered) { leg.entered = true; enter(leg.x, leg.y); }
     if (dist - s < 1e-3) arrive();
+  }
+  function stepArc(dt) {
+    const A = leg.arc, ex = A.ox + A.u.x * A.r, ez = A.oz + A.u.z * A.r;
+    let top = halted ? 0 : Math.min(WALK, Math.max(.9, A.r * SWING));
+    if (leg.stop) top = Math.min(top, stopping(A.r * (Math.PI / 2 - A.phi) + Math.hypot(leg.to.x - ex, leg.to.z - ez)));
+    speed(top, dt);
+    A.phi = Math.min(Math.PI / 2, A.phi + v * dt / A.r);
+    const c = Math.cos(A.phi), s = Math.sin(A.phi);
+    const px = A.ox + A.r * (-A.w.x * c + A.u.x * s), pz = A.oz + A.r * (-A.w.z * c + A.u.z * s);
+    view.bob += Math.hypot(px - view.x, pz - view.z) * 2.3;
+    view.x = px; view.z = pz;
+    A.off *= Math.exp(-dt * 9);
+    const hx = A.u.x * c + A.w.x * s, hz = A.u.z * c + A.w.z * s;
+    setYaw(A.y0 + wrap(Math.atan2(-hx, -hz) - A.y0) + A.off);
+    if (A.phi >= Math.PI / 2) { leg.off = A.off; leg.arc = null; }
   }
   function arrive() {
     const L = leg; leg = null;
-    here.x = L.x; here.y = L.y; dir = L.d;
-    run.x = here.x; run.y = here.y; run.d = dir; run.light = st.light;
-    save.store();
+    dir = L.face !== undefined ? L.face : L.d;
+    reach(L.x, L.y);
     if (M.at(here.x, here.y) === 'E') { auto = false; v = 0; chamber(); return; }
     const t = T[key(here.x, here.y)];
     if (t && t.c === 'P' && !t.done) take(t);
-    if (L.stop) { auto = false; v = 0; view.yaw = yawOf(dir); if (L.face !== undefined) turnTo(L.face); }
+    if (L.stop) { auto = false; v = 0; view.yaw = yawOf(dir); }
   }
-  function enter(x, y) {
-    for (const i of sconceAt[key(x, y)] || []) {
+  // the cold torches in reach of your wand: on the walls of the cell you stand in, or an open one beside it
+  function torchesNear() {
+    const c = cellAt(), out = [];
+    st.sconces.forEach((S, i) => {
+      if (S.lit) return;
+      const dx = S.x - c.x, dy = S.y - c.y;
+      if (Math.abs(dx) + Math.abs(dy) > 1 || ((dx || dy) && !passable(S.x, S.y))) return;
+      const p = S.pos();
+      if (Math.hypot(p.x - view.x, p.z - view.z) < 6.5) out.push(i);
+    });
+    return out;
+  }
+  // Hearthflare at a torch: it catches with a little flare, and burns on to show where you have been
+  function lightTorches(list) {
+    list.forEach((i, n) => ctx.wait(n * .16).then(() => {
       const S = st.sconces[i];
-      if (S.lit) continue;
-      st.kindle(S); run.sconces.push(i); sfx.flare();
-    }
+      if (!ctx.alive || S.lit) return;
+      st.kindle(S); st.flare(S); sfx.flare(.6);
+      if (!run.sconces.includes(i)) run.sconces.push(i);
+      const p = world.project(S.pos());
+      fx.sparkle(p.x, p.y, { n: 24, color: '#ffb060', speed: 220 });
+      save.store();
+    }));
   }
   // which way you lean: the wand (or pointer) to one side of the view, or ← / → held
   function readLean(dt) {
     let l = keyLean;
-    if (!l && wand.visible && !caster.cap.drawing) l = wand.x < .27 ? -1 : wand.x > .73 ? 1 : 0;
-    if (l !== lean) { leanHeld = 0; leanUsed = false; }
-    lean = l; leanHeld += dt;
-    leanL.classList.toggle('on', lean < 0); leanR.classList.toggle('on', lean > 0);
-    // standing still, a lean held a moment turns you that way
+    if (!l && wand.visible && !caster.cap.drawing) {
+      // a little give either side of the line, so a wand held near it does not flicker
+      const lo = lean < 0 ? .32 : .27, hi = lean > 0 ? .68 : .73;
+      l = wand.x < lo ? -1 : wand.x > hi ? 1 : 0;
+    }
+    if (l !== lean) {
+      if (lean && !leanUsed) { lastLean = lean; leanAge = 0; } else if (lean) lastLean = 0;
+      leanHeld = 0; leanUsed = false;
+    }
+    lean = l; leanHeld += dt; leanAge += dt;
     const still = !leg && !auto && !busy && !turning && !flying && !inChamber;
-    // waiting where the way turns: the arrows for the open sides glow
-    const ex = still ? exits(here.x, here.y) : [];
-    leanL.classList.toggle('can', ex.includes((dir + 3) % 4)); leanR.classList.toggle('can', ex.includes((dir + 1) % 4));
-    const need = keyLean ? 0 : .55;
+    // the arrows: lit for the way you lean (or have just leaned, coming up to a turning); where the way divides
+    // ahead of you, or where you stand, the open sides glow
+    let ex = [], d = dir;
+    if (still) ex = exits(here.x, here.y);
+    else if (leg && !leg.arc && !busy && leg.face === undefined) {
+      const a = ahead(leg, leg.d), e2 = exits(leg.x, leg.y).filter(e => e !== rev(leg.d));
+      if (a > .6 && a < ARC + 3 && e2.length > 1) { ex = e2; d = leg.d; }
+    }
+    const queued = !still && !lean && leanAge < LEAN_MEM ? lastLean : 0;
+    leanL.classList.toggle('on', lean < 0 || queued < 0); leanR.classList.toggle('on', lean > 0 || queued > 0);
+    leanL.classList.toggle('can', ex.includes((d + 3) % 4)); leanR.classList.toggle('can', ex.includes((d + 1) % 4));
+    // standing still, a lean held a moment turns you that way (at once, towards an open way)
+    const open = lean && ex.includes((dir + (lean < 0 ? 3 : 1)) % 4);
+    const need = keyLean ? 0 : open ? .15 : .45;
     for (const [e, s] of [[leanL, -1], [leanR, 1]]) e.style.setProperty('--k', still && lean === s ? clamp(leanHeld / Math.max(need, .01), 0, 1) : 0);
     if (still && lean && !leanUsed && leanHeld >= need) {
       leanUsed = true;                                           // once per lean
@@ -311,9 +444,17 @@ async function maze(ctx) {
     }
   }
   async function sideTurn(s) {
-    const c = st.centre(here.x, here.y);
-    if (Math.hypot(view.x - c.x, view.z - c.z) > .05) { const a = { x: view.x, z: view.z }; await tween(.25, k => { view.x = lerp(a.x, c.x, k); view.z = lerp(a.z, c.z, k); }); }
-    await turnTo((dir + (s < 0 ? 3 : 1)) % 4);
+    const nd = (dir + (s < 0 ? 3 : 1)) % 4, n = at(nd), r = ahead(here, dir);
+    // waiting where the way divides: round the corner in a short arc, and on
+    if (!halted && r > .5 && passable(n.x, n.y)) {
+      if (barred(n.x, n.y)) {                                    // that way is barred: go up and face it
+        const L = { x: here.x, y: here.y, d: dir };
+        faceLeg(L, nd); leg = L; auto = true; return;
+      }
+      const next = arcLeg(nd, r);
+      if (next) { leg = next; auto = true; return; }
+    }
+    await turnTo(nd);
     if (!halted) go();
   }
 
@@ -385,9 +526,12 @@ async function maze(ctx) {
     if (id === 'hearthflare') {
       const c = target(['C']);
       if (c) { used(id); lightCauldron(); return; }
-      const r = target(['R']);
-      if (!r) { nothing(); return; }
-      used(id); light(r.t); return;
+      const r = target(['R']), ts = torchesNear();
+      if (!r && !ts.length) { nothing(); return; }
+      used(id);
+      if (r) light(r.t);
+      if (ts.length) lightTorches(ts);
+      return;
     }
     const wantC = { thawsplash: 'I', ribbonundo: 'D', driftaloft: 'B' }[id];
     const ob = target(['I', 'D', 'B']);
@@ -994,12 +1138,16 @@ async function maze(ctx) {
     }
     lightBar.style.width = Math.round(clamp(st.light, 0, 1) * 100) + '%';
     hud.classList.toggle('low', st.light < .32);
-    // walking
+    // walking (and while you walk, your eyes are kept off the walls)
+    st.margin = !inChamber && !flying && !duelling ? .95 : 0;
     if (!inChamber && !flying && !duelling) {
       readLean(dt);
-      if (!busy && !turning && !halted) {
-        if (!leg && auto) { leg = plan(); if (!leg) { auto = false; v = 0; } }
-        if (leg) stepLeg(dt);
+      // (halted, you slow to a stop where you are, rather than stopping dead)
+      if (!busy && !turning && (!halted || v > 0)) {
+        if (!leg && auto && !halted) { leg = plan(); if (!leg) { auto = false; v = 0; } }
+        if (leg) stepLeg(dt); else v = 0;
+        // through the middle of a cell without a pause: the next stretch set out at once
+        if (!leg && auto && !halted && !busy && !turning) { leg = plan(); if (!leg) { auto = false; v = 0; } }
       }
     }
     // the veil, and whoever might see you

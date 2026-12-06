@@ -1,7 +1,7 @@
 // The frozen passages under the castle, on the Longest Night: the finale's maze, seen through your own eyes.
 //
 // Built here from a map of 4 m cells (MAP below): stone walls, flagstones and a vaulted ceiling, dark but for the
-// light at the tip of your wand, the torches you pass (which catch from it and stay lit, so you can see where you
+// light at the tip of your wand, the torches you light with Hearthflare (which stay lit, so you can see where you
 // have been) and the braziers you light. In the way: walls of ice, locked doors, fallen beams, a passage hidden
 // behind the stones, and snow-knights. At the far end, the round chamber where the Eternal Flame burns.
 //
@@ -199,7 +199,7 @@ export function maze({ map = MAP } = {}) {
       if (w) ribM.color.set(0x55596a);
     });
 
-  // ---------- torches: one on a wall at every turn and crossing; they catch from your wand as you pass ----------
+  // ---------- torches: one on a wall at every turn and crossing, cold until you light them (Hearthflare) ----------
   const flames = [];                                          // everything lit: { pos (in root), f (flame), lit, k (light 0..1), color }
   const sconces = [];
   const sconceSpots = [];
@@ -540,15 +540,37 @@ export function maze({ map = MAP } = {}) {
 
   // ---------- camera ----------
   const view = { x: 0, z: 0, y: 0, yaw: 0, bob: 0, pitch: 0, roll: 0 };
+  // while you walk, your eyes keep at least st.margin from a wall (so the view never fills with stone or goes into it)
+  const shut = (x, y) => !open(x, y) || (M.at(x, y) === 'H' && !things[key(x, y)].done);
+  function eyeAt() {
+    let x = view.x, z = view.z;
+    if (st.margin && !duel) {
+      const gx = Math.round(x / CELL), gy = Math.round(z / CELL), c = M.at(gx, gy), lim = CELL / 2 - st.margin;
+      if (c !== '#' && c !== '~' && c !== 'E') {
+        if (shut(gx - 1, gy)) x = Math.max(x, cx(gx) - lim);
+        if (shut(gx + 1, gy)) x = Math.min(x, cx(gx) + lim);
+        if (shut(gx, gy - 1)) z = Math.max(z, cz(gy) - lim);
+        if (shut(gx, gy + 1)) z = Math.min(z, cz(gy) + lim);
+      }
+    }
+    return { x, z };
+  }
+  const bursts = [];                                          // torches catching: a flare that swells and fades
   let duel = null;                                            // { t, knight, opp } while a duel is on
   const st = {
     scene, camera, root, map: M, things, flames, sconces, plinths, eternal: eternalS, chamber, chamberCentre: cc, lantern, lanternGlass,
     cavern, broom,
-    view, light: 1, shake: 0, veil: 0, noWand: false,
+    view, light: 1, shake: 0, veil: 0, noWand: false, margin: 0,
     centre, CELL, rock,
     opp: null,
     // light a flame (torch, brazier, plinth or the Eternal Flame itself)
     kindle(S, on = true) { S.lit = on; S.f.visible = on; if (S.embers) S.embers.visible = !on; },
+    // a torch catching: a puff of flame that swells and fades, and the torch's own fire grows from small
+    flare(S) {
+      const g = glow(0xffc27a, .3, 1); g.position.copy(S.f.position); S.g.add(g);
+      S.k = 0; S.f.scale.setScalar(.25);
+      bursts.push({ S, g, t: 0 });
+    },
     // the duel: move the maze so you stand where the duelling hall's camera does, the knight 4 m in front
     startDuel(t) {
       const kn = t.knight, p = centre(t.x, t.y), d = dirTo(t), yaw0 = view.yaw;
@@ -593,7 +615,8 @@ export function maze({ map = MAP } = {}) {
       // the camera: where the maze scene says your eyes are, with a little bob as you walk
       const sx = (Math.random() - .5) * st.shake * .12, sy = (Math.random() - .5) * st.shake * .12;
       st.shake = Math.max(0, st.shake - dt * 1.6);
-      camera.position.set(view.x + sx, EYE + view.y + Math.sin(view.bob) * .045 + sy, view.z);
+      const eye = eyeAt();
+      camera.position.set(eye.x + sx, EYE + view.y + Math.sin(view.bob) * .045 + sy, eye.z);
       camera.rotation.set(view.pitch, view.yaw, Math.sin(view.bob * .5) * .006 + view.roll, 'YXZ');
       // your light: brighter and further the more there is of it
       const L = clamp(st.light, 0, 1);
@@ -632,6 +655,12 @@ export function maze({ map = MAP } = {}) {
         l.color.setHex(it.S.color);
         const big = it.S === eternalS ? 2.4 : it.S.brazier ? 1.6 : 1;
         l.intensity = (9 + Math.sin(t * 13 + i) * .8) * it.S.k * big; l.distance = 10 * big;
+      }
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i], q = (b.t += dt) / .7;
+        b.S.f.scale.setScalar(Math.min(1, .25 + q * 1.1));
+        if (q >= 1) { b.g.removeFromParent(); b.g.material.dispose(); bursts.splice(i, 1); continue; }
+        b.g.scale.setScalar(.3 + Math.sin(Math.min(1, q * 2) * Math.PI / 2) * 2.2); b.g.material.opacity = (1 - q) * (1 - q);
       }
       // pick-ups bob and glow
       for (const k in things) {
