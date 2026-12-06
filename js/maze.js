@@ -806,7 +806,15 @@ async function maze(ctx) {
     show();
     const place = () => {
       if (!open || !ctx.alive) return;
-      C.bottles.forEach((b, i) => { const p = world.project(b.g.localToWorld(V(0, -.01, .1))); labels[i].style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, 3px)`; });
+      // three bottles to a shelf: when the middle one's label would run into its neighbours' (a smaller window
+      // brings them close), it hangs one label lower, so every name stays whole
+      const ps = C.bottles.map(b => world.project(b.g.localToWorld(V(0, -.01, .1))));
+      const ws = labels.map(l => l.offsetWidth), hs = labels.map(l => l.offsetHeight);
+      const tight = (i, j) => Math.abs(ps[j].x - ps[i].x) < (ws[i] + ws[j]) / 2 + 4;
+      ps.forEach((p, i) => {
+        const drop = i % 3 === 1 && (tight(i, i - 1) || tight(i, i + 1)) ? hs[i] + 3 : 0;
+        labels[i].style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, ${3 + drop}px)`;
+      });
       const p = world.project(C.pot.localToWorld(V(0, 1.55, 0)));
       stirs.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
       requestAnimationFrame(place);
@@ -1261,6 +1269,10 @@ async function maze(ctx) {
     const k = key(t.x, t.y), K = KNIGHTS[k] || KNIGHTS['7,17'];
     busy = true; leg = null; auto = false; v = 0; caster.active = false;
     checkpoint(t.c === 'G' ? 'warden' : 'knight', outOfSight(t));
+    // seen partway into a cell (the Warden, from round the corner): you stand in that cell now, so after the
+    // fight the way on is counted from there, not from the cell behind you
+    const c = cellAt();
+    if ((c.x !== here.x || c.y !== here.y) && passable(c.x, c.y)) reach(c.x, c.y);
     veilT = 0; document.body.classList.remove('mz-veiled', 'mz-veil-ending');
     sfx.warn(); st.shake = .3;
     banner(t.c === 'G' ? 'The Rime Warden rises, and draws a blade of ice as long as a man.' : 'The snow-knight sees you. It turns, and raises its blade.', 1500);

@@ -1255,6 +1255,8 @@ body.mz-veil-ending .mz-veil { animation: veilFlicker .35s steps(2) infinite; }
 @keyframes veilFlicker { 50% { opacity: .35; } }
 body.mz-flying .mz-ctls, body.mz-flying .mz-lean, body.mz-flying .mz-belt, body.mz-flying .mz-hint, body.mz-flying .help-btn { display: none; }
 body.mz-duelling .mz-ctls, body.mz-duelling .mz-lean, body.mz-duelling .mz-belt, body.mz-duelling .help-btn { display: none; }
+/* a smaller window: the belt (four or five flasks wide) would cover Halt, so Turn back and Halt sit bottom left */
+@media (max-width: 1180px) { .mz-ctls { left: 24px; transform: none; } }
 @media (max-width: 700px) { .mz-belt { right: 8px; bottom: 74px; } .mz-belt .potion { width: 66px; } .mz-lean { width: 44px; } }
 .mz-lean.can { opacity: .85; animation: leanCan 1.6s ease-in-out infinite; }
 .mz-lean.can.on, .mz-lean.on { opacity: 1; animation: none; }
@@ -1276,6 +1278,9 @@ body.mz-flying .mz-map { display: none; }
 
 /* ---------- combat: the four spells to hand, the quick moves, the rival's voice ---------- */
 .spellbook.slots { display: flex; align-items: flex-end; gap: 10px; grid-template-columns: none; }
+/* on the published site Netlify puts its small "Powered by Netlify" badge in the bottom right corner: the spells
+   and the potion belt that live there stand just above it */
+body:has(> #nl-badge-frame) .spellbook, body:has(> #nl-badge-frame) .mz-belt { bottom: 80px; }
 .book-item.slot { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; border-radius: 14px; padding: 6px 6px 5px; background: rgba(14, 5, 10, .72); border: 1px solid color-mix(in srgb, var(--c, var(--gold)) 60%, transparent); box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
 .book-item.slot .slot-med { display: block; line-height: 0; border-radius: 50%; }
 .book-item.slot em { font-style: normal; font-family: var(--display); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold-hi); }
