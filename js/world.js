@@ -785,6 +785,29 @@ function makeRider(color, hat = 0x241a2e) {
   return g;
 }
 
+// The students rendered in Blender (blender/students.py): media/fly-rider.glb (leaning into the dive, hands on the
+// shaft) and media/fly-keeper.glb (sitting up, gloves spread). Each file loads once and is cloned for every figure.
+// Both are built in the broom's own frame (origin on the shaft at its balance point, the tip down -Z) and coloured
+// by vertex colours; their Robe and Scarf materials are dyed the house colour here.
+const studentFiles = {};
+const loadStudent = f => studentFiles[f] || (studentFiles[f] = import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync('media/' + f)));
+// put the model into g in place of its plain stand-in parts (`old`) once it has loaded; size and drop place its
+// broom where the stand-in's was
+function student(g, f, color, size, drop, old = [...g.children]) {
+  loadStudent(f).then(gl => {
+    const m = gl.scene.clone(true);
+    m.traverse(o => {
+      if (!o.material || !/^(Robe|Scarf)/.test(o.material.name)) return;
+      o.material = o.material.clone(); o.material.color.set(color);
+      if (/^Scarf/.test(o.material.name)) o.material.color.offsetHSL(0, .05, .08);
+    });
+    m.scale.setScalar(size); m.position.y = drop;
+    for (const o of old) { g.remove(o); o.traverse(c => c.geometry && c.geometry.dispose()); }
+    g.add(m);
+  }).catch(() => {});
+  return g;
+}
+
 const SKY_TURN = Math.PI / 2;   // turns the painted sky so its castle sits straight ahead, down -Z
 function pitch({ color = 0xb5332e, rival = 0x3a5bbd, stands = false } = {}) {
   const scene = new THREE.Scene();
@@ -967,7 +990,7 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd, stands = false } = {}) {
     });
   }).catch(() => {});
 
-  const rider = makeRider(color); rider.position.set(0, 4, -3); scene.add(rider);
+  const rider = student(makeRider(color), 'fly-rider.glb', color, 1.05 / .78, -.3 / .78); rider.position.set(0, 4, -3); scene.add(rider);
   const trail = glow(0xfff0b8, .9, .5); trail.position.set(0, -.38, 1.5); rider.add(trail);
 
   // snow blowing past: streaks that rush at you, faster the faster you fly
@@ -1035,16 +1058,10 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd, stands = false } = {}) {
         scene.add(g); return g;
       },
       // another student on a broom, flying away from you (Galehoop's rival): the one rendered in Blender
-      // (media/fly-rider.glb, its robe and scarf dyed the house's colour) once it loads; until then the figure
-      // the old chase view used
+      // (media/fly-rider.glb, its robe and scarf dyed the house's colour) once it loads; until then the plain figure
       flyer(color = 0x3a5bbd) {
-        const g = new THREE.Group(), stand = makeRider(color); g.add(stand);
-        import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync('media/fly-rider.glb')).then(gl => {
-          if (!g.parent) return;
-          gl.scene.traverse(o => { if (o.material && /^(Robe|Scarf)/.test(o.material.name)) { o.material = o.material.clone(); o.material.color.set(color); if (/^Scarf/.test(o.material.name)) o.material.color.offsetHSL(0, .05, .08); } });
-          gl.scene.scale.setScalar(.85); gl.scene.position.y = -.28;   // its origin is the broom's balance point; the old figure sat above its broom
-          g.remove(stand); g.add(gl.scene);
-        }).catch(() => {});
+        const g = new THREE.Group(); g.add(makeRider(color));
+        student(g, 'fly-rider.glb', color, 1.05, -.3);   // a small, round figure: a little larger than the old one to read as far
         scene.add(g); return g;
       },
       // a soft shadow lying on the snow, w by h metres
@@ -1062,7 +1079,8 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd, stands = false } = {}) {
           add(g, new THREE.TorusGeometry(r, .09, 8, 32), gold, [x, hy, 0]);
           return { x, y: hy, r };
         });
-        const keeper = makeRider(rival, 0x1a1a22); keeper.rotation.y = Math.PI; keeper.position.set(0, y, .6); g.add(keeper);
+        const keeper = new THREE.Group(); keeper.add(makeRider(rival, 0x1a1a22)); keeper.rotation.y = Math.PI; keeper.position.set(0, y, .6); g.add(keeper);
+        student(keeper, 'fly-keeper.glb', rival, 1.0, -.28);   // facing you, gloves up
         g.userData = { hoops, keeper }; scene.add(g); return g;
       },
     },

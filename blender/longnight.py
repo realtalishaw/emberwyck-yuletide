@@ -28,7 +28,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hall as H
 from hall import *
 import bpy, bmesh
-from mathutils import Vector, Matrix, Euler, noise
+from mathutils import Vector, Matrix, Euler, Quaternion, noise
+import numpy as np
+from sculpt import Blob, Strands, coords, paint, shape_keys, key_loop, smoothstep, _fcurves
 
 A = H.A
 ONLY = A.get('only')
@@ -38,8 +40,9 @@ S = bpy.context.scene
 
 # ---------- where things are (metres, the hall's plan: y down the hall, z up) ----------
 HM = Vector((0.45, 16.95, 0.0))          # the Headmaster's feet: in the aisle, at the foot of the dais
-LAN = Vector((-2.15, 17.7, 2.75))        # the Lantern's flame point, dragged down on its chain
-CAM = (Vector((0.0, 8.7, 1.42)), Vector((0.12, 16.95, 2.0)), 30.0)   # place, target, lens
+LAN0 = Vector((-1.5, 17.2, .6))         # the torn-down Lantern's flame point (before it settles onto the floor)
+LAN_SCALE = .9                           # it was LANTERN_SCALE up in the roof; seen close it is a little smaller
+CAM = (Vector((0.0, float(A.get('camy', 9.6)), 1.42)), Vector((0.12, 16.95, 1.95)), 30.0)   # place, target, lens
 ICE_R = .7
 
 # ---------- small mesh helpers ----------
@@ -115,18 +118,20 @@ def g(x, s): return math.exp(-(x / s) ** 2)
 # ---------- the Headmaster's materials ----------
 def hm_materials():
     m = {}
-    # plum velvet, with a gold border down the front and round the hem (worked out on the object's own coordinates)
+    # plum velvet, with a gold border down the front and round the hem (worked out on the figure's own coordinates),
+    # a little darker toward the floor
     rv, out = bare('Headmaster robe')
     tc = N(rv, 'ShaderNodeTexCoord'); sep = N(rv, 'ShaderNodeSeparateXYZ'); L(rv, tc.outputs['Object'], sep.inputs[0])
-    front = M(rv, 'LESS_THAN', sep.outputs['Y'], -.02)
-    band = M(rv, 'MULTIPLY', M(rv, 'LESS_THAN', M(rv, 'ABSOLUTE', sep.outputs['X']), .055), front)
-    hem = M(rv, 'LESS_THAN', sep.outputs['Z'], .09)
+    front = M(rv, 'LESS_THAN', sep.outputs['Y'], -.05)
+    band = M(rv, 'MULTIPLY', M(rv, 'LESS_THAN', M(rv, 'ABSOLUTE', sep.outputs['X']), .05), M(rv, 'MULTIPLY', front, M(rv, 'LESS_THAN', sep.outputs['Z'], 1.02)))
+    hem = M(rv, 'LESS_THAN', sep.outputs['Z'], .085)
     gold_ = M(rv, 'MAXIMUM', band, hem)
     wv = N(rv, 'ShaderNodeTexWave', Scale=22.0, Distortion=4.0, Detail=3.0); L(rv, tc.outputs['Object'], wv.inputs['Vector'])
     vel = N(rv, 'ShaderNodeBsdfPrincipled')
-    vel.inputs['Base Color'].default_value = (.075, .012, .05, 1); vel.inputs['Roughness'].default_value = .62
-    vel.inputs['Sheen Weight'].default_value = 1.0; vel.inputs['Sheen Roughness'].default_value = .3
-    vel.inputs['Sheen Tint'].default_value = (.85, .55, .9, 1)
+    L(rv, mixc(rv, map_r(rv, sep.outputs['Z'], 0, .9, 0, 1), (.03, .006, .022), (.085, .016, .06)), vel.inputs['Base Color'])
+    vel.inputs['Roughness'].default_value = .6
+    vel.inputs['Sheen Weight'].default_value = 1.0; vel.inputs['Sheen Roughness'].default_value = .32
+    vel.inputs['Sheen Tint'].default_value = (.9, .6, .95, 1)
     gd = N(rv, 'ShaderNodeBsdfPrincipled')
     L(rv, mixc(rv, wv.outputs['Fac'], (.55, .34, .1), (1.0, .76, .36)), gd.inputs['Base Color'])
     gd.inputs['Metallic'].default_value = 1.0; gd.inputs['Roughness'].default_value = .33
@@ -137,265 +142,419 @@ def hm_materials():
     L(rv, bp.outputs[0], vel.inputs['Normal'])
     m['robe'] = rv
     # the mantle: heavy pine-green wool, a fine twill
-    mn = mat('Headmaster mantle', (.012, .04, .025), .85, sheen=.6, sheen_roughness=.5)
+    mn = mat('Headmaster mantle', (.014, .05, .03), .8, sheen=.7, sheen_roughness=.45)
     tc = N(mn, 'ShaderNodeTexCoord'); wv = N(mn, 'ShaderNodeTexWave', Scale=90.0, Distortion=1.0, Detail=2.0); wv.wave_type = 'BANDS'
     L(mn, tc.outputs['Object'], wv.inputs['Vector'])
     bp = N(mn, 'ShaderNodeBump', Strength=.08); L(mn, wv.outputs['Fac'], bp.inputs['Height']); L(mn, bp.outputs[0], P(mn).inputs['Normal'])
     m['mantle'] = mn
-    # lining of the mantle: old gold silk
-    m['lining'] = mat('Mantle lining', (.32, .2, .07), .35, sheen=.4)
+    m['lining'] = mat('Mantle lining', (.34, .21, .07), .35, sheen=.4)
     # the fur collar: pale, soft, a little grey at the tips
-    fr = mat('Fur collar', (.1, .085, .07), .95, sheen=.25, sheen_roughness=.6)
-    tc = N(fr, 'ShaderNodeTexCoord'); nz = N(fr, 'ShaderNodeTexNoise', Scale=140.0, Detail=10.0, Roughness=.7); L(fr, tc.outputs['Object'], nz.inputs['Vector'])
-    bp = N(fr, 'ShaderNodeBump', Strength=.6); L(fr, nz.outputs['Fac'], bp.inputs['Height']); L(fr, bp.outputs[0], P(fr).inputs['Normal'])
-    L(fr, mixc(fr, nz.outputs['Fac'], (.045, .035, .028), (.2, .17, .14)), P(fr).inputs['Base Color'])
+    fr = mat('Fur collar', (.2, .17, .14), .9, sheen=.5, sheen_roughness=.6)
+    tc = N(fr, 'ShaderNodeTexCoord'); nz = N(fr, 'ShaderNodeTexNoise', Scale=160.0, Detail=10.0, Roughness=.7); L(fr, tc.outputs['Object'], nz.inputs['Vector'])
+    bp = N(fr, 'ShaderNodeBump', Strength=.7); L(fr, nz.outputs['Fac'], bp.inputs['Height']); L(fr, bp.outputs[0], P(fr).inputs['Normal'])
+    L(fr, mixc(fr, nz.outputs['Fac'], (.09, .075, .06), (.3, .27, .23)), P(fr).inputs['Base Color'])
     m['fur'] = fr
-    # skin: an old man's, warm, with a little colour in the nose and cheeks
-    sk = mat('Headmaster skin', (.56, .37, .29), .48, subsurface=.25)
+    # skin: warm, with rosy cheeks and nose (painted onto the head as 'blush')
+    sk = mat('Headmaster skin', (.6, .38, .29), .45, subsurface=.18, coat=.08, coat_roughness=.35)
     try:
         P(sk).inputs['Subsurface Radius'].default_value = (1.0, .45, .3)
-        P(sk).inputs['Subsurface Scale'].default_value = .012
+        P(sk).inputs['Subsurface Scale'].default_value = .01
     except Exception: pass
-    tc = N(sk, 'ShaderNodeTexCoord'); nz = N(sk, 'ShaderNodeTexNoise', Scale=180.0, Detail=8.0); L(sk, tc.outputs['Object'], nz.inputs['Vector'])
-    bp = N(sk, 'ShaderNodeBump', Strength=.08); L(sk, nz.outputs['Fac'], bp.inputs['Height']); L(sk, bp.outputs[0], P(sk).inputs['Normal'])
+    at = N(sk, 'ShaderNodeAttribute'); at.attribute_name = 'blush'
+    L(sk, mixc(sk, at.outputs['Fac'], (.6, .38, .29), (.72, .25, .2)), P(sk).inputs['Base Color'])
+    tc = N(sk, 'ShaderNodeTexCoord'); nz = N(sk, 'ShaderNodeTexNoise', Scale=220.0, Detail=8.0); L(sk, tc.outputs['Object'], nz.inputs['Vector'])
+    bp = N(sk, 'ShaderNodeBump', Strength=.06); L(sk, nz.outputs['Fac'], bp.inputs['Height']); L(sk, bp.outputs[0], P(sk).inputs['Normal'])
     m['skin'] = sk
-    # silver hair and beard: fine strands (stretched noise) as bump and a little colour play
-    hr = mat('Silver hair', (.6, .6, .6), .42, sheen=.5, coat=.15)
-    tc = N(hr, 'ShaderNodeTexCoord'); mp = N(hr, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (260.0, 260.0, 14.0)
-    L(hr, tc.outputs['Object'], mp.inputs['Vector'])
-    nz = N(hr, 'ShaderNodeTexNoise', Scale=1.0, Detail=4.0); L(hr, mp.outputs['Vector'], nz.inputs['Vector'])
-    L(hr, mixc(hr, nz.outputs['Fac'], (.22, .22, .23), (.62, .61, .6)), P(hr).inputs['Base Color'])
-    bp = N(hr, 'ShaderNodeBump', Strength=.5); L(hr, nz.outputs['Fac'], bp.inputs['Height']); L(hr, bp.outputs[0], P(hr).inputs['Normal'])
+    # white hair and beard: chunky stylised locks, warm grey at the root to bright white at the tips, fine strands
+    # running along each lock (its UV: u round it, v from root to tip)
+    hr = mat('White hair', (.8, .78, .75), .4, sheen=.6, sheen_roughness=.35, coat=.2, coat_roughness=.25)
+    uv = N(hr, 'ShaderNodeUVMap'); sp = N(hr, 'ShaderNodeSeparateXYZ'); L(hr, uv.outputs['UV'], sp.inputs[0])
+    mp = N(hr, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (34.0, 2.5, 1.0); L(hr, uv.outputs['UV'], mp.inputs['Vector'])
+    nz = N(hr, 'ShaderNodeTexNoise', Scale=1.0, Detail=5.0, Roughness=.6); L(hr, mp.outputs['Vector'], nz.inputs['Vector'])
+    root = ramp(hr, sp.outputs['Y'], [(0.0, (.32, .3, .28)), (.35, (.68, .66, .62)), (1.0, (.92, .91, .88))])
+    L(hr, mixc(hr, map_r(hr, nz.outputs['Fac'], .35, .65, 0, .45), root, (.45, .44, .42), 'MULTIPLY'), P(hr).inputs['Base Color'])
+    bp = N(hr, 'ShaderNodeBump', Strength=.45); L(hr, nz.outputs['Fac'], bp.inputs['Height']); L(hr, bp.outputs[0], P(hr).inputs['Normal'])
     m['hair'] = hr
-    m['eye'] = mat('Eye', (.03, .045, .06), .05, coat=1.0, coat_roughness=.02)
-    m['white'] = mat('Eye white', (.42, .4, .37), .25, coat=.8)
+    m['hair_core'] = mat('Beard core', (.5, .49, .47), .55, sheen=.5)
+    # the eyes: a glossy white, a warm hazel iris, a dark pupil, and a spark of light in each
+    m['white'] = mat('Eye white', (.62, .58, .54), .3, coat=1.0, coat_roughness=.02)
+    m['iris'] = mat('Eye iris', (.16, .085, .03), .25, coat=1.0, coat_roughness=.02)
+    m['pupil'] = mat('Eye pupil', (.005, .004, .004), .2, coat=1.0, coat_roughness=.02)
+    m['spark'] = emit('Eye spark', (1.0, .95, .85), 6.0)
+    m['linen'] = mat('Undersleeve', (.42, .36, .27), .7, sheen=.4)
     m['gold'] = metal('Chain gold', (1.0, .72, .32), .2, .08)
     m['wand'] = wood('Wand wood', (.07, .035, .015), 'Z', .35, .3, 9.0)
     m['gem'] = mat('Pendant gem', (.9, .45, .08), .05, transmission=.6, emission=(1.0, .55, .15), emission_strength=.0)
     m['tip'] = emit('Wand tip light', (1.0, .86, .6), 0.0)
+    m['shoe'] = mat('Shoe leather', (.03, .016, .01), .35, coat=.4)
     return m
 
 # ---------- the Headmaster ----------
+# An original figure, stylised (about five heads tall): a big bald head with a fringe of white hair, huge bushy brows,
+# a round red nose, smiling eyes, and a long white beard down over a round belly; a plum robe, a pine-green mantle
+# with a deep fur collar, wide bell sleeves, big hands. His wand is raised in his left hand (screen right); his right
+# hand (screen left) is held out, open. Built in his own coordinates: feet at the origin, facing -y, z up.
+HC = Vector((0.0, -.1, 1.59))                                       # the middle of his head
+RH = Matrix.Rotation(math.radians(9), 3, 'Z') @ Matrix.Rotation(math.radians(-6), 3, 'X')   # turned to his wand, chin up a little
+def hp(x, y, z): return HC + RH @ Vector((x, y, z))                  # a point given in head space (x right, -y front, z up)
+
+ROBE = [(0.0, .5, .43), (.04, .49, .42), (.2, .445, .375), (.45, .395, .325), (.72, .37, .305), (.92, .37, .305), (1.05, .36, .3),
+        (1.17, .34, .265), (1.26, .32, .22), (1.32, .285, .17), (1.37, .2, .125), (1.41, .11, .09), (1.45, .085, .075)]
+def robe_rxy(z):
+    z = max(0.0, min(ROBE[-1][0], z))
+    for (za, ax, ay), (zb, bx, by) in zip(ROBE, ROBE[1:]):
+        if za <= z <= zb:
+            t = (z - za) / (zb - za); t = t * t * (3 - 2 * t)
+            return ax + (bx - ax) * t, ay + (by - ay) * t
+    return ROBE[-1][1:]
+def robe_cy(z): return -.04 * (z / 1.45) ** 2                        # a stoop: the upper body a little forward
+def belly(z, th): return .06 * g(z - 1.0, .17) * max(0.0, -math.cos(th)) ** 2
+def robe_pt(th, z, extra=0.0):
+    rx, ry = robe_rxy(z)
+    return Vector(((rx + extra) * math.sin(th), robe_cy(z) - (ry + belly(z, th) + extra) * math.cos(th), z))
+def front_y(x, z):
+    rx, _ = robe_rxy(z)
+    th = math.asin(max(-.95, min(.95, x / max(rx, .05))))
+    return robe_pt(th, z).y
+
+def sleeve(ctrl, radii, droops, n=18, ring=28):
+    """A wide sleeve along ctrl (shoulder to past the elbow): the cloth's lower side sags into a hanging bell."""
+    pts = catmull(ctrl, max(2, n // (len(ctrl) - 1)))
+    m_ = len(pts)
+    secs, edge = [], []
+    for i, p in enumerate(pts):
+        u = i / (m_ - 1)
+        k = u * (len(radii) - 1); a = min(int(k), len(radii) - 2); f = k - a
+        r = radii[a] + (radii[a + 1] - radii[a]) * f
+        D = droops[a] + (droops[a + 1] - droops[a]) * f
+        t = (pts[min(i + 1, m_ - 1)] - pts[max(i - 1, 0)]).normalized()
+        sd = t.cross(Vector((0, 0, 1)))
+        if sd.length < 1e-3: sd = Vector((1, 0, 0))
+        sd.normalize(); up = sd.cross(t).normalized()
+        if up.z < 0: up = -up; sd = -sd
+        sec = []
+        for j in range(ring):
+            a_ = 2 * math.pi * j / ring
+            d = sd * math.cos(a_) + up * math.sin(a_)
+            q = p + d * r * (1 + .06 * math.sin(a_ * 5 + i * .4) * u)
+            q.z -= D * max(0.0, -d.z) ** 1.3
+            sec.append(q)
+        secs.append(sec)
+    return secs
+
 def headmaster(base):
     """Built standing at `base`, facing -y (toward the hall's entrance, where the player stands)."""
     M_ = hm_materials()
-    x0, y0, z0 = base
-    rr = random.Random(77)
     root = empty('Headmaster', base)
-    parts = []
-    def at(v): return Vector(v) + Vector(base)
-    # --- the robe: velvet to the floor, folds deepening toward the hem
-    folds = [(rr.uniform(.6, 1.0), rr.uniform(0, 6.28)) for _ in range(3)]
-    def robe_r(z):          # (rx, ry, fold amplitude)
-        ks = [(0.0, .40, .36, .045), (.25, .33, .28, .035), (.6, .25, .2, .02), (.95, .205, .155, .008), (1.15, .21, .155, .004),
-              (1.32, .225, .15, .002), (1.43, .235, .14, .0), (1.5, .16, .11, .0), (1.56, .065, .065, .0)]
-        for (za, *a), (zb, *b) in zip(ks, ks[1:]):
-            if za <= z <= zb:
-                t = (z - za) / (zb - za); t = t * t * (3 - 2 * t)
-                return [a[i] + (b[i] - a[i]) * t for i in range(3)]
-        return ks[-1][1:]
-    NS = 72
+    parts = []                                      # (object, motion kinds)
+    def part(o, *kinds):
+        o.parent = root; parts.append((o, kinds)); return o
+    # --- the robe: velvet to the floor over a round belly, folds deepening toward the hem, pooling on the floor
+    rr = random.Random(77)
+    ph = [rr.uniform(0, 6.28) for _ in range(4)]
+    def fold(th, z):
+        a = .034 * max(0.0, 1 - z / 1.02) ** 1.3 * (1 + .5 * max(0.0, math.cos(th)))
+        return a * (.6 * math.sin(7 * th + ph[0] + .8 * z) + .4 * math.sin(11 * th + ph[1] - .5 * z) + .25 * math.sin(4 * th + ph[2]))
+    NS = 120
+    rows = [(0.0, .035), (.012, .02)] + [(z, 0.0) for z in [.04 + .035 * i for i in range(40)] if z < 1.45] + [(1.45, 0.0)]
     secs = []
-    for z in [0.0, .03, .1, .2, .32, .45, .6, .75, .9, 1.0, 1.1, 1.2, 1.3, 1.38, 1.43, 1.47, 1.51, 1.56]:
-        rx, ry, amp = robe_r(z)
-        sec = []
-        for i in range(NS):
-            th = 2 * math.pi * i / NS
-            f = sum(amp * a * math.sin(th * (7 + 2 * k) + ph + z * 1.5) for k, (a, ph) in enumerate(folds)) / 1.6
-            sec.append(Vector((x0 + (rx + f) * math.sin(th), y0 - (ry + f) * math.cos(th), z0 + z + .004)))
-        secs.append(sec)
-    V, F = loft(secs, True, True, False)
-    o = obj('Headmaster robe', [tuple(Vector(v) - Vector(base)) for v in V], F, M_['robe'], sub=1, parent=root)
-    parts.append(o)
-    # --- the mantle: open at the front (the gap widening toward the hem), flaring, deep folds, a gold lining
+    for z, ex in rows:
+        secs.append([robe_pt(2 * math.pi * i / NS, z, ex + fold(2 * math.pi * i / NS, z)) for i in range(NS)])
+    V, F = loft(secs, True, False, True)
+    part(obj('Headmaster robe', V, F, M_['robe'], sub=1), 'breath', 'robe')
+    # --- the mantle: a heavy cape, open at the front and swept back behind both arms, flaring to the floor
     secs = []
-    zs = [1.53, 1.5, 1.45, 1.38, 1.28, 1.15, 1.0, .82, .62, .42, .24, .12]
-    NM = 64
-    for z in zs:
-        t = (1.53 - z) / 1.41
-        gap = math.radians(16 + 46 * t ** .8)
-        rx = .26 + .26 * t ** .9 + (.03 if z > 1.4 else 0)
-        ry = .19 + .24 * t ** .9
-        amp = .006 + .05 * t
+    NM = 96
+    for z in [1.37, 1.34, 1.3, 1.24, 1.16, 1.06, .94, .8, .64, .48, .32, .18, .08, .035]:
+        t = (1.37 - z) / 1.34
+        gr = math.radians(32 + 50 * g(z - 1.2, .2))            # its edge on his left (the wand side, +x)
+        gl = math.radians(30 + 42 * g(z - 1.12, .22))          # and on his right
+        amp = .006 + .048 * t
         sec = []
         for i in range(NM + 1):
-            th = gap + (2 * math.pi - 2 * gap) * i / NM
+            th = gr + (2 * math.pi - gr - gl) * i / NM
             f = amp * (math.sin(th * 9 + 1.1) * .6 + math.sin(th * 5 + 2.3) * .4)
-            if z > 1.48: rx_, ry_ = rx * .72, ry * .78
-            else: rx_, ry_ = rx, ry
-            # a little forward sweep of the hanging fronts, and the hem dipping at the back
-            zz = z - (.05 * t * (1 - math.cos(th)) / 2 if z < .3 else 0)
-            sec.append(Vector(((rx_ + f) * math.sin(th), -(ry_ + f) * math.cos(th) + .02, zz)))
+            ex = .045 + .1 * t ** 1.3 + f + (.02 if z > 1.33 else 0)
+            p = robe_pt(th, z, ex)
+            if z < .2: p.z -= .03 * (1 - math.cos(th)) / 2                # the hem trails at the back
+            sec.append(p)
         secs.append(sec)
     V, F = loft(secs, False)
-    o = obj('Headmaster mantle', V, F, M_['mantle'], sub=1, solid=.022, parent=root)
-    o.data.materials.append(M_['lining'])
-    sm = o.modifiers['solidify']; sm.material_offset = 1
-    parts.append(o)
-    # --- the fur collar: a deep soft roll round the shoulders and the back of the neck, open at the throat
-    secs = []
-    for i in range(41):
-        th = math.radians(-150 + 300 * i / 40)
-        c = Vector((.185 * math.sin(th), -.14 * math.cos(th) + .03, 1.5 + .02 * math.cos(th)))
-        nrm = Vector((math.sin(th), -math.cos(th) * .75, 0)).normalized()
-        r = .056 - .022 * g(abs(th) - math.radians(150), .5)
-        ring = []
-        for k in range(12):
-            a = 2 * math.pi * k / 12
-            lump = 1 + .14 * noise.noise(Vector((th * 3, a * 1.5, 0.3)))
-            ring.append(c + (nrm * math.cos(a) + Vector((0, 0, 1)) * math.sin(a)) * r * lump)
-        secs.append(ring)
-    V, F = loft(secs, True, True, True)
-    o = obj('Headmaster collar', V, F, M_['fur'], sub=2, parent=root)
-    parts.append(o)
-    # --- the chain of office and its little gold lantern
+    o = obj('Headmaster mantle', V, F, M_['mantle'], sub=1, solid=.028)
+    o.data.materials.append(M_['lining']); o.modifiers['solidify'].material_offset = 1
+    part(o, 'breath', 'mantle')
+    # --- the fur collar: a deep, lumpy roll round his shoulders and the back of his neck
+    b = Blob('Headmaster collar', res=.012)
+    for i in range(29):
+        th = math.radians(-150 + 300 * i / 28)
+        c = robe_pt(th, 1.38, .02) + Vector((0, 0, .025))
+        R = .068 * (1 + .18 * noise.noise(Vector((th * 2.0, .3, 1.7)))) * (1 + .25 * (1 - abs(math.cos(th / 2))))
+        b.ball(c, R, 2.0)
+    for i in range(14):
+        th = math.radians(-140 + 280 * i / 13)
+        b.ball(robe_pt(th, 1.36, .09), .05, 2.0)
+    col = b.mesh('Headmaster collar', voxel=.008); col.data.materials.append(M_['fur'])
+    part(col, 'breath')
+    # --- the head: one smooth form melted together from soft shapes; dark hollows for the eyes
+    b = Blob('Headmaster head', res=.0055)
+    E = lambda c, s, st=2.0, rot=None: b.ellipsoid(hp(*c), s, st, (RH @ rot) if rot is not None else RH)
+    E((0, .015, .035), (.132, .145, .15))                     # the dome of the skull
+    E((0, -.04, -.035), (.118, .11, .12))                     # the face
+    E((0, -.04, -.105), (.092, .085, .07))                    # the jaw (under the beard)
+    E((0, -.112, .044), (.106, .03, .028), 3.0)               # the brow
+    for sx in (-1, 1):
+        b.ball(hp(.068 * sx, -.098, -.035), .05, 3.0)         # round cheeks
+        b.ball(hp(.05 * sx, -.12, .012), .028, 1.6, neg=True) # eye hollows
+        E((.133 * sx, .005, -.01), (.02, .036, .05), 3.0, Matrix.Rotation(math.radians(-12 * sx), 3, 'Z'))   # ears
+        b.ball(hp(.03 * sx, -.152, -.06), .021, 4.0)          # the wings of the nose
+    b.capsule(hp(0, -.13, .032), hp(0, -.16, -.025), .02, 4.0)   # the bridge of the nose
+    b.ball(hp(0, -.168, -.05), .041, 4.0)                     # its round end
+    b.capsule(hp(0, .02, -.12), Vector((0, -.04, 1.36)), .07, 2.0)   # the neck
+    head = b.mesh('Headmaster head', voxel=.0035, iters=2)
+    head.data.materials.append(M_['skin'])
+    co = coords(head)
+    hl = (co - np.array(HC)) @ np.array(RH)                    # back into head space
+    def gs(p, s): return np.exp(-np.sum((hl - np.array(p)) ** 2, axis=1) / s ** 2)
+    paint(head, 'blush', np.clip(.85 * gs((.07, -.13, -.04), .045) + .85 * gs((-.07, -.13, -.04), .045) + 1.0 * gs((0, -.2, -.05), .04) + .25 * gs((0, -.16, .1), .06), 0, 1))
+    part(head, 'breath')
+    # --- the eyes: big, set in the hollows, looking at the player; heavy upper lids make them smile
+    look = (CAM[0] - HM - HC).normalized()                    # toward the player (the hall camera), wherever he is built
+    k = Kit(); lids = []
+    for sx in (-1, 1):
+        e = hp(.05 * sx, -.108, .014); er = .025
+        k.lathe(ball(er, 8), M_['white'], loc=tuple(e), n=16)
+        q = look.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+        k.add(*_disc(er * .74, 20, er * .34), M_['iris'], Matrix.Translation(e + look * (er * .68)) @ q, True)
+        k.add(*_disc(er * .36, 14, er * .06), M_['pupil'], Matrix.Translation(e + look * (er * .955)) @ q, True)
+        sp_ = e + look * (er * 1.03) + (RH @ Vector((-.55, 0, .85))).normalized() * er * .36
+        k.lathe(ball(.0032, 4), M_['spark'], loc=tuple(sp_), n=8)
+        # the upper lid: a shell over the top of the eye, closing down to just above the pupil
+        lv, lf = [], []
+        ax_x = (RH @ Vector((1, 0, 0))).normalized(); ax_z = (RH @ Vector((0, 0, 1))).normalized(); ax_y = ax_x.cross(ax_z)   # ax_y: forward
+        nphi, nth = 9, 16
+        for i in range(nphi):
+            phi = math.radians(0 + 80 * i / (nphi - 1))          # from the top of the eye down to just above the pupil
+            for j in range(nth):
+                th = math.radians(-105 + 210 * j / (nth - 1))
+                d = ax_z * math.cos(phi) + (ax_x * math.sin(th) + ax_y * math.cos(th)) * math.sin(phi)
+                lv.append(e + d * (er * 1.12))
+        for i in range(nphi - 1):
+            for j in range(nth - 1):
+                a_ = i * nth + j
+                lf.append((a_, a_ + 1, a_ + nth + 1, a_ + nth))
+        lid = obj(f'Headmaster lid {sx}', lv, lf, M_['skin'], sub=1, solid=.004)
+        lid['eye'] = tuple(e); lid['axis'] = tuple(ax_x)
+        lids.append(part(lid, 'breath', 'blink'))
+    eyes = k.build('Headmaster eyes'); part(eyes, 'breath')
+    # --- hair: the long beard, the moustache, the brows, and a fringe round the back of the bald head
+    st = Strands()
+    chin_z = hp(0, -.1, -.17).z
+    beard_mid = []
+    for layer, n_, w0, th0, wide in ((0, 15, .052, .03, 1.0), (1, 21, .046, .024, 1.0), (2, 11, .038, .02, .7)):
+        for i in range(n_):
+            a = (-1 + 2 * i / (n_ - 1)) * wide + rr.uniform(-.04, .04)
+            phi = a * math.radians(80)
+            if layer == 2: rootl = (.1 * math.sin(phi), -.06 - .1 * math.cos(phi), -.02 - .05 * math.cos(phi))
+            else: rootl = (.112 * math.sin(phi), -.04 - .1 * math.cos(phi), -.07 - .055 * math.cos(phi) + .02 * abs(a))
+            p0 = hp(*rootl)
+            out_ = Vector((p0.x - HC.x, p0.y - HC.y, 0)); out_ = (out_.normalized() + Vector((0, -.6, 0))).normalized()
+            p1 = p0 + out_ * .045 + Vector((0, 0, -.05))
+            z2, z3 = chin_z - .13, chin_z - .3
+            ztip = .99 + .1 * abs(a) ** 1.3 + rr.uniform(-.02, .02) + (.04 if layer == 2 else 0)
+            lay = .028 + .03 * layer
+            wv = .016 * math.sin(a * 7 + layer * 1.3)
+            x2 = p0.x * .95 + a * .02 + wv; x3 = p0.x * .72 + wv; x4 = a * .075
+            ctrl = [p0, p1, Vector((x2, front_y(x2, z2) - lay, z2)), Vector((x3, front_y(x3, z3) - lay * .9, z3)),
+                    Vector((x4, front_y(x4, ztip) - lay * .7 - .01, ztip))]
+            st.add(ctrl, w0 * (1 - .25 * abs(a)), th0, n=22, ring=8, taper=1.1, tip=.1, twist=rr.uniform(-.5, .5))
+    for sx in (-1, 1):                                          # the moustache: big and soft, sweeping down into the beard
+        for j, (r0, rl) in enumerate((((.012, -.172, -.085), 1.0), ((.032, -.165, -.08), .95), ((.052, -.153, -.074), .85))):
+            x0_, y0_, z0_ = r0
+            ctrl = [hp(x0_ * sx, y0_, z0_), hp((.07 + .01 * j) * sx, -.172 + .01 * j, -.108), hp((.112 + .01 * j) * sx, -.15, -.15 - .01 * j),
+                    hp((.13 + .008 * j) * sx, -.12, -.215 * rl - .02)]
+            st.add(ctrl, .03 - .004 * j, .02, n=16, ring=8, taper=1.0, tip=.15)
+    for sx in (-1, 1):                                          # the brows: bushy, sweeping up and out
+        for j in range(7):
+            x = (.012 + .014 * j) * sx
+            yb = -.115 - .03 * math.sqrt(max(0.0, 1 - (x / .108) ** 2))
+            zr = .046 + .006 * (j % 2)
+            ctrl = [hp(x, yb + .008, zr), hp(x + .03 * sx, yb - .014, zr + .022), hp(x + .062 * sx, yb - .004, zr + .016 - .004 * j),
+                    hp(x + .085 * sx, yb + .012, zr - .004 - .005 * j)]
+            st.add(ctrl, .02, .012, n=12, ring=7, taper=1.0, tip=.2, facing=RH @ Vector((0, -1, .5)))
+    for i in range(22):                                         # the fringe: round the back from ear to ear, curling out
+        th = math.radians(92 + 176 * i / 21) + rr.uniform(-.05, .05)
+        for lev in (-.01, .05):
+            zl = lev + rr.uniform(-.012, .012)
+            rad_ = .14 * math.sqrt(max(.0, 1 - ((zl - .035) / .16) ** 2))
+            d = Vector((math.sin(th), -math.cos(th), 0))
+            p0 = Vector((0, .015, .0)) + d * (rad_ * .95) + Vector((0, 0, zl))
+            ctrl = [hp(*p0), hp(*(p0 + d * .02 + Vector((0, .005, -.035)))), hp(*(p0 + d * .03 + Vector((0, .015, -.08)))),
+                    hp(*(p0 + d * .055 + Vector((0, .02, -.105 - .015 * (lev > 0)))))]
+            st.add(ctrl, .028, .015, n=12, ring=7, taper=1.0, tip=.2, facing=RH @ -d)
+    hair = st.obj('Headmaster hair', M_['hair'], sub=1)
+    part(hair, 'breath', 'beard')
+    # under the locks, a soft mass so no gaps show through
+    b = Blob('Headmaster beard core', res=.012)
+    for i in range(12):
+        t = i / 11
+        z = chin_z + .02 - t * (chin_z - 1.04)
+        y = front_y(0, z) - .02 if z < 1.38 else hp(0, -.08, -.15).y
+        b.ellipsoid((0, y, z), (.11 - .05 * t, .05, .07), 2.0)
+    core = b.mesh('Headmaster beard core', voxel=.01)
+    core.data.materials.append(M_['hair_core'])
+    part(core, 'breath', 'beard')
+    # --- the arms: wide bell sleeves, linen undersleeves, big hands
+    SR, ER, WR = Vector((.27, -.03, 1.3)), Vector((.43, -.17, 1.47)), Vector((.47, -.27, 1.74))   # the wand arm, raised
+    SL, EL, WL = Vector((-.27, -.03, 1.3)), Vector((-.4, -.1, 1.02)), Vector((-.46, -.36, 1.08))   # the other, held out
+    for nm, (S_, E_, W_), rad, dro, ext in (('left', (SR, ER, WR), (.08, .1, .155), (0, .1, .34), .13), ('right', (SL, EL, WL), (.075, .095, .145), (0, .06, .3), .12)):
+        fd = (W_ - E_).normalized()
+        ctrl = [S_, S_.lerp(E_, .5) + Vector((0, 0, .01)), E_, E_ + fd * ext]
+        secs = sleeve(ctrl, rad, dro)
+        V, F = loft(secs, True)
+        o = obj(f'Headmaster sleeve {nm}', V, F, M_['robe'], sub=1, solid=.012)
+        part(o, 'breath', 'sleeve_' + nm)
+        # a gold trim round the opening
+        edge = secs[-1]
+        c = sum(edge, Vector()) / len(edge)
+        tv = []
+        for q in edge + edge[:1]:
+            tv.append(q + (q - c).normalized() * .002)
+        V, F = tube(tv, .011, 8, False, False)
+        part(obj(f'Headmaster cuff {nm}', V, F, M_['gold'], sub=1), 'breath', 'sleeve_' + nm)
+        V, F = tube([E_ - fd * .02, E_.lerp(W_, .5), W_ + fd * .01], [.05, .047, .043], 16)
+        part(obj(f'Headmaster forearm {nm}', V, F, M_['linen'], sub=1), 'breath')
+    # the wand hand: a big fist round the wand, the thumb along it
+    fdR = (WR - ER).normalized()
+    wd = Vector((.12, -.3, 1.0)).normalized()
+    Fc = WR + fdR * .065
+    Fc_big = WR + (Fc - WR) * 1.35                               # where the fist's middle ends up once the hand is made big
+    sd = wd.cross(Vector((0, -1, 0))).normalized(); fr_ = wd.cross(sd).normalized()      # sd, fr_, wd: right-handed
+    fw = -fr_                                                                            # toward the player
+    b = Blob('Headmaster fist', res=.004)
+    b.capsule(WR - fdR * .02, Fc, .036, 3.0)
+    b.ellipsoid(Fc, (.046, .042, .055), 3.0, Matrix((sd, fr_, wd)).transposed())
+    for i, off in enumerate((-.03, -.01, .01, .03)):
+        b.ellipsoid(Fc + wd * off + fw * .03 + sd * .004, (.024, .018, .0115), 4.0, Matrix((sd, fr_, wd)).transposed())   # the curled fingers
+        b.ball(Fc + wd * off + sd * .032 - fw * .006, .014, 4.0)                           # the knuckles
+    b.capsule(Fc - sd * .03 + fw * .015, Fc - sd * .012 + wd * .05 + fw * .03, .016, 4.0)   # the thumb
+    fist = b.mesh('Headmaster fist', voxel=.003, iters=2); fist.data.materials.append(M_['skin'])
+    fist.data.transform(Matrix.Translation(WR) @ Matrix.Scale(1.35, 4) @ Matrix.Translation(-WR))
+    part(fist, 'breath')
+    w0, w1 = Fc_big - wd * .1, Fc_big + wd * .36
+    V, F = tube([w0, Fc_big, w1], [.013, .011, .004], 10)
+    part(obj('Headmaster wand', V, F, M_['wand'], sub=0), 'breath')
+    V, F = tube([Fc_big - wd * .085, Fc_big - wd * .075], [.0145, .0145], 10)
+    part(obj('Headmaster wand ring', V, F, M_['gold'], sub=0), 'breath')
+    V, F = blob(w1, .012, .012, .012, 10, 8)
+    tip = obj('Headmaster wand tip', V, F, M_['tip'], sub=0); tip.visible_shadow = False
+    part(tip, 'breath')
+    # the open hand: palm up, the fingers a little curled, offered toward the hall
+    fdL = (WL - EL).normalized()
+    nrm = Vector((-.25, -.35, .9)); nrm = (nrm - fdL * nrm.dot(fdL)).normalized()
+    sx_ = fdL.cross(nrm).normalized(); hand_rot = Matrix((sx_, fdL, nrm)).transposed()   # right-handed
+    so = -sx_ if sx_.x > 0 else sx_                            # so: the thumb's side, out from the body
+    Pc = WL + fdL * .07
+    b = Blob('Headmaster hand', res=.004)
+    b.capsule(WL - fdL * .02, Pc - fdL * .02, .035, 3.0)
+    b.ellipsoid(Pc, (.05, .056, .019), 3.0, hand_rot)
+    for i, (off, ln_) in enumerate(((-.03, .85), (-.01, 1.0), (.012, .95), (.032, .78))):
+        b0 = Pc + fdL * .048 + so * off + nrm * .004
+        b1 = b0 + fdL * .042 * ln_ + nrm * .008
+        b2 = b1 + fdL * .032 * ln_ + nrm * .02
+        b.capsule(b0, b1, .0125, 4.0); b.capsule(b1, b2, .0108, 4.0)
+    t0 = Pc - so * -.04 - fdL * .015
+    t1 = t0 + so * .03 + fdL * .03 + nrm * .012
+    b.capsule(t0, t1, .015, 4.0); b.capsule(t1, t1 + fdL * .03 + so * .006 + nrm * .012, .0125, 4.0)
+    hand = b.mesh('Headmaster hand', voxel=.003, iters=2); hand.data.materials.append(M_['skin'])
+    hand.data.transform(Matrix.Translation(WL) @ Matrix.Scale(1.3, 4) @ Matrix.Translation(-WL))
+    part(hand, 'breath')
+    # --- the chain of office over the collar, its little gold lantern on his chest beside the beard
     k = Kit()
-    ch = [Vector((-.17, -.08, 1.47)), Vector((-.12, -.15, 1.33)), Vector((0, -.175, 1.24)), Vector((.12, -.15, 1.33)), Vector((.17, -.08, 1.47))]
-    pts = catmull(ch, 8)
-    for i, p in enumerate(pts):
-        k.lathe(ball(.011, 4), M_['gold'], loc=tuple(p), n=8)
-    pc = Vector((0, -.18, 1.17))
+    ch = [robe_pt(math.radians(-60), 1.4, .07), robe_pt(math.radians(-20), 1.27, .05), Vector((.16, front_y(.16, 1.18) - .02, 1.18)),
+          robe_pt(math.radians(35), 1.3, .05), robe_pt(math.radians(62), 1.41, .08)]
+    for p in catmull(ch, 9):
+        k.lathe(ball(.012, 4), M_['gold'], loc=tuple(p), n=8)
+    pc = Vector((.165, front_y(.165, 1.12) - .035, 1.12))
     k.lathe([(0, -.05), (.012, -.048), (.028, -.03), (.03, -.02), (.026, .025), (.03, .03), (.018, .045), (.006, .06), (0, .066)], M_['gold'], loc=tuple(pc), n=6, smooth=False)
     k.lathe(ball(.017, 5), M_['gem'], loc=tuple(pc + Vector((0, -.004, .002))), n=10)
-    o = k.build('Chain of office'); o.parent = root
-    parts.append(o)
-    # --- the neck and the head (a little turned toward the light, chin up: he was casting when the frost took him)
-    hc = Vector((0.0, -.015, 1.695))
-    V, F = tube([Vector((0, .0, 1.5)), Vector((0, -.008, 1.6)), hc + Vector((0, .01, -.06))], [.058, .052, .05], 16)
-    parts.append(obj('Headmaster neck', V, F, M_['skin'], sub=1, parent=root))
-    tilt = Matrix.Rotation(math.radians(-7), 4, 'X') @ Matrix.Rotation(math.radians(9), 4, 'Z')   # chin up a little, turned to his wand
-    def face(d):
-        # d: unit direction in head space (x right, -y front, z up). Returns the radius scale.
-        fr = max(0.0, -d.y); u, v = d.x, d.z
-        s = 1.0
-        if v < 0: s *= 1 - .16 * (-v) * (1 - fr * .3) * abs(u) * 2          # the jaw narrows
-        s += .07 * fr ** 3 * g(v - .3, .1)                                       # brow
-        s -= .06 * fr ** 2 * (g(u - .36, .14) + g(u + .36, .14)) * g(v - .13, .12)   # eye sockets
-        s += .2 * fr ** 4 * g(u, .1) * g(v + .06, .17) * (1 + .7 * g(v + .19, .07))   # the nose, down to its tip
-        s -= .03 * fr ** 4 * g(u, .25) * g(v + .33, .05)                       # under the nose
-        s += .05 * fr ** 2 * (g(u - .55, .15) + g(u + .55, .15)) * g(v + .02, .12)   # cheekbones
-        s += .04 * fr ** 4 * g(u, .2) * g(v + .62, .12)                          # chin
-        return s
-    RX, RY, RZ = .087, .1, .118
-    V, F = blob(Vector((0, 0, 0)), RX, RY, RZ, 96, 64, face)
-    T = Matrix.Translation(hc) @ tilt
-    head = obj('Headmaster head', [tuple(T @ Vector(v)) for v in V], F, M_['skin'], sub=1, parent=root)
-    parts.append(head)
-    def surf(u, v, out=0.0):
-        """A point on the face, by direction in head space, pushed out by `out` metres (in world, before the parent)."""
-        d = Vector((u, -math.sqrt(max(0.0, 1 - u * u - v * v)), v)).normalized()
-        p = Vector((d.x * RX, d.y * RY, d.z * RZ)) * face(d)
-        return T @ (p + d * out)
-    # eyes, set in their sockets; brows, bushy and silver
-    k = Kit()
-    for sx in (-1, 1):
-        e = surf(.36 * sx, .14, -.01)
-        k.lathe(ball(.0108, 6), M_['white'], loc=tuple(e), n=12)
-        k.lathe(ball(.0069, 4), M_['eye'], loc=tuple(e + (T.to_3x3() @ Vector((0, -.0072, 0)))), n=10)
-    o = k.build('Headmaster eyes'); o.parent = root; parts.append(o)
-    for sx in (-1, 1):
-        bp = [surf(.14 * sx, .3, .004), surf(.36 * sx, .33, .008), surf(.56 * sx, .29, .006)]
-        V, F = tube(catmull(bp, 4), [.009, .012, .013, .012, .011, .01, .009, .008, .006], 8)
-        parts.append(obj(f'Headmaster brow {sx}', V, F, M_['hair'], sub=1, parent=root))
-    # ears, mostly under the hair
-    for sx in (-1, 1):
-        V, F = blob(Vector((0, 0, 0)), .012, .028, .034, 12, 8)
-        o = obj(f'Headmaster ear {sx}', [tuple(T @ (Vector(v) + Vector((RX * .98 * sx, .005, .0)))) for v in V], F, M_['skin'], sub=1, parent=root)
-        parts.append(o)
-    # the beard: hugging the jaw from ear to ear, then down to a neat point on the chest; and the moustache
-    secs = []
-    for j in range(9):
-        row = []
-        for i in range(21):
-            u = -.8 + 1.6 * i / 20
-            vt = -.46 + .3 * abs(u / .8) ** 1.5      # the top edge: under the mouth, higher toward the cheeks
-            v = vt + (-.93 - vt) * j / 8                # down the face to the chin
-            uu = u * math.sqrt(max(.0, 1 - v * v)) * .98
-            row.append(surf(uu, v, .006 + .009 * (1 - abs(u))))
-        secs.append(row)
-    # below the chin: taper to a point
-    chin = surf(0, -.9, .02)
-    tipz = chin + Vector((0, -.025, -.13))
-    rows = [r for r in secs if all(p is not None for p in r)]
-    for k_ in range(1, 4):
-        t = k_ / 3
-        last = rows[-1]
-        c = sum(last, Vector()) / len(last)
-        rows.append([c.lerp(p, 1 - t * .9) + (tipz - c) * t * .9 + Vector((0, -.01 * t, 0)) for p in last])
-    V, F = loft(rows, False)
-    o = obj('Headmaster beard', V, F, M_['hair'], sub=2, solid=.02, parent=root)
-    parts.append(o)
-    for sx in (-1, 1):
-        mp = [surf(.02 * sx, -.38, .012), surf(.2 * sx, -.42, .014), surf(.36 * sx, -.55, .012), surf(.42 * sx, -.68, .008)]
-        V, F = tube(catmull(mp, 4), [.007, .01, .011, .011, .01, .009, .008, .007, .006, .004, .003, .002, .002], 8)
-        parts.append(obj(f'Headmaster moustache {sx}', V, F, M_['hair'], sub=1, parent=root))
-    # the hair: swept back from a high forehead, over the top, down the back to the collar
-    def hair_warp(d):
-        return face(d) * 1.0
-    Vh, Fh = blob(Vector((0, 0, 0)), RX * 1.07, RY * 1.07, RZ * 1.07, 64, 44, hair_warp)
-    keep = []
-    for f in Fh:
-        c = sum((Vector(Vh[i]) for i in f), Vector()) / len(f)
-        d = Vector((c.x / RX, c.y / RY, c.z / RZ)).normalized()
-        front = -d.y
-        # off the face; above the ears at the sides; all of the back
-        if d.z > .5 - .22 * (1 - front) or (front < -.12 and d.z > -.45) or front < -.3:
-            keep.append(f)
-    used = sorted({i for f in keep for i in f}); idx = {i: n for n, i in enumerate(used)}
-    Vh2 = [tuple(T @ (Vector(Vh[i]) + Vector((0, .004, .012)))) for i in used]
-    Fh2 = [tuple(idx[i] for i in f) for f in keep]
-    o = obj('Headmaster hair', Vh2, Fh2, M_['hair'], sub=1, solid=.014, parent=root)
-    parts.append(o)
-    # the back of the hair falls to the collar
-    secs = []
-    for j in range(6):
-        t = j / 5
-        z = hc.z - .02 - .2 * t
-        row = []
-        for i in range(17):
-            a = math.radians(-55 + 110 * i / 16)
-            rx_, ry_ = RX * (1.05 - .1 * t), RY * (1.0 - .05 * t)
-            row.append(Vector((hc.x + rx_ * math.sin(a), hc.y + .02 + ry_ * math.cos(a), z)))
-        secs.append(row)
-    V, F = loft(secs, False)
-    parts.append(obj('Headmaster hair fall', V, F, M_['hair'], sub=1, solid=.02, parent=root))
-    # --- his right arm, raised, the wand held high and a little forward
-    sh = Vector((.2, -.01, 1.42)); el = Vector((.4, -.13, 1.58)); wr = Vector((.43, -.24, 1.9))
-    pts = catmull([sh, sh.lerp(el, .5) + Vector((.02, 0, -.02)), el, el.lerp(wr, .5) + Vector((.02, 0, 0)), wr], 5)
-    rad = [.058 + .016 * (i / (len(pts) - 1)) ** 2 for i in range(len(pts))]
-    V, F = tube(pts, rad, 16, True, False)
-    parts.append(obj('Headmaster sleeve', V, F, M_['robe'], sub=1, parent=root))
-    # a fold of sleeve hanging from the forearm (it has slipped down toward the elbow), and a gold cuff
-    V, F = tube([wr - (wr - el).normalized() * .03, wr + (wr - el).normalized() * .004], [.077, .075], 16)
-    parts.append(obj('Headmaster cuff', V, F, M_['gold'], sub=1, parent=root))
-    # the hand: a fist round the wand, the thumb along it
-    ax = (wr - el).normalized()
-    hcn = wr + ax * .055
-    V, F = blob(Vector((0, 0, 0)), .031, .037, .042, 16, 12)
-    R_ = ax.to_track_quat('Z', 'Y').to_matrix().to_4x4()
-    parts.append(obj('Headmaster hand', [tuple(Matrix.Translation(hcn) @ R_ @ Vector(v)) for v in V], F, M_['skin'], sub=1, parent=root))
-    for i in range(4):                                  # knuckles
-        p = hcn + R_.to_3x3() @ Vector((-.019 + .013 * i, -.031, .008 + .003 * i))
-        V, F = blob(p, .009, .01, .01, 8, 6)
-        parts.append(obj(f'Headmaster knuckle {i}', V, F, M_['skin'], sub=0, parent=root))
-    # the wand: dark wood, a gold ring at the grip, pointing up and a little forward
-    wd = Vector((.12, -.3, 1.0)).normalized()
-    w0 = hcn - wd * .07; w1 = hcn + wd * .36
-    V, F = tube([w0, hcn, w1], [.011, .009, .0035], 10)
-    parts.append(obj('Headmaster wand', V, F, M_['wand'], sub=0, parent=root))
-    V, F = tube([hcn + wd * .045, hcn + wd * .055], [.0115, .0115], 10)
-    parts.append(obj('Wand ring', V, F, M_['gold'], sub=0, parent=root))
-    V, F = blob(w1, .012, .012, .012, 10, 8)
-    tip = obj('Wand tip', V, F, M_['tip'], sub=0, parent=root)
-    tip.visible_shadow = False
-    parts.append(tip)
+    part(k.build('Headmaster chain'), 'breath')
     # --- shoes peeking from under the robe
     for sx in (-1, 1):
-        V, F = blob(Vector((.09 * sx, -.31, .025)), .045, .1, .028, 12, 8)
-        parts.append(obj(f'Headmaster shoe {sx}', V, F, mat('Shoe leather', (.02, .012, .008), .35, coat=.4), sub=1, parent=root))
-    info = {'head': at(hc + Vector((0, -.06, .0))), 'tip': at(w1), 'top': at((0, 0, 1.86)), 'feet': at((0, 0, 0)),
-            'gem': at(pc), 'tipmat': M_['tip'], 'gemmat': M_['gem'], 'root': root}
+        V, F = blob(Vector((.12 * sx, -.42, .03)), .055, .1, .032, 14, 10)
+        part(obj(f'Headmaster shoe {sx}', V, F, M_['shoe'], sub=1))
+    for o, _ in parts: o.location = (0, 0, 0)
+    info = {'head': at_(base, HC + Vector((0, -.06, .0))), 'tip': at_(base, w1), 'top': at_(base, Vector((0, 0, 1.8))), 'feet': at_(base, Vector((0, 0, 0))),
+            'gem': at_(base, pc), 'tipmat': M_['tip'], 'gemmat': M_['gem'], 'root': root, 'parts': parts, 'lids': lids,
+            'elbows': {'left': ER, 'right': EL}}
     return info
+
+def at_(base, v): return Vector(v) + Vector(base)
+
+def _disc(r, n, h):
+    """A shallow cone facing +z, radius r, its middle raised by h (an iris or a pupil laid on the eye)."""
+    V = [(0, 0, h)] + [(r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n), 0) for i in range(n)]
+    F = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)]
+    return V, F
+
+# ---------- breathing, the cloth stirring, a blink: a seamless loop of LOOP frames ----------
+LOOP = 150                                          # five seconds at 30 a second
+WIND = Vector((.3, -1.0, .12)).normalized()         # the draught from the broken window behind him
+def _wave(weight, k, amp, side=.55, wind=WIND):
+    W = np.array(wind); X = np.array((1.0, 0, 0))
+    def A(co):
+        w = weight(co) * amp; p = co @ np.array(k)
+        return w[:, None] * (np.sin(p)[:, None] * W + side * np.sin(p + 1.3)[:, None] * X)
+    def B(co):
+        w = weight(co) * amp; p = co @ np.array(k)
+        return w[:, None] * (np.cos(p)[:, None] * W + side * np.cos(p + 1.3)[:, None] * X)
+    return A, B
+
+def f_breath(co):
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    d = np.zeros_like(co)
+    d[:, 2] = .011 * smoothstep(.95, 1.34, z)
+    d[:, 1] -= .007 * np.exp(-((z - 1.17) / .13) ** 2) * np.clip(-(y + .02) / .25, 0, 1)
+    d[:, 0] += .004 * np.sign(x) * np.exp(-((z - 1.27) / .1) ** 2) * np.clip(np.abs(x) / .3, 0, 1)
+    return d
+
+def animate_figure(hm):
+    elbows = hm['elbows']
+    waves = {
+        'robe': _wave(lambda co: np.clip((1.05 - co[:, 2]) / 1.05, 0, 1) ** 1.6, (5.5, 2.0, 3.2), .016),
+        'mantle': _wave(lambda co: np.clip((1.2 - co[:, 2]) / 1.2, 0, 1) ** 1.4, (5.0, 2.5, 2.6), .024),
+        'beard': _wave(lambda co: np.clip((1.4 - co[:, 2]) / .42, 0, 1) ** 1.3, (9.0, 0.0, 4.0), .017, .8, Vector((.6, -.8, .05)).normalized()),
+    }
+    for nm in ('left', 'right'):
+        E_ = np.array(elbows[nm])
+        waves['sleeve_' + nm] = _wave(lambda co, E_=E_: np.clip((E_[2] - co[:, 2]) / .3, 0, 1) * np.clip(np.linalg.norm(co - E_, axis=1) / .2, 0, 1),
+                                      (7.0, 3.0, 5.0), .02)
+    u = np.arange(LOOP) / LOOP
+    vals = {
+        'breath': .5 - .5 * np.cos(2 * np.pi * u),
+        'A': np.sin(2 * np.pi * 2 * u), 'B': np.cos(2 * np.pi * 2 * u),
+        'bA': np.sin(2 * np.pi * u + .7), 'bB': np.cos(2 * np.pi * u + .7),
+        'blink': np.zeros(LOOP),
+    }
+    for f, v in zip(range(92, 100), (.35, .8, 1.0, 1.0, .85, .55, .25, .08)): vals['blink'][f - 1] = v
+    for o, kinds in hm['parts']:
+        fields = {}
+        if 'breath' in kinds: fields['breath'] = f_breath
+        for kd in kinds:
+            if kd in waves:
+                A, B = waves[kd]
+                fields[kd + ' A'] = A; fields[kd + ' B'] = B
+        if 'blink' in kinds:
+            e = np.array(o['eye']); ax = Vector(o['axis'])
+            R3 = np.array(Matrix.Rotation(math.radians(50), 3, ax))
+            fields['blink'] = lambda co, e=e, R3=R3: (co - e) @ R3.T + e - co
+        if not fields: continue
+        keys = shape_keys(o, fields)
+        for name, kb in keys.items():
+            if name == 'breath': v = vals['breath']
+            elif name == 'blink': v = vals['blink']
+            elif name.startswith('beard'): v = vals['bA'] if name.endswith('A') else vals['bB']
+            else: v = vals['A'] if name.endswith('A') else vals['B']
+            key_loop(kb, 'value', v)
 
 # ---------- the pillar of ice ----------
 def ice_material():
@@ -553,19 +712,124 @@ def burst_window():
                 o.rotation_euler = (0, 0, math.radians(sgn * rr.uniform(64, 96)))
 
 def drag_lantern():
-    """The Lantern, torn down on its chain: it hangs dark at the foot of the dais, a little askew."""
+    """The Lantern, torn down: it lies on its side at the foot of the dais, its crown up on the dais edge, the chain
+    it fell on in a heap beside it, broken glass about it."""
     lo = bpy.data.objects['The Lantern']
-    lo.location = LAN; lo.rotation_euler = (math.radians(4), math.radians(-7), math.radians(12))
-    ch = bpy.data.objects.get('Lantern chain')
-    if ch: bpy.data.objects.remove(ch, do_unlink=True)
-    # its chain runs straight up into the dark of the roof, where it caught on a beam
+    for nm in ('Lantern chain',):
+        ch = bpy.data.objects.get(nm)
+        if ch: bpy.data.objects.remove(ch, do_unlink=True)
+    lo.scale = (LAN_SCALE,) * 3
+    axis = Vector((-.62, .7, .36)).normalized()                      # its crown end, up and back toward the dais
+    lo.rotation_mode = 'QUATERNION'
+    lo.rotation_quaternion = axis.to_track_quat('Z', 'Y') @ Quaternion((0, 0, 1), math.radians(18))
+    lo.location = LAN0
+    def ground(x, y): return 0.0 if y < DAIS_Y - .5 else (DAIS_Z / 2 if y < DAIS_Y else DAIS_Z)
+    bpy.context.view_layer.update()
+    mw = lo.matrix_world
+    lift = max(ground(w.x, w.y) - w.z for w in (mw @ v.co for v in lo.data.vertices))
+    lo.location.z += lift - .015
+    bpy.context.view_layer.update()
+    flame = lo.matrix_world.translation.copy()
+    ring = lo.matrix_world @ Vector((0, 0, 1.43))
+    # the chain: from the ring up over the dais edge and into a heap
+    pts = [ring, Vector((ring.x - .15, max(ring.y, DAIS_Y + .15), DAIS_Z + .03)), Vector((-2.75, 18.75, DAIS_Z + .03)), Vector((-3.25, 19.05, DAIS_Z + .03))]
+    for k_ in range(14):                                               # the heap: a loose spiral, rising a little
+        a = k_ * .9; r = .3 - .015 * k_
+        pts.append(Vector((-3.0 + r * math.cos(a), 19.25 + r * math.sin(a), DAIS_Z + .03 + .012 * k_)))
+    path = catmull(pts, 10)
     k = Kit(); rv, rf = torus_geo(.07, .018, 10, 5, 1.0)
-    z = LAN.z + LANTERN_SCALE * 1.52; i = 0
-    while z < 17.6:
-        k.add(rv, rf, MAT['iron'], TRS((LAN.x, LAN.y, z), (math.pi / 2, 0, (i % 2) * math.pi / 2), (1, 1.7, 1)), True)
-        z += .19; i += 1
+    acc, last, i = 0.0, path[0], 0
+    for p in path[1:]:
+        acc += (p - last).length; last = p
+        if acc < .15: continue
+        acc = 0.0
+        q = p.copy(); q.z = max(q.z, ground(q.x, q.y) + .016)
+        t = (p - path[max(0, path.index(p) - 1)]).normalized()
+        sd = t.cross(Vector((0, 0, 1))).normalized(); up = sd.cross(t).normalized()
+        cols = (sd, t, up) if i % 2 == 0 else (up, t, sd)
+        Mx = Matrix((cols[0], cols[1], cols[2])).transposed().to_4x4()
+        k.add(rv, rf, MAT['iron'], Matrix.Translation(q) @ Mx @ Matrix.Diagonal((.8, .8 * 1.7, .8, 1)), True)
+        i += 1
     k.build('Lantern chain')
-    return lo
+    # broken glass about it
+    gl = mat('Broken glass', (.8, .85, .9), .04, transmission=1.0, coat=.5)
+    rr = random.Random(12)
+    for j in range(16):
+        a = rr.uniform(0, 2 * math.pi); r = rr.uniform(.6, 1.4)
+        c = Vector((flame.x + r * math.cos(a) * 1.1, flame.y + r * math.sin(a) * .7, 0))
+        c.z = ground(c.x, c.y) + .004
+        s_ = rr.uniform(.03, .08)
+        V = [tuple(c + Vector((s_ * math.cos(b), s_ * math.sin(b) * rr.uniform(.4, 1), rr.uniform(0, .006)))) for b in (rr.uniform(0, 2), rr.uniform(2, 4), rr.uniform(4, 6.2))]
+        o = obj(f'Glass shard {j}', V, [(0, 1, 2)], gl, smooth_=False)
+        modifier(o, 'SOLIDIFY', thickness=.004)
+    return lo, flame
+
+# ---------- snow, falling in a seamless loop (Geometry Nodes, driven by the frame) ----------
+def snow(name, box, n, cycles, sway, size, seed, m_, fade=(.8, .8, .8)):
+    """n flakes in box (x0, x1, y0, y1, z0, z1). Each loop of LOOP frames every flake travels a whole number of box
+    lengths (cycles: x, y, z, may be negative) and wraps round, so frame LOOP + 1 is frame 1. Flakes shrink to nothing
+    near the box's faces they enter and leave by, so none pops in or out."""
+    x0, x1, y0, y1, z0, z1 = box
+    rng = np.random.default_rng(seed)
+    pts = np.column_stack([rng.uniform(x0, x1, n), rng.uniform(y0, y1, n), rng.uniform(z0, z1, n)])
+    me = bpy.data.meshes.new(name); me.from_pydata(pts.tolist(), [], []); me.update()
+    o = bpy.data.objects.new(name, me); link(o)
+    ng = bpy.data.node_groups.new(name, 'GeometryNodeTree')
+    try: ng.is_modifier = True
+    except Exception: pass
+    ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+    ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    nn, ln = ng.nodes.new, ng.links.new
+    gi, go = nn('NodeGroupInput'), nn('NodeGroupOutput')
+    def mth(op, a, b=None, c=None):
+        m = nn('ShaderNodeMath'); m.operation = op
+        for i, v in enumerate((a, b, c)):
+            if v is None: continue
+            if isinstance(v, (int, float)): m.inputs[i].default_value = float(v)
+            else: ln(v, m.inputs[i])
+        return m.outputs[0]
+    def rnd(sd):
+        r = nn('FunctionNodeRandomValue'); r.data_type = 'FLOAT'; r.inputs['Seed'].default_value = sd
+        return [x for x in r.outputs if x.type == 'VALUE'][0]
+    pos = nn('GeometryNodeInputPosition'); sep = nn('ShaderNodeSeparateXYZ'); ln(pos.outputs[0], sep.inputs[0])
+    tm = nn('GeometryNodeInputSceneTime')
+    u = mth('DIVIDE', mth('SUBTRACT', tm.outputs['Frame'], 1.0), float(LOOP))
+    phase = rnd(seed + 1)
+    axes = []
+    for ax, lo_, hi_, cy_ in (('X', x0, x1, cycles[0]), ('Y', y0, y1, cycles[1]), ('Z', z0, z1, cycles[2])):
+        v = sep.outputs[ax]
+        if cy_: v = mth('WRAP', mth('ADD', v, mth('MULTIPLY', u, (hi_ - lo_) * cy_)), hi_, lo_)
+        axes.append(v)
+    # a little sway, twice a loop, each flake in its own time
+    sw = mth('MULTIPLY', mth('SINE', mth('MULTIPLY', mth('ADD', mth('MULTIPLY', u, 2.0), phase), 2 * math.pi)), sway)
+    cw = mth('MULTIPLY', mth('COSINE', mth('MULTIPLY', mth('ADD', mth('MULTIPLY', u, 2.0), phase), 2 * math.pi)), sway * .6)
+    axes[0] = mth('ADD', axes[0], sw); axes[1] = mth('ADD', axes[1], cw)
+    cb = nn('ShaderNodeCombineXYZ')
+    for i in range(3): ln(axes[i], cb.inputs[i])
+    sp = nn('GeometryNodeSetPosition'); ln(gi.outputs[0], sp.inputs['Geometry']); ln(cb.outputs[0], sp.inputs['Position'])
+    ico = nn('GeometryNodeMeshIcoSphere'); ico.inputs['Radius'].default_value = 1.0; ico.inputs['Subdivisions'].default_value = 1
+    sm = nn('GeometryNodeSetMaterial'); ln(ico.outputs['Mesh'], sm.inputs['Geometry']); sm.inputs['Material'].default_value = m_
+    inst = nn('GeometryNodeInstanceOnPoints'); ln(sp.outputs[0], inst.inputs['Points']); ln(sm.outputs[0], inst.inputs['Instance'])
+    sc = mth('ADD', size[0], mth('MULTIPLY', rnd(seed + 2), size[1] - size[0]))
+    for i, (lo_, hi_, cy_, f) in enumerate(((x0, x1, cycles[0], fade[0]), (y0, y1, cycles[1], fade[1]), (z0, z1, cycles[2], fade[2]))):
+        if not cy_: continue
+        v = axes[i]
+        a_ = mth('MINIMUM', mth('DIVIDE', mth('SUBTRACT', v, lo_), f), mth('DIVIDE', mth('SUBTRACT', hi_, v), f))
+        sc = mth('MULTIPLY', sc, mth('MINIMUM', mth('MAXIMUM', a_, 0.0), 1.0))
+    ln(sc, inst.inputs['Scale'])
+    ln(inst.outputs[0], go.inputs[0])
+    md = o.modifiers.new('snow', 'NODES'); md.node_group = ng
+    o.visible_shadow = False
+    return o
+
+def snowfall():
+    m_ = mat('Snowflake', (.9, .93, 1.0), .6, emission=(.7, .8, 1.0), emission_strength=float(A.get('flake_glow', .5)))
+    return [
+        # the blizzard outside the burst window, driving across it
+        snow('Snow outside', (-6.0, 6.0, YE + 1.0, YE + 9.0, .5, 15.0), 3200, (1, 0, -2), .25, (.012, .026), 3, m_),
+        # flurries blown in through it, drifting down the hall toward the player
+        snow('Snow in the hall', (-3.6, 3.6, 12.5, YE - .3, 0.0, 8.5), 650, (0, -1, -1), .18, (.0035, .008), 5, m_, fade=(.8, 1.6, 1.0)),
+    ]
 
 # ---------- the looks ----------
 def emission_strength(m, v):
@@ -644,6 +908,47 @@ def set_look(look, hm, ice, melt, extra):
     extra['lantern'].data.energy = 260.0 if look == 'dawn' else 0.0
     for o in ice: o.hide_render = look not in ('ice-moon', 'ice-wand')
     for o in melt: o.hide_render = look in ('ice-moon', 'ice-wand')
+    for nm, lv in extra['rims'].items():                    # lights on the figure alone (light linking): rims and a face fill
+        lv[0].data.energy = lv[1].get(look, 0.0)
+    for o in extra['snow']: o.hide_render = look == 'dawn'
+
+def flicker(u):
+    return 1 + .1 * np.sin(2 * np.pi * 3 * u) + .07 * np.sin(2 * np.pi * 7 * u + 1) + .05 * np.sin(2 * np.pi * 13 * u + 2) + .03 * np.sin(2 * np.pi * 23 * u + .5)
+
+def loop_lights(hm, extra, on):
+    """The free look's wand-light flickers through the loop; the stills keep it steady."""
+    tl = extra['tip'].data; em = hm['tipmat'].node_tree.nodes['Emission'].inputs['Strength']
+    if on:
+        u = np.arange(LOOP) / LOOP
+        key_loop(tl, 'energy', tl.energy * flicker(u))
+        key_loop(em, 'default_value', em.default_value * flicker(u + .01))
+    else:
+        tl.animation_data_clear(); hm['tipmat'].node_tree.animation_data_clear()
+
+def figure_lights(hm):
+    coll = bpy.data.collections.new('Headmaster figure')
+    for o, _ in hm['parts']: coll.objects.link(o)
+    base = HM
+    def lt(name, off, tgt, size, col, levels):
+        o = area_light(name, tuple(base + Vector(off)), tuple(base + Vector(tgt)), 0.0, col, size)
+        o.visible_camera = o.visible_glossy = o.visible_transmission = o.visible_volume_scatter = False
+        try: o.light_linking.receiver_collection = coll
+        except Exception as e: print('no light linking', e)
+        return o, levels
+    return {'rim left': lt('Figure rim left', (-1.25, 1.7, 2.75), (0, 0, 1.5), .9, (.6, .72, 1.0), {'free': 45.0, 'dawn': 30.0, 'ice-wand': 6.0}),
+            'rim right': lt('Figure rim right', (1.35, 1.5, 2.3), (0, 0, 1.45), .9, (.62, .74, 1.0), {'free': 32.0, 'dawn': 22.0, 'ice-wand': 4.0}),
+            'face': lt('Figure face fill', (-.7, -1.8, 1.95), (0, -.1, 1.6), .7, (1.0, .82, .62), {'free': 5.0, 'dawn': 3.0})}
+
+def sway_casements():
+    """The flung-open casements knock a little in the wind."""
+    u = np.arange(LOOP) / LOOP
+    for i, o in enumerate(o for o in bpy.data.objects if o.name.startswith('Casement ')):
+        z0 = o.rotation_euler.z
+        vals = z0 + math.radians(1.6) * np.sin(2 * np.pi * (u + i * .137)) + math.radians(.6) * np.sin(2 * np.pi * (3 * u + i * .29))
+        for f, v in enumerate(vals):
+            o.rotation_euler.z = float(v); o.keyframe_insert('rotation_euler', index=2, frame=f + 1)
+        for fc in _fcurves(o.animation_data.action):
+            for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
 
 def screen(cam, p):
     from bpy_extras.object_utils import world_to_camera_view
@@ -660,20 +965,33 @@ def box_on_screen(cam, objs):
 
 # ---------- the Headmaster alone, for trying his look ----------
 def figure_only():
+    """A studio: frame 1 full length from the hall camera's side, 2 his face, 3 three-quarters, 76 full length at the
+    top of a breath with the cloth stirred, 95 his face mid-blink."""
     S.render.film_transparent = False
     S.world.node_tree.nodes['Background'].inputs[0].default_value = (.02, .025, .04, 1)
     hm = headmaster(Vector((0, 0, 0)))
+    animate_figure(hm)
     emission_strength(hm['tipmat'], 30.0)
     mesh_from('Floor', [(-4, -4, 0), (4, -4, 0), (4, 4, 0), (-4, 4, 0)], [(0, 1, 2, 3)]).data.materials.append(mat('Floor', (.08, .07, .06), .6))
     if A.get('ice'): ice_pillar(Vector((0, 0, 0)))
-    area_light('Key', (-2.2, -3.0, 3.0), (0, 0, 1.4), 500, (1.0, .85, .65), 2.0)
-    area_light('Rim', (1.8, 2.6, 2.6), (0, 0, 1.6), 600, (.55, .68, 1.0), 1.4)
+    area_light('Key', (-2.2, -3.0, 3.0), (0, 0, 1.4), 520, (1.0, .82, .6), 2.0)
+    area_light('Rim', (1.8, 2.6, 2.6), (0, 0, 1.6), 700, (.55, .68, 1.0), 1.4)
+    area_light('Rim 2', (-2.0, 2.2, 2.4), (0, 0, 1.5), 450, (.6, .7, 1.0), 1.2)
     area_light('Fill', (2.5, -2.5, 1.0), (0, 0, 1.2), 90, (.75, .82, 1.0), 3.0)
-    cam = camera((0.35, -4.2, 1.45), (0.1, 0, 1.25), lens=50)
-    if A.get('close'): cam = camera((0.15, -1.3, 1.72), (0.05, 0, 1.68), lens=50)
+    point_light('Wand light', tuple(hm['tip'] + Vector((0, -.05, .02))), 12.0, (1.0, .84, .6), .03)
+    cam = camera((0.0, -4.6, 1.4), (0.05, 0, 1.15), lens=45)
+    shots = {1: ((.05, -4.6, 1.4), (.05, 0, 1.15), 45), 2: ((.1, -1.25, 1.66), (.0, -.1, 1.6), 55), 3: ((2.3, -3.2, 1.6), (0, 0, 1.2), 45),
+             76: ((.05, -4.6, 1.4), (.05, 0, 1.15), 45), 95: ((.1, -1.25, 1.66), (.0, -.1, 1.6), 55)}
+    for f, (loc, tgt, lens) in shots.items():
+        cam.location = loc; aim(cam, tgt); cam.data.lens = lens
+        cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_euler', frame=f); cam.data.keyframe_insert('lens', frame=f)
+    for idb in (cam, cam.data):
+        for fc in _fcurves(idb.animation_data.action):
+            for kp in fc.keyframe_points: kp.interpolation = 'CONSTANT'
     S.cycles.samples = 96
     S.view_settings.exposure = 0
-    finish('longnight-figure', (1, 1), (1200, 1200), preview_frame=1)
+    S.render.use_motion_blur = False
+    finish('longnight-figure', (1, 95), (1080, 1080), preview_frame=1)
 
 # ---------- the hall ----------
 def main():
@@ -685,9 +1003,11 @@ def main():
     S.camera = cam
     bpy.data.objects.remove(cam0, do_unlink=True)
     burst_window()
-    drag_lantern()
+    sway_casements()
+    lo, LAN = drag_lantern()
     snow_drifts()
     hm = headmaster(HM)
+    animate_figure(hm)
     ice, _ = ice_pillar(HM)
     melt = meltwater(HM)
     extra = {
@@ -699,32 +1019,41 @@ def main():
     }
     for o in extra.values(): o.visible_camera = False
     for k_ in ('player', 'player_near'): extra[k_].visible_volume_scatter = False
+    extra['rims'] = figure_lights(hm)
+    extra['snow'] = snowfall()
     H.haze_volume(float(A.get('air', .006)))
     H.post()
     remember()
     S.render.resolution_x, S.render.resolution_y = 1920, 1080
     S.render.resolution_percentage = 100
     S.frame_start = S.frame_end = 1
+    S.frame_set(1)
     S.cycles.samples = int(A.get('final_samples', 320))
+    S.cycles.seed = 7; S.cycles.use_animated_seed = False        # the same noise every frame: still things stay still
     bpy.context.view_layer.update()
+    fh = FLAME_H * LAN_SCALE / LANTERN_SCALE
     info = {'size': [1920, 1080], 'lantern': screen(cam, LAN),
-            'flame': round(screen(cam, LAN - Vector((0, 0, FLAME_H / 2)))[1] - screen(cam, LAN + Vector((0, 0, FLAME_H / 2)))[1], 4),
+            'flame': round(screen(cam, LAN - Vector((0, 0, fh / 2)))[1] - screen(cam, LAN + Vector((0, 0, fh / 2)))[1], 4),
             'head': screen(cam, hm['head']), 'tip': screen(cam, hm['tip']), 'top': screen(cam, hm['top']), 'feet': screen(cam, hm['feet']),
             'gem': screen(cam, hm['gem']), 'ice': box_on_screen(cam, ice[:1]), 'window': screen(cam, (0, YE + .5, 5.6)),
-            'figure': box_on_screen(cam, [o for o in bpy.data.objects if o.name.startswith('Headmaster') and o.type == 'MESH'])}
+            'figure': box_on_screen(cam, [o for o, _ in hm['parts'] if o.type == 'MESH']),
+            'loop': {'free': 'ln-free.webm', 'frames': LOOP, 'fps': 30}}
     print('JSON', info)
     if A.get('save'):
-        with open(os.path.join(HERE, '..', 'media', 'longnight.json'), 'w') as f: json.dump(info, f)
+        with open(os.path.join(HERE, '..', 'media', A.get('json', 'longnight.json')), 'w') as f: json.dump(info, f)
         bpy.ops.file.pack_all()
     looks = [A['look']] if A.get('look') else LOOKS
     for look in looks:
         set_look(look, hm, ice, melt, extra)
+        loop_lights(hm, extra, look == 'free')
+        S.frame_start, S.frame_end = 1, (LOOP if look == 'free' else 1)
         H.post()                                    # the haze's colour follows the look (cold in the dark, warm at dawn)
         S.view_settings.exposure = float(A.get('exposure', {'ice-moon': .35, 'ice-wand': .2, 'free': .25, 'dawn': 0.0}[look]))
         if A.get('save'):
             path = os.path.join(HERE, 'out', f'longnight-{look}.blend')
             bpy.ops.wm.save_as_mainfile(filepath=path, compress=True, copy=True)
             print('SAVED', path)
+        loop_lights(hm, extra, False)
 
 if ONLY == 'figure': figure_only()
 else: main()

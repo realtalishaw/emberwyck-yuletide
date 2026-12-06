@@ -22,6 +22,11 @@ Built and rendered in the cloud (see cloud.py), one piece at a time:
                  woods along its shores off to +X. Nothing stands within 330 m: the game draws the near ground.
   --piece pines  out/fly-pines.blend  512x1024, transparent, frames 1-4: four different snow-laden pines, each
                  alone, side-on at eye level (an orthographic camera), for camera-facing billboards.
+  --piece riders media/fly-rider.glb and media/fly-keeper.glb (students.py): the Galehoop students, smooth stylised
+                 figures (about 3.5 heads tall) on stylised brooms, about 7.5k triangles and 200 KB each, coloured by
+                 vertex colours; Robe and Scarf are left near-white for the game to dye. The build writes
+                 media/<name>.glb.json; decode its b64 into media/<name>.glb. out/fly-riders.blend previews both
+                 (frames 1-6: front, the keeper's face, the keeper at 6 m, the flyer from behind, side on, face).
 
 Everything is made in code. The runes are drawn into a small image (made-up runes, no real alphabet) that both
 carves the wood (bump) and lights the glow pass.
@@ -1387,8 +1392,9 @@ class Parts:
 def tris(o):
     o.data.calc_loop_triangles(); return len(o.data.loop_triangles)
 
-def export_glb(name, objs):
-    """Export objs as media/<name>.glb (carried home as base64 JSON), then swap them for the imported copy."""
+def export_glb(name, objs, colors=False):
+    """Export objs as media/<name>.glb (carried home as base64 JSON), then swap them for the imported copy.
+    colors: also write the meshes' vertex colours (COLOR_0), as the students in students.py use."""
     for o in bpy.context.scene.objects: o.select_set(False)
     for o in objs: o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
@@ -1397,7 +1403,13 @@ def export_glb(name, objs):
                 export_image_format='JPEG', export_image_quality=90, export_jpeg_quality=90, export_animations=False,
                 export_cameras=False, export_lights=False, export_extras=False, export_texcoords=True, export_normals=True,
                 export_tangents=False, export_materials='EXPORT')
-    ok = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
+    rna = bpy.ops.export_scene.gltf.get_rna_type().properties
+    ok = {p.identifier for p in rna}
+    if colors:
+        if 'export_vertex_color' in ok:
+            items = {i.identifier for i in rna['export_vertex_color'].enum_items}
+            want['export_vertex_color'] = 'ACTIVE' if 'ACTIVE' in items else 'MATERIAL'
+        want['export_colors'] = True; want['export_all_vertex_colors'] = False
     bpy.ops.export_scene.gltf(**{k: v for k, v in want.items() if k in ok})
     data = open(path, 'rb').read()
     md = os.path.join(HERE, '..', 'media'); os.makedirs(md, exist_ok=True)
@@ -1942,6 +1954,56 @@ def rider_scene():
     return preview_rig([((0, -5.0, 3.0), (0, .3, 2.4), 40), ((4.5, -7.5, 4.0), (0, .3, 2.4), 45), ((6.0, .4, 2.6), (0, .4, 2.5), 40),
                         ((.6, -2.6, 2.9), (0, .4, 2.5), 35), ((-2.2, 3.2, 2.8), (0, .5, 2.5), 35), ((0, -14.0, 4.0), (0, .3, 2.4), 50)])
 
+# ---------- the smooth students (students.py): the rival flyer and the keeper ----------
+def tint(objs, robe, scarf):
+    """Dye the Robe and Scarf materials as the game does (multiplying the vertex colours), for the previews."""
+    for o in objs:
+        if o.type != 'MESH': continue
+        for slot in o.material_slots:
+            m = slot.material
+            col = None if m is None else robe if m.name.startswith('Robe') else scarf if m.name.startswith('Scarf') else None
+            if col is None: continue
+            m = m.copy(); slot.material = m; nt = m.node_tree
+            p = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); bc = p.inputs['Base Color']
+            if bc.is_linked:
+                src = bc.links[0].from_socket
+                mx = nt.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'
+                mx.inputs[0].default_value = 1.0; mx.inputs[7].default_value = (*col, 1)
+                nt.links.new(src, mx.inputs[6]); nt.links.new(mx.outputs[2], bc)
+            else: bc.default_value = (*col, 1)
+
+def riders_scene():
+    """media/fly-rider.glb (the rival flyer, leaning into the dive) and media/fly-keeper.glb (sitting up, gloves
+    spread over the hoops), then a preview: the flyer dyed Quillmoor blue, the keeper Emberhart red."""
+    import students
+    reset()
+    md = os.path.join(HERE, '..', 'media'); info = {}
+    got = {}
+    for kind, name in (('flyer', 'fly-rider'), ('keeper', 'fly-keeper')):
+        mats = students.materials()
+        kit, top = students.student(kind)
+        o = kit.build('Keeper' if kind == 'keeper' else 'Rider', mats)
+        print('STUDENT', kind, 'triangles', tris(o), 'vertices', len(o.data.vertices), 'head top z', round(top, 3))
+        got[kind] = export_glb(name, [o], colors=True)
+        meshes = [g for g in got[kind] if g.type == 'MESH']
+        print('REIMPORT colours', [(g.name, [a.name for a in g.data.color_attributes]) for g in meshes])
+        info[name] = {'head_top_z': round(top, 3), 'tris': sum(tris(g) for g in meshes)}
+    with open(os.path.join(md, 'fly-students-info.json'), 'w') as f: json.dump(info, f)
+    tint(got['flyer'], lin('5b93f0'), lin('8fb8ff'))
+    tint(got['keeper'], lin('e2553f'), lin('ff8a70'))
+    for kind, x in (('flyer', -1.0), ('keeper', 1.0)):
+        rig = bpy.data.objects.new(kind, None); link(rig); rig.location = (x, 0, 2.2)
+        for g in got[kind]:
+            if g.parent is None: g.parent = rig
+    F_, K_ = Vector((-1.0, 0, 2.2)), Vector((1.0, 0, 2.2))
+    return preview_rig([((0, 4.2, 2.9), (0, 0, 2.45), 40),                                   # both, from the front
+                        (tuple(K_ + Vector((.25, 1.5, .55))), tuple(K_ + Vector((0, .1, .5))), 50),   # the keeper's face
+                        (tuple(K_ + Vector((0, 6.0, .3))), tuple(K_ + Vector((0, 0, .35))), 50),      # the keeper as you fly at him
+                        (tuple(F_ + Vector((.3, -3.2, 1.0))), tuple(F_ + Vector((0, 0, .3))), 45),    # the flyer from behind (the chase)
+                        (tuple(F_ + Vector((-2.4, .3, .5))), tuple(F_ + Vector((0, 0, .3))), 45),     # the flyer side on
+                        (tuple(F_ + Vector((.35, 1.4, .6))), tuple(F_ + Vector((0, .2, .45))), 50)],   # the flyer's face
+                       moon=3.4)
+
 # =====================================================================================================
 if PIECE in ('hands', 'runes'):
     n = hands_scene(runes=(PIECE == 'runes'))
@@ -1958,6 +2020,9 @@ elif PIECE == 'broom':
 elif PIECE == 'rider':
     n, size = rider_scene()
     finish('fly-rider', (1, n), size)
+elif PIECE == 'riders':
+    n, size = riders_scene()
+    finish('fly-riders', (1, n), size)
 elif PIECE == 'pines':
     pines_scene()
     finish('fly-pines', (1, len(PINES)), (512, 1024))

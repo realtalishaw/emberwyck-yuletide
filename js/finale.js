@@ -163,7 +163,18 @@ const LN = { size: [1920, 1080], lantern: [.31, .36], flame: .08, head: [.53, .5
 const finale = () => { const d = save.data; if (!d.finale || typeof d.finale !== 'object') d.finale = {}; return d.finale; };
 
 async function hallPlates(ctx, stage, names) {
-  const [N, ...imgs] = await Promise.all([notes('longnight.json'), ...names.map(n => picture(`ln-${n}.webp`, `film-full ln-plate ln-${n}`))]);
+  // the freed Headmaster is a living loop (breathing, beard and robe stirring, snow): a film where it can play,
+  // the still picture where it cannot (or where the player asked for less motion)
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const plate = async n => {
+    const cls = `film-full ln-plate ln-${n}`;
+    if (n === 'free' && !calm) {
+      const v = await film('ln-free', cls);
+      if (v) { v.loop = true; v.play().catch(() => {}); return v; }
+    }
+    return picture(`ln-${n}.webp`, cls);
+  };
+  const [N, ...imgs] = await Promise.all([notes('longnight.json'), ...names.map(plate)]);
   const out = { N: { ...LN, ...(N || {}) } };
   names.forEach((n, i) => { out[n] = imgs[i]; });
   // a plate that is missing: the hall in its hush, darkened, stands in for it (the scene still plays through)
