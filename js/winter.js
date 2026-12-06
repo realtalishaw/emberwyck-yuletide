@@ -167,13 +167,12 @@ const ROOMS = {
     for (const [a, b] of [[-3.7, -1.25], [-1.25, 1.25], [1.25, 3.7]]) k.garland([a, 2.75, -3.78], [b, 2.75, -3.78], { sag: .3, thick: .09, lights: 5 });
     k.snow({ min: [-3.6, 2.3, -3.6], max: [3.6, 4.1, 1], n: 90, size: .05, fall: .25, opacity: .5 });
   },
-  // The duelling hall: garlands from pillar to pillar and across the vault, two great trees at the far end.
+  // The duelling hall: garlands from pillar to pillar and across the vault, two great trees at the far end (no snow indoors).
   hall(k) {
     const zs = [-2, -6.5, -11, -15.5];
     for (const x of [-3.5, 3.5]) for (let i = 0; i < zs.length - 1; i++) k.garland([x, 5.3, zs[i]], [x, 5.3, zs[i + 1]], { sag: .75, thick: .13, lights: 6 });
     for (const z of [-4.25, -8.75, -13.25]) k.garland([-3.5, 6.7, z], [3.5, 6.7, z], { sag: 1.15, thick: .12, lights: 9, bows: false });
     for (const x of [-3.05, 3.05]) { k.tree([x, 0, -19.2], 5.8, { lights: 34, baubles: 26, tiers: 6 }); k.presents([x * .72, 0, -18.4], 5, .42); }
-    k.snow({ min: [-4.2, 3.2, -20], max: [4.2, 7.4, 0], n: 300, size: .08, fall: .4, opacity: .6 });
   },
   // The pitch, on a clear frosty night: the moon, stars, and snow streaming past as you fly.
   pitch(k, stage) {

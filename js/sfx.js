@@ -76,6 +76,10 @@ export const sfx = {
   stir() { noise(.25, { vol: .04, from: 500, to: 1100, q: 2 }); },
   boom() { noise(.6, { vol: .22, from: 300, to: 50, q: .5, type: 'lowpass' }); },
   dark() { tone(220, .9, { type: 'sawtooth', vol: .05, to: 55 }); },
+  // the advanced duelling spells
+  freeze() { noise(.6, { vol: .09, from: 5200, to: 1800, q: 3 }); tone(1480, .5, { vol: .03, to: 2400 }); tone(1975, .4, { vol: .02, at: .08 }); },
+  stun() { tone(880, .18, { type: 'square', vol: .04, to: 440 }); noise(.25, { vol: .1, from: 2600, to: 600, q: 1.2 }); },
+  wrack() { noise(.34, { vol: .05, from: 700, to: 180, q: 2.2 }); tone(82, .34, { type: 'sawtooth', vol: .035, to: 64 }); },
   warn() { tone(740, .12, { type: 'square', vol: .035 }); tone(740, .12, { type: 'square', vol: .035, at: .16 }); },
   tick() { tone(980, .06, { type: 'square', vol: .03 }); },
   gulp() { tone(240, .12, { vol: .08, to: 420 }); tone(260, .12, { vol: .08, to: 460, at: .16 }); },

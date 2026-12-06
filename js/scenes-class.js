@@ -8,6 +8,7 @@ import { SPELLS, CHARMS, medallion, fitPath, densify } from './gestures.js';
 import { hudTitle, setBackdrop, banner, choice, trace, makeCaster, floatText, castHelp, byMouse, voiceOver } from './ui.js';
 import { line, LINES } from './quillby.js';
 import { line as say } from './nettlewort.js';
+import { line as iw } from './ironwood.js';
 import { runDuel, bow, flashShield, POTIONS } from './duel.js';
 import { givePoints, classAward } from './school.js';
 
@@ -627,7 +628,7 @@ export async function duelUntilWon(ctx, who, cfg, lossLines) {
   let losses = 0;
   for (;;) {
     await bow(ctx);
-    const r = await runDuel(ctx, { ...cfg, potions: satchel(false) });
+    const r = await runDuel(ctx, { potions: satchel(false), ...cfg });
     if (r.won) return { ...r, losses };
     losses++;
     givePoints(-5, 'a lost duel');
@@ -645,39 +646,24 @@ async function dada(ctx) {
     const g = st.opp.group; st.opp.auto = false;
     tween(.5, k => { g.rotation.z = Math.sin(k * 12) * .5 * (1 - k); }).then(() => { st.opp.auto = true; });
   };
-  await ctx.say(I, [
-    'Welcome to the duelling hall. You will not see me in here — only my wand. In a duel, the wand is what you watch.',
-    'Rule one: before you learn to hit anything, you learn not to be hit.',
-  ]);
+  await ctx.say(I, [iw('welcome'), iw('rule-one')]);
   await teach(ctx, 'frostguard', () => flashShield(ctx), stats);
-  await ctx.say(I, ['A shield lasts only a moment, so timing is everything. Raise it just before a hex lands and you will knock your opponent off balance.', 'Now, your answer.']);
+  await ctx.say(I, [iw('shield-timing'), iw('answer')]);
   await teach(ctx, 'snowbolt', zap('snowbolt'), stats);
-  await ctx.say(I, [
-    'The proper way to duel: salute, bow, and only then begin. Anyone who skips the bow is a brawler, not a duellist.',
-    'My wand will glow before it strikes, and the ring above it shows how long you have. Block with Frostguard. Strike back with Snowbolt between my attacks.',
-    wand.mode === 'camera' ? 'Your potions are on your belt, bottom left — hold your wand over one to drink it.' : 'Your potions are on your belt, bottom left — click one to drink it.',
-  ]);
+  await ctx.say(I, [iw('bow'), iw('glow'), iw(wand.mode === 'camera' ? 'potions-wand' : 'potions-click')]);
   const base = { spells: knownSpells(['frostguard', 'snowbolt']), hints: true, reflect: false, shieldDur: 2.3, staggerDur: 3.2, dmg: { bolt: 14, fire: 18, rubble: 22 } };
   const results = [];
   results.push(await duelUntilWon(ctx, I, { ...base, oppName: 'Ironwood’s wand · first duel', oppHP: 60, phases: [{ below: 1, windup: 3.6, gap: [2.4, 3.6], attacks: { bolt: 1 }, shieldChance: 0 }] },
-    ['On your feet. Watch the ring above my wand, and slash straight down for Frostguard before it closes. Again.']));
-  await ctx.say(I, ['Good. One down. When you block perfectly, or turn my own spell against me, my wand staggers. That is your opening — and this is what you do with it.']);
+    [iw('lost-1')]));
+  await ctx.say(I, [iw('stagger')]);
   await teach(ctx, 'unmitten', zap('unmitten'), stats);
-  await ctx.say(I, [
-    'Unmitten only bites when your opponent is off balance. Use Snowbolt the rest of the time.',
-    'This time I will also throw fire. A shield only half stops it — but you know a charm for putting fires out, and countering a spell staggers me just as well as a perfect block.',
-    'I may raise a shield of my own, too. Do not waste spells on it.',
-  ]);
+  await ctx.say(I, [iw('unmitten'), iw('fire'), iw('my-shield')]);
   base.spells = knownSpells(['frostguard', 'snowbolt', 'unmitten']);
   results.push(await duelUntilWon(ctx, I, { ...base, oppName: 'Ironwood’s wand · second duel', oppHP: 85, phases: [{ below: 1, windup: 3.3, gap: [2.1, 3.2], attacks: { bolt: 3, fire: 2 }, shieldChance: .2 }] },
-    ['Fire wants water — the rolling wave. And remember your potions. Again.']));
-  await ctx.say(I, [
-    'Last one, and I will not be gentle. Everything Professor Quillby taught you has a use in here.',
-    'Darkness — light your wand. A sealing jinx on your attacks — unlock it. A stone dropped from the ceiling — catch it, and it goes straight back at me.',
-    'The hints will stay on for this duel. Out there, nobody will be whispering them to you.',
-  ]);
+    [iw('lost-2')]));
+  await ctx.say(I, [iw('last'), iw('counters'), iw('hints')]);
   results.push(await duelUntilWon(ctx, I, { ...base, staggerDur: 2.9, oppName: 'Ironwood’s wand · third duel', oppHP: 110, phases: [{ below: 1, windup: 3.0, gap: [1.8, 2.9], attacks: { bolt: 4, fire: 2, dark: 2, lock: 1.5, rubble: 2 }, shieldChance: .22 }] },
-    ['Read the glow, then answer it. Hex — shield. Fire — water. Shadow — light. Seal — unlock. Stone — lift. Again.']));
+    [iw('lost-3')]));
 
   const avgHp = results.reduce((s, r) => s + r.hp, 0) / results.length, losses = results.reduce((s, r) => s + r.losses, 0);
   const pct = clamp(Math.round(55 + avgHp * .5 - losses * 6 - stats.slips * 2), 45, 100);
@@ -685,7 +671,7 @@ async function dada(ctx) {
   save.data.done.dada = true; save.store();
   sfx.fanfare();
   classAward('dada', pct, { label: 'Defence' });
-  await ctx.say(I, [`Three duels won. Duelling and Defence: passed — ${gradeOf(pct)}.`, 'Finish every class and the Great Hall opens for the Yuletide Ball. Keep your wand close that night: the longest night of the year is not always a quiet one.']);
+  await ctx.say(I, [iw('won'), `Duelling and Defence: ${gradeOf(pct)}.`, iw('passed')]);
   ctx.go('hub');
 }
 

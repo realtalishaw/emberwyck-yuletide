@@ -51,6 +51,22 @@ export const SPELLS = {
     does: 'Knocks the wand from a staggered opponent’s mittens.', hint: 'Across, then sharply down.',
     path: [[0, 0], [1, 0], [1, 1]],
   },
+  // ---- advanced duelling (Advanced Defence). Not for live duels: they have no answer on the other side yet.
+  stillstrike: {
+    name: 'Stillstrike', say: 'STILL-strike', kind: 'duel', color: '#ffe36a',
+    does: 'Stuns your opponent where they stand, and breaks off whatever they were casting. A shield stops it.', hint: 'Thrust straight up, then a barb back down to the left.',
+    path: [[.5, 1], [.5, 0], [0, .4]],
+  },
+  rimebind: {
+    name: 'Rimebind', say: 'RIME-bind', kind: 'duel', color: '#a8f0ff',
+    does: 'Freezes your opponent in their tracks. A shield will not stop it; only fire melts it.', hint: 'An hourglass: down across, straight up, and down across again.',
+    path: [[0, 0], [1, 1], [1, 0], [0, 1]],
+  },
+  wrackthorn: {
+    name: 'Wrackthorn', say: 'RACK-thorn', kind: 'duel', color: '#d0306a',
+    does: 'A curse of thorns: pain and confusion for as long as you can hold it on them, and it bleeds you too. No shield stops it.', hint: 'A row of thorns: down, up, down, up, down.',
+    path: [[0, 0], [.25, 1], [.5, 0], [.75, 1], [1, 0]],
+  },
   // ---- advanced charms (Advanced Charms, and the Yuletide Ball's finale). `words` is what you say aloud;
   // the name is what the books call it. Rename a charm here and everything follows.
   glassveil: {
@@ -73,6 +89,7 @@ for (const [id, s] of Object.entries(SPELLS)) s.id = id;
 export const CHARMS = ['candelume', 'driftaloft', 'ribbonundo', 'hearthflare', 'thawsplash'];
 export const DEFENCE = ['frostguard', 'snowbolt', 'unmitten'];
 export const ADVANCED = ['glassveil', 'hithercall', 'lanternsight'];
+export const DUELLING = ['stillstrike', 'rimebind', 'wrackthorn'];
 
 // ---------- geometry ----------
 const d2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

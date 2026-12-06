@@ -18,3 +18,4 @@ __pycache__/
 audio/.elevenlabs-key
 audio/audition-*.mp3
 audio/sample-*.mp3
+audio/*-old/

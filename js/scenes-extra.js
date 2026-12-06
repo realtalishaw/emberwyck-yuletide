@@ -7,12 +7,13 @@ import { wand } from './tracker.js';
 import { sfx } from './sfx.js';
 import { hudTitle, setBackdrop, banner, choice, reach, voiceOver, floatText } from './ui.js';
 import { runDuel, bow } from './duel.js';
-import { combo, brew, ING, satchel, knownSpells, duelUntilWon } from './scenes-class.js';
+import { combo, brew, ING, satchel, knownSpells, duelUntilWon, teach } from './scenes-class.js';
 import { advCharms } from './advcharms-class.js';
 import { line as say } from './nettlewort.js';
 import { HOUSES, HOUSE_IDS, houseOf, givePoints, classAward } from './school.js';
 import { fly, startSteering, ringCourse, squallsFor, lane, broomView, broomPower } from './flight.js';
 import { line as gale } from './gale.js';
+import { line as iw } from './ironwood.js';
 
 const hexOf = css => parseInt(css.slice(1), 16);
 
@@ -315,30 +316,54 @@ export async function goldenhour(ctx, N = 'Professor Nettlewort') {
 // ====================================================================
 async function advDada(ctx) {
   setBackdrop(''); hudTitle('Advanced Defence · Professor Ironwood');
-  world.set('hall');
-  const I = 'Professor Ironwood';
-  await ctx.say(I, [
-    'Advanced Defence. I asked for you by name, so do not make me regret it.',
-    'Two duels. No hints: you read the glow yourself, and your spell book stays shut — names only, no shapes. From the second duel, strike my shield with a stunner and you will get it straight back.',
-    'You may bring your whole satchel.',
-  ]);
-  const base = { spells: knownSpells([]), hints: false, shapes: false, shieldDur: 2.1, staggerDur: 2.8, dmg: { bolt: 16, fire: 18, rubble: 24 } };
+  const st = world.set('hall');
+  const I = 'Professor Ironwood', stats = { slips: 0 };
+  // what each new spell does to the dummy while you learn it
+  const show = (id, color) => () => {
+    const p = world.project(st.opp.group.position);
+    fx.sparkle(p.x, p.y, { n: 44, color, speed: 300, grav: id === 'rimebind' ? 40 : 0 });
+    id === 'rimebind' ? sfx.freeze() : id === 'wrackthorn' ? sfx.wrack() : sfx.stun();
+    const g = st.opp.group; st.opp.auto = false;
+    tween(.6, k => { g.rotation.z = Math.sin(k * (id === 'wrackthorn' ? 30 : 12)) * .45 * (1 - k); }).then(() => { st.opp.auto = true; });
+  };
+  await ctx.say(I, [iw('adv-welcome'), iw('adv-rules'), iw('adv-three')]);
+  const base = { hints: false, shapes: false, shieldDur: 2.1, staggerDur: 2.8, dmg: { bolt: 16, fire: 18, rubble: 24 }, potions: satchel(true) };
   const results = [];
+
+  // 1. Stillstrike: stun, and break off a spell half cast
+  await ctx.say(I, [iw('adv-still')]);
+  await teach(ctx, 'stillstrike', show('stillstrike', '#ffe36a'), stats);
+  await ctx.say(I, [iw('adv-still-duel'), iw('adv-satchel')]);
   results.push(await duelUntilWon(ctx, I, {
-    ...base, reflect: false, oppName: 'Ironwood’s wand · no hints', oppHP: 125,
-    phases: [{ below: 1, windup: 2.9, gap: [1.7, 2.7], attacks: { bolt: 4, fire: 3, dark: 2, lock: 1.5 }, shieldChance: .2 }, { below: .5, windup: 2.7, gap: [1.5, 2.4], attacks: { bolt: 4, fire: 3, dark: 2, lock: 2, rubble: 2 }, shieldChance: .25, taunt: 'Ironwood stops holding back!' }],
-  }, ['You are waiting to be told. Nobody is going to tell you. Red glow, shield. Orange, water. Again.']));
-  await ctx.say(I, ['Better. Now properly — and mind my shield.']);
+    ...base, spells: knownSpells(['stillstrike']), reflect: false, oppName: 'Ironwood’s dummy · Stillstrike', oppHP: 115,
+    phases: [{ below: 1, windup: 3.0, gap: [1.8, 2.8], attacks: { bolt: 4, fire: 3, dark: 2, lock: 1.5 }, shieldChance: .18 }],
+  }, [iw('adv-lost-1')]));
+
+  // 2. Rimebind: freezes, through any shield; only fire answers it
+  await ctx.say(I, [iw('adv-rime'), iw('adv-rime-answer')]);
+  await teach(ctx, 'rimebind', show('rimebind', '#bff6ff'), stats);
   results.push(await duelUntilWon(ctx, I, {
-    ...base, reflect: true, staggerDur: 2.5, oppName: 'Ironwood’s wand · in earnest', oppHP: 155,
-    phases: [{ below: 1, windup: 2.7, gap: [1.5, 2.4], attacks: { bolt: 5, fire: 3, dark: 2, lock: 2 }, shieldChance: .3 }, { below: .5, windup: 2.4, gap: [1.2, 2.1], attacks: { bolt: 4, fire: 3, dark: 2, lock: 2, rubble: 3 }, shieldChance: .32, taunt: 'Everything at once!' }],
-  }, ['If my shield is up, do not feed it stunners. Wait, block, then strike. Again.']));
+    ...base, spells: knownSpells(['stillstrike', 'rimebind']), reflect: true, oppName: 'Ironwood’s dummy · Rimebind', oppHP: 140,
+    phases: [{ below: 1, windup: 2.9, gap: [1.7, 2.7], attacks: { bolt: 4, fire: 2, freeze: 3, dark: 1.5, lock: 1 }, shieldChance: .22 },
+      { below: .5, windup: 2.7, gap: [1.5, 2.4], attacks: { bolt: 4, fire: 2, freeze: 3, dark: 2, lock: 1.5, rubble: 2 }, shieldChance: .25, taunt: 'Ironwood stops holding back!' }],
+  }, [iw('adv-lost-2')]));
+
+  // 3. Wrackthorn: the curse
+  await ctx.say(I, [iw('adv-wrack'), iw('adv-wrack-cost')]);
+  await teach(ctx, 'wrackthorn', show('wrackthorn', '#ff4a8a'), stats);
+  await ctx.say(I, [iw('adv-last')]);
+  results.push(await duelUntilWon(ctx, I, {
+    ...base, spells: knownSpells(['stillstrike', 'rimebind', 'wrackthorn']), reflect: true, staggerDur: 2.5, oppName: 'Ironwood’s dummy · in earnest', oppHP: 185,
+    phases: [{ below: 1, windup: 2.7, gap: [1.5, 2.4], attacks: { bolt: 5, fire: 3, freeze: 2.5, dark: 2, lock: 2 }, shieldChance: .28 },
+      { below: .5, windup: 2.4, gap: [1.2, 2.1], attacks: { bolt: 4, fire: 3, freeze: 3, dark: 2, lock: 2, rubble: 3 }, shieldChance: .32, taunt: 'Everything at once!' }],
+  }, [iw('adv-lost-3')]));
+
   const avgHp = results.reduce((s, r) => s + r.hp, 0) / results.length, losses = results.reduce((s, r) => s + r.losses, 0);
-  const pct = clamp(Math.round(52 + avgHp * .55 - losses * 7), 40, 100);
+  const pct = clamp(Math.round(52 + avgHp * .55 - losses * 6 - stats.slips * 2), 40, 100);
   save.data.grades.advDada = Math.max(save.data.grades.advDada || 0, pct); save.store();
   sfx.fanfare();
   classAward('advDada', pct, { max: 60, label: 'Advanced Defence' });
-  await ctx.say(I, [`Advanced Defence: ${gradeOf(pct)}. Whatever is waiting on the longest night will find you harder work than it expects. Good.`]);
+  await ctx.say(I, [`Advanced Defence: ${gradeOf(pct)}.`, iw('adv-passed')]);
   ctx.go('hub');
 }
 
