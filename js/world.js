@@ -656,7 +656,7 @@ function makeRider(color, hat = 0x241a2e) {
   return g;
 }
 
-const SKY_TURN = 0;   // turns the painted sky so its castle sits straight ahead, down -Z
+const SKY_TURN = Math.PI / 2;   // turns the painted sky so its castle sits straight ahead, down -Z
 function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   const scene = new THREE.Scene();
   const SKY = 0x0b1736, HAZE = 0x243c72;                  // a clear, frosty night
@@ -718,6 +718,7 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   const loader = new THREE.TextureLoader();
   loader.load('media/fly-sky.webp', tex => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1;      // seen from inside, a sphere shows its picture mirrored: flip it back
     const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 64, 32), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
     sky.rotation.y = SKY_TURN; sky.renderOrder = -1; scene.add(sky);
     far.visible = false; for (const c of clouds) c.visible = false;
@@ -726,7 +727,7 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
     const mats = texs.map(t => { t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, alphaTest: .45, transparent: false }); });
     pines.forEach(([g, hgt], i) => {
       g.children.slice().forEach(c => { g.remove(c); c.geometry && c.geometry.dispose(); });
-      const sp = new THREE.Sprite(mats[i % 4]); sp.scale.set(hgt * .62 * 1.35, hgt * 1.35, 1); sp.position.y = hgt * .62; g.add(sp);
+      const sp = new THREE.Sprite(mats[i % 4]); sp.scale.set(hgt * .5 * 1.35, hgt * 1.35, 1); sp.position.y = hgt * 1.35 / 2; g.add(sp);   // the pictures are 1:2, standing on their bottom row
     });
   }).catch(() => {});
 

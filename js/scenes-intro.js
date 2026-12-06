@@ -10,7 +10,8 @@ import { hudTitle, setBackdrop, banner, choice, reach, voiceOver } from './ui.js
 import { storefront, shopfloor, wandBox, boxTip, glint, mishap, blaze } from './shop.js';
 import { LINES, line, WOOD_KEY, CORE_KEY } from './alderwick.js';
 import { playArt } from './play-art.js';
-import { HOUSES, HOUSE_IDS, houseOf, crestSVG, classAward, CLASS_WORTH, ADVANCED_MARK, treeSVG, treeLights } from './school.js';
+import { picture, notes, cover } from './films.js';
+import { HOUSES, HOUSE_IDS, houseOf, crestSVG, classAward, CLASS_WORTH, ADVANCED_MARK } from './school.js';
 
 const SCHOOL = 'Emberwyck Academy';
 const MAKER = 'Mr. Alderwick';
@@ -482,64 +483,128 @@ async function graduation(ctx) {
   banner('Congratulations, graduate!', 3500);
 }
 
-// ---------- the House Cup and the honours board ----------
-// Read from the school's records (the database): every student's house points, and posted C.R.O.W. scores.
+// ---------- the trophy room: the House Cup and the honours board ----------
+// A lit trophy case (media/trophy.webp, rendered in Blender; media/trophy.json says where each plaque is on it),
+// every house's points under its own cup, live, from the school's records. The honours board on the wall beside
+// it opens the posted C.R.O.W. scores.
+const TROPHY_FALLBACK = {                       // where things sit on the drawn case when the picture is missing
+  size: [1600, 900], cup: [.35, .36], board: [.72, .2, .9, .78],
+  cups: Object.fromEntries(HOUSE_IDS.map((id, i) => [id, { plaque: [.14 + i * .14, .74], top: [.14 + i * .14, .5] }])),
+};
+const CUP_SHAPES = [   // four simple trophies for the drawn case: loving cup, goblet, urn and bowl
+  '<path d="M18 14h28c0 16-5 26-14 28-9-2-14-12-14-28z"/><path d="M18 18c-8 0-10 10-2 14M46 18c8 0 10 10 2 14" fill="none" stroke-width="3"/><path d="M29 42h6v10h-6z"/><path d="M20 52h24l3 10H17z"/>',
+  '<path d="M20 6h24c0 18-4 26-12 28-8-2-12-10-12-28z"/><path d="M30 34h4v18h-4z"/><path d="M22 52h20l3 10H19z"/>',
+  '<path d="M26 4h12l-2 6h-8z"/><path d="M18 12h28c0 18-6 26-14 28-8-2-14-10-14-28z"/><path d="M18 16c-9 2-9 14 0 16M46 16c9 2 9 14 0 16" fill="none" stroke-width="3"/><path d="M29 40h6v12h-6z"/><path d="M19 52h26l3 10H16z"/>',
+  '<path d="M10 18h44c-2 12-10 18-22 18S12 30 10 18z"/><path d="M29 36h6v16h-6z"/><path d="M21 52h22l3 10H18z"/>',
+];
+const trophyArt = (i, gold) => `<svg viewBox="0 0 64 64" class="tc-art"><g fill="url(#tc-${gold ? 'gold' : 'silver'})" stroke="${gold ? '#7a5a1c' : '#6f7782'}">${CUP_SHAPES[i % 4]}</g></svg>`;
+
 async function cup(ctx, params = {}) {
-  setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Trophy Room`);
+  setBackdrop('night'); hudTitle(`${SCHOOL} · Trophy Room`);
   const d = save.data;
-  await records.flush();
-  const b = await records.board();
+  const [img, N0] = await Promise.all([picture('trophy.webp', 'film-full trophy-plate'), notes('trophy.json'), records.flush()]);
+  const b0 = ctx.alive ? await records.board() : null;
   if (!ctx.alive) return;
-  const back = el('button', { class: 'btn', 'data-wand': true, text: params.from === 'graduation' ? 'Back to my certificate' : 'Back to the grounds', onclick: () => ctx.go(params.from === 'graduation' ? 'graduation' : 'hub') });
-  if (!b) {
+  const back = () => el('button', { class: 'btn ghost', 'data-wand': true, text: params.from === 'graduation' ? 'Back to my certificate' : 'Back to the grounds', onclick: () => { sfx.click(); ctx.go(params.from === 'graduation' ? 'graduation' : 'hub'); } });
+  if (!b0) {
+    world.night();
     ctx.ui.append(el('div', { class: 'panel parchment center-panel' },
       el('h2', { text: 'The trophy room is locked' }),
-      el('div', { class: 'panel-body', html: `<p>The school’s records could not be reached, so the House Cup and the leaderboard cannot be shown. Try again in a little while.</p>${d.house ? `<p>Your own tally is safe: <b>${d.points} points</b> for ${HOUSES[d.house].name}.</p>` : ''}` }),
-      el('div', { class: 'row' }, back)));
+      el('div', { class: 'panel-body', html: `<p>The school’s records could not be reached. Try again in a little while.</p>${d.house ? `<p>Your own tally is safe: <b>${d.points} points</b> for ${HOUSES[d.house].name}.</p>` : ''}` }),
+      el('div', { class: 'row' }, back())));
     return;
   }
-  let shown = null;
-  const draw = (b, here = 0) => {
-    const key = JSON.stringify(b) + here;
-    if (key === shown) return;
-    const v = view(b, here);
-    if (shown) v.classList.add('steady');          // a live update: no entrance, just the new numbers
-    shown = key;
-    ctx.ui.replaceChildren(v);
-  };
-  draw(b);
-  ctx.cleanups.push(records.live(ev => { if (ctx.alive) draw(ev.board, ev.here); }));
+  const N = img && N0 && N0.cups ? N0 : TROPHY_FALLBACK, plate = N !== TROPHY_FALLBACK;
+  if (plate) world.clear(); else world.night();
+  const room = el('div', { class: 'trophy' + (plate ? '' : ' drawn') });
+  ctx.ui.append(room);
+  if (plate) room.append(img);
+  else room.append(el('div', { class: 'tc-case', html: '<svg width="0" height="0" style="position:absolute"><defs>'
+      + '<linearGradient id="tc-gold" x1="0" x2="1"><stop offset="0" stop-color="#8a6420"/><stop offset=".35" stop-color="#fff0b8"/><stop offset=".6" stop-color="#e8c36a"/><stop offset="1" stop-color="#7a5418"/></linearGradient>'
+      + '<linearGradient id="tc-silver" x1="0" x2="1"><stop offset="0" stop-color="#6d7480"/><stop offset=".35" stop-color="#ffffff"/><stop offset=".6" stop-color="#c9d0d8"/><stop offset="1" stop-color="#5d636d"/></linearGradient></defs></svg>' }),
+    el('div', { class: 'tc-wallboard' }));
+  const at = (x, y) => plate ? cover(img, N.size, x, y) : [x * innerWidth, y * innerHeight];
 
-  function view(b, here) {
-    const T = treeLights(b);
-    const houses = [...b.houses].sort((x, y) => y.points - x.points), max = Math.max(1, ...houses.map(x => x.points));
-    const lead = houses[0], tie = houses[1] && houses[1].points === lead.points;
-    const bars = houses.map((x, i) => {
-      const h = HOUSES[x.house];
-      return el('li', { class: x.house === d.house ? 'mine' : '', style: `--h:${h.color}` },
-        el('span', { class: 'cup-rank', text: String(i + 1) }),
-        el('span', { class: 'cup-crest', html: treeSVG(x.house, T[x.house].lit, { size: 44, star: T[x.house].star }) }),
-        el('div', { class: 'cup-bar' },
-          el('b', { text: h.name + (x.house === d.house ? ' — your house' : '') }),
-          el('div', { class: 'cup-track' }, el('i', { style: `width:${Math.max(2, x.points / max * 100)}%` })),
-          el('small', { text: `${x.students} ${records.shared ? 'player' : 'student'}${x.students === 1 ? '' : 's'} ${records.shared ? '' : 'here '}earned ${x.players} · rest of the school ${x.school}` })),
-        el('span', { class: 'cup-pts', text: String(x.points) }));
-    });
-    const rowsHTML = b.scores.length
-      ? b.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="empty">No scores posted yet. Post yours from your graduation certificate.</td></tr>';
-    return el('div', { class: 'cup' },
-      el('section', { class: 'panel parchment cup-houses' },
-        el('h2', { html: 'The House Cup <span class="live-tag"><i class="live-dot"></i>live</span>' }),
-        el('p', { class: 'cup-lead', html: tie ? 'It is neck and neck at the top.' : `<b style="color:${HOUSES[lead.house].dark}">${HOUSES[lead.house].name}</b> is winning the cup.` }),
-        el('ol', { class: 'cup-list' }, bars),
-        d.house ? el('p', { class: 'fine', text: `You have earned ${d.points} points for ${HOUSES[d.house].name}.${here > 1 ? ` ${here} students are in the castle right now.` : ''} Every point lights a house’s tree a little more, for everyone, the moment it is won.` }) : null),
-      el('section', { class: 'panel parchment cup-scores' },
+  // the four cups' plaques, and a glow over whichever house is leading
+  const tags = HOUSE_IDS.map((id, i) => {
+    const h = HOUSES[id];
+    const t = el('div', { class: 'tc-tag' + (id === d.house ? ' mine' : ''), style: `--h:${h.color}` },
+      el('b', { text: '0' }), el('span', { text: h.name }), id === d.house ? el('i', { text: 'your house' }) : null);
+    const art = plate ? null : el('div', { class: 'tc-cup', html: trophyArt(i, i % 2 === 0) });
+    room.append(...[art, t].filter(Boolean));
+    return { id, t, art, n: 0 };
+  });
+  const big = plate ? null : el('div', { class: 'tc-cup big', html: trophyArt(2, true) });
+  const glow = el('div', { class: 'tc-glow', 'aria-hidden': 'true' });
+  const lead = el('p', { class: 'tc-lead', role: 'status' });
+  room.append(...[big, glow, lead].filter(Boolean));
+
+  // the honours board: click it (or point your wand at it) to read the scores
+  const boardBtn = el('button', { class: 'tc-board', 'data-wand': true, 'aria-label': 'Read the honours board', onclick: () => openBoard() },
+    el('span', { class: 'tc-board-tag', text: 'Honours Board' }));
+  const row = el('div', { class: 'row tc-row' }, back(), el('button', { class: 'btn tc-board-alt', 'data-wand': true, text: 'Honours board', onclick: () => openBoard() }));
+  room.append(boardBtn, row);
+
+  let board = b0, sheet = null;
+  function openBoard() {
+    if (sheet) return;
+    sfx.click();
+    sheet = el('div', { class: 'tc-sheet', onclick: e => { if (e.target === sheet) closeBoard(); } },
+      el('section', { class: 'panel parchment tc-scores', role: 'dialog', 'aria-label': 'Honours Board' },
+        el('button', { class: 'pc-x', 'aria-label': 'Close', 'data-wand': true, text: '×', onclick: closeBoard }),
         el('h2', { text: 'Honours Board' }),
-        el('table', { class: 'board', html: `<thead><tr><th></th><th>Student</th><th>House</th><th>Rank</th><th>Score</th></tr></thead><tbody>${rowsHTML}</tbody>` }),
-        d.exam && !d.posted ? el('p', { class: 'fine', text: `Your best score, ${d.exam.score}, is not on the board yet — post it from your graduation certificate.` }) : null),
-      el('div', { class: 'row cup-back' }, back));
+        el('table', { class: 'board' }),
+        d.exam && !d.posted ? el('p', { class: 'fine', text: `Your best score, ${d.exam.score}, is not up yet. Post it from your graduation certificate.` }) : null));
+    room.append(sheet);
+    fillBoard();
   }
+  function closeBoard() { if (!sheet) return; sfx.click(); sheet.remove(); sheet = null; }
+  function fillBoard() {
+    const tb = sheet && sheet.querySelector('table');
+    if (!tb) return;
+    tb.innerHTML = `<thead><tr><th></th><th>Student</th><th>House</th><th>Rank</th><th>Score</th></tr></thead><tbody>${board.scores.length
+      ? board.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="empty">No scores posted yet. Post yours from your graduation certificate.</td></tr>'}</tbody>`;
+  }
+  const key = e => { if (e.key === 'Escape') closeBoard(); };
+  addEventListener('keydown', key); ctx.cleanups.push(() => removeEventListener('keydown', key));
+
+  // the numbers, live: each one counts up to its new value
+  function show(b) {
+    board = b;
+    const pts = Object.fromEntries(b.houses.map(x => [x.house, x.points]));
+    const order = [...b.houses].sort((x, y) => y.points - x.points);
+    const top = order[0], tie = order[1] && order[1].points === top.points;
+    for (const c of tags) {
+      const to = pts[c.id] || 0, from = c.n; c.n = to;
+      const out = c.t.querySelector('b');
+      if (from === to) out.textContent = to;
+      else { const t0 = performance.now(); const step = now => { const k = Math.min(1, (now - t0) / 900); out.textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1 && ctx.alive) requestAnimationFrame(step); }; requestAnimationFrame(step); }
+      c.t.classList.toggle('lead', !tie && c.id === top.house);
+    }
+    lead.innerHTML = tie || !top.points ? 'Neck and neck for the House Cup' : `<b style="color:${HOUSES[top.house].color}">${HOUSES[top.house].name}</b> leads the House Cup`;
+    glow.hidden = tie || !top.points; glow.dataset.house = top.house; glow.style.setProperty('--h', HOUSES[top.house].color);
+    fillBoard(); place();
+  }
+
+  function place() {
+    const r = room.getBoundingClientRect();
+    const k = plate ? Math.max(r.width / N.size[0], r.height / N.size[1]) * N.size[0] / 1600 : Math.min(innerWidth / 1600, innerHeight / 900);
+    room.style.setProperty('--k', Math.max(.62, Math.min(1.3, k)).toFixed(3));
+    const put = (node, p, dy = 0) => { const [x, y] = at(...p); node.style.left = x + 'px'; node.style.top = y + dy + 'px'; };
+    for (const c of tags) { const C = N.cups[c.id]; put(c.t, C.plaque); if (c.art) put(c.art, C.top); }
+    if (big) put(big, [N.cup[0], N.cup[1] - .2]);
+    put(lead, N.cup);
+    const g = N.cups[glow.dataset.house]; if (g) put(glow, g.top);
+    const [x0, y0] = at(N.board[0], N.board[1]), [x1, y1] = at(N.board[2], N.board[3]);
+    Object.assign(boardBtn.style, { left: x0 + 'px', top: y0 + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px' });
+    const off = (x0 + x1) / 2 > innerWidth - 40 || (x0 + x1) / 2 < 40;      // a narrow window crops the board off: the button stands in for it
+    boardBtn.hidden = off; row.classList.toggle('board-off', off);
+  }
+  addEventListener('resize', place); ctx.cleanups.push(() => removeEventListener('resize', place));
+  show(b0);
+  if (img && img.decode) img.decode().then(() => ctx.alive && place()).catch(() => {});
+  ctx.cleanups.push(records.live(ev => { if (ctx.alive && ev.board) show(ev.board); }));
 }
 
 // ---------- the student pass ----------
@@ -565,17 +630,16 @@ async function pass(ctx) {
       sfx.click();
       try { await navigator.clipboard.writeText(d.pass); said.textContent = 'Copied.'; } catch { said.textContent = 'It could not be copied from here. Write it down instead.'; }
     };
-    const panel = el('div', { class: 'panel parchment center-panel pass-panel' },
-      el('h2', { text: has ? `${d.name}’s student pass` : 'A student pass' }),
-      el('div', { class: 'panel-body' }, has ? [
-        el('p', { class: 'room-code pass-code', 'aria-label': `Your pass is ${d.pass.split('').join(' ')}`, text: d.pass }),
-        el('p', { html: 'Write it down, or copy it somewhere safe. On another computer, open the game and choose <b>I have a student pass</b>: your wand, your house, your marks and your points will be waiting.' }),
-        el('p', { class: 'fine', text: 'From now on the school keeps your game up to date as you play. Anyone who has this pass can play as you, so keep it to yourself.' }),
-      ] : [
-        el('p', { text: 'A student pass is eight letters that pick your game up on another computer — or bring it back if this browser ever forgets it.' }),
-        el('p', { html: 'To make one, the school’s records office keeps a copy of your game: <b>your name, wand, house, marks and points</b>. No email, no password, and nothing from your camera.' }),
-        el('p', { class: 'fine', text: 'Without a pass, your game stays in this browser and nowhere else.' }),
-      ], said),
+    const panel = el('div', { class: 'panel parchment center-panel pass-panel' + (has ? ' has' : '') },
+      el('p', { class: 'pass-kicker', text: 'Records Office' }),
+      el('h2', { text: has ? 'Your student pass' : 'Make a student pass' }),
+      has
+        ? el('p', { class: 'pass-tiles', 'aria-label': `Your pass is ${d.pass.split('').join(' ')}` }, ...d.pass.split('').map(c => el('span', { text: c })))
+        : el('p', { class: 'pass-lede', text: 'Eight letters that pick your game up on any computer.' }),
+      el('p', { class: 'pass-note', html: has
+        ? 'On another computer, choose <b>I have a student pass</b>. Keep it to yourself.'
+        : 'The school keeps your name, wand, house, marks and points. Nothing from your camera.' }),
+      said,
       el('div', { class: 'row' }, has ? copy : make, back()));
     ctx.ui.append(panel);
   };

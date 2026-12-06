@@ -174,7 +174,7 @@ export function broomView(ctx, st, house = 'emberhart') {
   const hands = el('img', { class: 'fly-hands', src: `media/fly-hands-${house}.webp`, alt: '' });
   const runes = el('img', { class: 'fly-runes', src: 'media/fly-runes.webp', alt: '' });
   for (const i of [hands, runes]) i.onerror = () => { i.hidden = true; };
-  const pov = el('div', { class: 'fly-pov' }, runes, hands);
+  const pov = el('div', { class: 'fly-pov' }, hands, runes);          // the runes' glow lies over the shaft
   ctx.ui.prepend(pov);
   let t = 0;
   const off = ctx.onUpdate(dt => {

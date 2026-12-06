@@ -4,13 +4,13 @@
 // what is there, who teaches it and what you do; a place you cannot go yet still shows its card, with
 // a padlock and what opens it. Gold footsteps wander the paths between the places, appearing and
 // fading as they go: just for the magic of it, nobody's in particular.
-import { $, el, esc, save, records, gradeOf } from './core.js';
+import { $, el, esc, save, gradeOf } from './core.js';
 import { world } from './world.js';
 import { wand } from './tracker.js';
 import { sfx } from './sfx.js';
 import { hudTitle, setBackdrop } from './ui.js';
 import { picture, notes, cover, still } from './films.js';
-import { HOUSES, HOUSE_IDS, houseOf, crestSVG, ADVANCED_MARK, treeLights } from './school.js';
+import { houseOf, crestSVG, ADVANCED_MARK } from './school.js';
 
 const SCHOOL = 'Emberwyck Academy';
 
@@ -61,7 +61,7 @@ function places(d) {
     { id: 'galehoop', where: 'The Galehoop Pitch', title: 'Galehoop', prof: 'House match', desc: 'The broom sport of Emberwyck. Fly for your house and win it points.', open: d.done.flying, lock: 'Finish Flying to open it.', stat: live.matches ? `${live.matchWins} won of ${live.matches}` : null },
     { id: 'versus', where: 'The Duelling Hall', title: 'Live Duel', prof: 'Open to all', desc: 'Duel another player, live, from wherever they are. Share a room code and bow.', open: true, live: true, stat: live.live ? `${live.liveWins} won of ${live.live}` : null },
     { id: 'duelclub', where: 'The Courtyard', title: 'Duelling Club', prof: 'After lessons', desc: 'Practise duelling against a partner you choose, as often as you like.', open: d.done.dada, lock: 'Finish Defence to open it.', stat: live.duels ? `${live.wins} won of ${live.duels}` : null },
-    { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'The four house trees, lit by every point every player wins, and the honours board.', open: true, cup: true },
+    { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'See which house is winning the cup, live.', open: true, cup: true },
     { id: 'hall', where: 'The Great Hall', go: 'yuleball', done: 'ball', title: 'The Yuletide Ball', prof: 'The last night of term', desc: 'The hall is dressed for the ball, the great tree is lit and the instruments play themselves. Finish every class and you are invited, to the longest night of the year.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.`, stat: d.done.ball ? 'The four flames are still out there' : null },
     { id: 'gate', where: 'The Gatehouse', go: 'pass', title: 'Records Office', prof: 'Student passes', desc: 'Make a student pass: eight letters that pick up your game on another computer.', open: true, stat: d.pass ? 'You have a pass' : null },
   ];
@@ -156,7 +156,6 @@ async function hub(ctx) {
         el('span', { class: 'pc-icon', html: icon(p.id) + (p.open ? '' : `<i class="pc-lock">${LOCK}</i>`) }),
         el('div', {}, el('p', { class: 'pc-where', text: p.where }), el('h2', { html: esc(p.title) + (p.live ? ' <i class="live-dot"></i>' : '') }), el('p', { class: 'pc-prof', text: p.prof }))),
       el('p', { class: 'pc-desc', text: p.desc }),
-      p.cup ? cupLine() : null,
       status ? el('p', { class: 'pc-status' + (passed ? ' passed' : '') + (p.open ? '' : ' locked'), text: status }) : null,
       p.open
         ? el('button', { class: 'btn pc-go', 'data-wand': true, text: p.id === 'gate' ? 'Go in' : p.go === 'yuleball' ? (d.done.ball ? 'Back to the ball' : 'Go to the ball') : p.cup ? 'Open the trophy room' : passed && (p.core || p.adv) ? 'Take it again' : 'Go in', onclick: go })
@@ -164,17 +163,6 @@ async function hub(ctx) {
     stage.append(card);
     cardFor = p; b.classList.add('chosen');
     placeCard();
-  }
-  // a little live line on the House Cup's card: the four trees' points
-  function cupLine() {
-    const line = el('p', { class: 'pc-cup', text: 'Lighting the house trees…' });
-    const stop = records.live(({ board }) => {
-      if (!ctx.alive || !line.isConnected) return;
-      const T = treeLights(board);
-      line.innerHTML = HOUSE_IDS.map(id => `<span style="--h:${HOUSES[id].color}"${id === d.house ? ' class="mine"' : ''}>${esc(HOUSES[id].name)} <b>${T[id].points}</b></span>`).join('');
-    });
-    ctx.cleanups.push(stop);
-    return line;
   }
   stage.addEventListener('click', close);
   const esc_ = e => { if (e.key === 'Escape') close(); };
