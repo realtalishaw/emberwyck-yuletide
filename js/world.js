@@ -8,6 +8,7 @@ import { charmsRoom } from './plate.js';
 import { potionsRoom } from './potions-plate.js';
 import { duelHall, DUMMY_POSES } from './duelhall-plate.js';
 import { maze } from './maze-stage.js';
+import { makeSpellFx, dummyMaterial, shieldMaterial } from './spellfx.js';
 
 const canvas = document.getElementById('world');
 let renderer = null;
@@ -570,7 +571,8 @@ function dungeon({ ingredients = [] } = {}) {
 // Duelling hall: rendered in Blender (duelhall-plate.js lays the picture, its fire and the wand's light behind the 3D),
 // so this stage draws only what moves: the practice dummy (cut-outs rendered from this very camera, stood on planes
 // that face it, swapped between poses and rocked on the dummy's spring), the wand in its fist, the spells, the shield,
-// the stagger stars and the falling stone. If the pictures cannot be had, the old room built here from simple shapes
+// the stagger stars and the falling stone. The spells themselves (how each flies, lands, and what the dummy does about
+// it) are drawn by spellfx.js: st.cast, st.impact, st.levitate, st.prop and st.hurl. If the pictures cannot be had, the old room built here from simple shapes
 // is shown instead, with the wand floating alone (st.plated is false).
 // ====================================================================
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -620,7 +622,7 @@ function hall() {
   const tip = new THREE.Object3D(); tip.position.set(0, 0, -len / 2); hold.add(tip);
   const aura = glow(0xff4a5a, .01); tip.add(aura);
   const auraLight = new THREE.PointLight(0xff4a5a, 0, 7); tip.add(auraLight);
-  const shield = keep(add(scene, new THREE.SphereGeometry(1.0, 24, 16), new THREE.MeshBasicMaterial({ color: 0x6fb8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, wireframe: true }), [base.x, base.y, base.z]));
+  const shield = keep(add(scene, new THREE.SphereGeometry(1.0, 40, 28), shieldMaterial(0x8fd0ff), [base.x, base.y, base.z]));
   const stars = keep(new THREE.Group()); scene.add(stars);
   for (let i = 0; i < 5; i++) { const s = glow(0xfff0a0, .22); s.position.set(Math.cos(i * 1.257) * .55, 0, Math.sin(i * 1.257) * .55); stars.add(s); }
   stars.visible = false;
@@ -629,25 +631,22 @@ function hall() {
 
   // ---------- the dummy: one plane per pose, all hung from a pivot at the foot of its spring ----------
   const pivot = keep(new THREE.Group()); scene.add(pivot); pivot.visible = false;
-  const D = { poses: {}, w: { idle: 1, windup: 0, stagger: 0 }, target: 'idle', lean: 0, frozen: false, ice: 0, wrack: 0, hand: V(0, 0, 0), chest: V(0, 0, 0), head: V(0, 0, 0), rest: V(0, 0, 0) };
+  const D = { poses: {}, w: { idle: 1, windup: 0, stagger: 0 }, target: 'idle', lean: 0, frozen: false, ice: 0, wrack: 0, hand: V(0, 0, 0), chest: V(0, 0, 0), head: V(0, 0, 0), rest: V(0, 0, 0), root: V(0, 0, 0) };
   function buildDummy(N) {
     const d = N.dummy, depth = d.depth, tv = Math.tan(Math.PI / 6), th = tv * 16 / 9;
     const X = u => (u - .5) * 2 * th * depth, Y = v => camBase.y - (v - .5) * 2 * tv * depth, Z = camBase.z - depth;
     const [ru, rv] = d.root;
-    pivot.position.set(X(ru), Y(rv), Z);
+    pivot.position.set(X(ru), Y(rv), Z); D.root.copy(pivot.position);
     const local = (u, v) => V(X(u) - X(ru), Y(v) - Y(rv), 0);
     for (const p of DUMMY_POSES) {
       const P = d.poses[p], [x0, y0, x1, y1] = P.crop;
       const tex = new THREE.Texture(plate.poses[p]); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
       const w = X(x1 / 1920) - X(x0 / 1920), h = Y(y0 / 1080) - Y(y1 / 1080);
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 });
-      const geo = new THREE.PlaneGeometry(w, h);
-      const m = new THREE.Mesh(geo, mat);
+      // (drawn by spellfx.js, so a spell can frost it over, char it, light it up)
+      const mat = dummyMaterial(tex); mat.opacity = 0;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
       m.position.copy(local((x0 + x1) / 3840, (y0 + y1) / 2160)); m.renderOrder = -2; pivot.add(m);
-      // frost: the same cut-out again, added on top in pale blue when the dummy is frozen
-      const frost = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0, color: 0x9fe6ff, blending: THREE.AdditiveBlending }));
-      frost.position.copy(m.position); frost.renderOrder = -1; pivot.add(frost);
-      D.poses[p] = { mesh: m, frost, hand: local(...P.hand), head: local(...P.head) };
+      D.poses[p] = { mesh: m, hand: local(...P.hand), head: local(...P.head) };
     }
     D.chest.copy(local(...d.chest)); D.head.copy(local(...d.head));
     D.rest.copy(D.poses.idle.hand).add(pivot.position);   // the fist at rest, where the wand is held
@@ -681,6 +680,19 @@ function hall() {
   });
 
   const q = new THREE.Quaternion(), v = V(0, 0, 0), hw = V(0, 0, 0);
+  // ---------- the spells: where things are, for the effects to aim at ----------
+  const onDummy = p => (mode === 'plate' ? p.clone().applyMatrix4(pivot.matrixWorld) : group.position.clone());
+  const FX = makeSpellFx({
+    scene, camera, keep, viewHeight: () => (renderer ? renderer.domElement.height : innerHeight),
+    shake: a => { st.shake = Math.min(1.2, st.shake + a); },
+    anchors: {
+      chest: () => onDummy(D.chest), head: () => (mode === 'plate' ? onDummy(D.poses[D.target].head) : group.position.clone().add(V(0, .4, 0))),
+      hand: () => (mode === 'plate' ? D.hand.clone() : group.position.clone()),
+      foot: () => (mode === 'plate' ? V(D.root.x, 0, D.root.z) : V(group.position.x, 0, group.position.z)),
+      shield: () => shield.position.clone(), wandTip: () => tip.getWorldPosition(V(0, 0, 0)),
+      wand: () => camera.localToWorld(V(.26, -.3, -.85)),
+    },
+  });
   const st = {
     scene, camera, shake: 0, room: plate,
     get plated() { return mode === 'plate'; },
@@ -688,6 +700,8 @@ function hall() {
     opp: { group, tip, aura, auraLight, shield, stars, base, auto: true, wandMesh, dummy: pivot },
     rock,
     tipWorld() { return tip.getWorldPosition(V(0, 0, 0)); },
+    // the spells, as spellfx.js draws them (see the top of that file)
+    fx: FX, cast: FX.cast, impact: FX.impact, levitate: FX.levitate, prop: FX.prop, hurl: FX.hurl,
     makeBolt(color, size = .7) {
       const g = keep(new THREE.Group());
       g.add(glow(color, size)); g.add(glow(0xffffff, size * .35));
@@ -708,11 +722,14 @@ function hall() {
         shield.material.opacity = lerp(shield.material.opacity, 0, .1); stars.visible = false; rock.visible = false;
       }
       const dy = group.position.y - base.y;
+      // the spells in the air, and what they are doing to the dummy (R: struck, burning, frozen, lifted…)
+      const R = FX.R;
+      FX.update(dt, { ice: O.look === 'ice', stun: O.look === 'stun' && O.state === 'stagger', wrack: O.look === 'wrack', plated: mode === 'plate' });
       if (mode === 'plate') {
         // the pose: what the duel says the opponent is doing (outside a duel, at rest)
         const look = O.look || null, state = O.state || 'idle';
-        const ice = look === 'ice', wrack = look === 'wrack';
-        if (!ice) D.target = state === 'windup' ? 'windup' : state === 'stagger' || state === 'away' ? 'stagger' : 'idle';
+        const ice = look === 'ice', wrack = look === 'wrack', aloft = R.lift > .02;
+        if (!ice) D.target = state === 'windup' && R.flinch <= 0 ? 'windup' : state === 'stagger' || state === 'away' || R.flinch > 0 || aloft ? 'stagger' : 'idle';
         const rate = ice ? 0 : Math.min(1, dt * 12);
         let sum = 0;
         for (const p of DUMMY_POSES) { D.w[p] += ((p === D.target ? 1 : 0) - D.w[p]) * rate; sum += D.w[p]; }
@@ -722,24 +739,31 @@ function hall() {
           // (once the wand has been knocked out of its fist, its spinning no longer moves the dummy)
           let lean = state === 'away' ? 0 : -(group.position.x - base.x) * .16 + clamp(group.rotation.z, -.7, .7) * .14;
           if (D.target === 'stagger') lean += Math.sin(t * 5.2) * .035 - .07;
-          pivot.scale.y = 1 - D.w.stagger / Math.max(sum, .001) * .07;   // knocked back: foreshortened, as if tipped away on its spring
           D.lean += (clamp(lean, -.2, .2) - D.lean) * Math.min(1, dt * 9);
-          pivot.rotation.z = D.lean + D.wrack * (Math.random() - .5) * .16;    // under Wrackthorn it shudders hard, frame by frame
-          pivot.position.x = base.x - D.poses.idle.hand.x + D.wrack * (Math.random() - .5) * .08;
-          pivot.position.y = base.y - D.poses.idle.hand.y + clamp(dy, -.1, .1) * .2;
         }
+        // …and what a spell has done to it: struck, it whips back on the spring and wobbles; slammed, it squashes;
+        // lifted, it hangs in the air turning slowly about its chest
+        const stiff = ice ? .3 : 1, sq = R.squash * stiff;
+        // knocked back: foreshortened, as if tipped away on its spring
+        pivot.scale.set(1 + sq * .55, (1 - D.w.stagger / Math.max(sum, .001) * .07) * (1 - sq) * (1 - Math.max(0, R.back) * .1 * stiff), 1);
+        pivot.rotation.z = D.lean + R.lean * stiff + R.roll + (ice ? 0 : D.wrack * (Math.random() - .5) * .16);    // under Wrackthorn it shudders hard, frame by frame
+        pivot.rotation.x = -R.back * .5 * stiff;
+        let px = D.root.x + (ice ? 0 : D.wrack * (Math.random() - .5) * .08), py = D.root.y + clamp(dy, -.1, .1) * .2 + R.lift;
+        if (R.roll) { const c = D.chest, co = Math.cos(R.roll), si = Math.sin(R.roll); px += c.x - (c.x * co - c.y * si); py += c.y - (c.x * si + c.y * co); }
+        pivot.position.set(px, py, D.root.z - R.push * .7 * stiff);
         const tint = new THREE.Color(1, 1, 1).lerp(new THREE.Color(.78, .9, 1), D.ice).lerp(new THREE.Color(1, .5, .46), D.wrack);
         for (const p of DUMMY_POSES) {
-          const P = D.poses[p];
+          const P = D.poses[p], U = P.mesh.material.uniforms;
           P.mesh.material.opacity = D.w[p] / Math.max(sum, .001) * Math.min(1, sum);
           P.mesh.material.color.copy(tint);
-          P.frost.material.opacity = D.w[p] / Math.max(sum, .001) * D.ice * .45;
+          U.uTime.value = t; U.uFlash.value.copy(R.flash); U.uLight.value.copy(R.light);
+          U.uBurn.value = R.burn; U.uIce.value = R.ice; U.uShock.value = R.shock; U.uWrack.value = R.wrack; U.uLift.value = R.liftGlow;
         }
         // the fist, wherever the poses put it, and the wand in it (unless it has been knocked out of it)
         hw.set(0, 0, 0);
         for (const p of DUMMY_POSES) hw.addScaledVector(D.poses[p].hand, D.w[p] / Math.max(sum, .001));
         pivot.updateMatrixWorld(); hw.applyMatrix4(pivot.matrixWorld);
-        const loose = Math.max(smoothstep(.5, .9, Math.abs(dy)), state === 'away' ? smoothstep(.2, .6, dy) : 0);
+        const loose = aloft ? 0 : Math.max(smoothstep(.5, .9, Math.abs(dy)), state === 'away' ? smoothstep(.2, .6, dy) : 0);
         v.copy(hw).lerp(group.position, loose).sub(group.position).applyQuaternion(q.copy(group.quaternion).invert());
         hold.position.copy(v);
         D.hand.copy(hw);
@@ -747,23 +771,27 @@ function hall() {
         shield.position.copy(D.chest).applyMatrix4(pivot.matrixWorld).add(V(0, .05, .2)); shield.scale.setScalar(1.15);
         stars.position.copy(D.poses[D.target].head).applyMatrix4(pivot.matrixWorld).add(V(0, .35, 0));
         // the wand's light on the piste: the spell's colour as it builds, or its own soft violet
-        const I = auraLight.intensity, k = clamp(I / 9, 0, 1);
-        plate.setAura(k > .03 ? aura.material.color : new THREE.Color(0xcfc0ff), (.14 + k * .8) * (1 - loose));
+        // (or, brighter than either, the flash of a spell landing on it)
+        const I = auraLight.intensity, k = clamp(I / 9, 0, 1), own = (.14 + k * .8) * (1 - loose);
+        if (R.glowK > own) plate.setAura(R.glow, R.glowK);
+        else plate.setAura(k > .03 ? aura.material.color : new THREE.Color(0xcfc0ff), own);
         plate.update(dt);
       } else {
         shield.position.copy(group.position);
         stars.position.copy(group.position).add(V(0, .75, 0));
       }
-      shield.rotation.y = t * .8; stars.rotation.y = t * 4;
+      const SU = shield.material.uniforms; SU.uTime.value = t; SU.uHit.value.copy(R.shieldHit); SU.uHitT.value = R.shieldT;
+      stars.rotation.y = t * 4;
       st.shake = Math.max(0, st.shake - dt * 1.6);
       const sx = (Math.random() - .5) * st.shake * .12, sy = (Math.random() - .5) * st.shake * .12;
-      camera.position.set(camBase.x + sx, camBase.y + sy, camBase.z);
+      // (R.me: lifted off your feet by a rival's Driftaloft, you hang a little above where you stood)
+      camera.position.set(camBase.x + sx + R.me.sway, camBase.y + sy + R.me.lift, camBase.z);
       if (mode === 'plate') {                              // the picture shakes as a point by the dummy would
         const ppm = innerHeight / (2 * Math.tan(camera.fov * Math.PI / 360) * 5);
-        plate.shake(-sx * ppm, sy * ppm);
+        plate.shake(-(sx + R.me.sway) * ppm, (sy + R.me.lift) * ppm);
       }
     },
-    dispose() { plate?.dispose(); },
+    dispose() { FX.dispose(); plate?.dispose(); },
   };
   return st;
 }

@@ -411,11 +411,11 @@ const PARTNERS = [
     cfg: { oppHP: 150, hints: false, reflect: true, shieldDur: 2.0, staggerDur: 2.6, dmg: { bolt: 16, fire: 18, rubble: 24 }, phases: [{ below: 1, windup: 2.7, gap: [1.5, 2.4], attacks: { bolt: 5, fire: 3, dark: 2, lock: 2 }, shieldChance: .28 }, { below: .45, windup: 2.4, gap: [1.2, 2.1], attacks: { bolt: 4, fire: 3, dark: 2, lock: 2, rubble: 3 }, shieldChance: .3, taunt: 'The champion finds another gear!' }] } },
 ];
 async function duelclub(ctx) {
-  setBackdrop(''); hudTitle('Duelling Club');
+  setBackdrop(''); hudTitle('Practice Duels');
   world.set('hall');
   const d = save.data;
   if (!d.club.duels) await ctx.say('Odalys Crane', [
-    'New face! Welcome to Duelling Club. I’m Odalys — I keep the list.',
+    'New face! Welcome to the practice courtyard. I’m Odalys — I keep the list.',
     'It is practice in here: lose and nobody takes a single point off you. Win, and your house gets a few. Pick a partner.',
   ]);
   for (;;) {
@@ -431,7 +431,7 @@ async function duelclub(ctx) {
     const r = await runDuel(ctx, { ...p.cfg, oppName: `${p.name}’s wand`, spells: knownSpells([]), potions: satchel(true) });
     d.club.duels++; if (r.won) d.club.wins++;
     save.store();
-    if (r.won) { sfx.fanfare(); givePoints(p.points, `beating ${p.name} at Duelling Club`); }
+    if (r.won) { sfx.fanfare(); givePoints(p.points, `beating ${p.name} in a practice duel`); }
     await ctx.say(p.name, [r.won ? pick(['Good bout! I did not see that last one coming.', 'Well fought. Same time next week?', 'Hm. Again some time — I want that back.']) : pick(['Got you! Watch the glow a little earlier next time.', 'Close. Raise the shield just before it lands, not after.', 'Mine, I think. No points lost in here, remember.'])]);
   }
 }

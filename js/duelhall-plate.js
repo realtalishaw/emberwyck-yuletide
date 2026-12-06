@@ -67,7 +67,7 @@ export function duelHall() {
   };
   // the picture shaken by (dx, dy) pixels, as the camera is when a spell hits you
   st.shake = (dx, dy) => {
-    const s = 1 + Math.min(.03, (Math.abs(dx) + Math.abs(dy)) / Math.max(1, innerHeight) * 2.2);
+    const s = 1 + Math.min(.1, (Math.abs(dx) + Math.abs(dy)) / Math.max(1, innerHeight) * 2.2);
     layer.style.transform = dx || dy ? `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${s.toFixed(4)})` : '';
   };
   st.update = dt => {

@@ -1,5 +1,7 @@
 // Boot, the frame loop, and moving between scenes.
-import { $, save, LOCAL, records } from './core.js';
+import { $, el, save, LOCAL, records, REPLAY, SAVE_KEY } from './core.js';
+import { SPELLS } from './gestures.js';
+import { openBook } from './spellbook.js';
 import { HOUSES } from './school.js';
 import { fx } from './fx.js';
 import { world } from './world.js';
@@ -29,9 +31,11 @@ async function go(name, p = {}) {
   fx.stroke = null; fx.parts.length = 0; fx.showCursor = true;
   document.body.classList.remove('is-dark');
   $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'mazebrew', 'dawn'].includes(name);
-  $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : 'Leave class';
+  $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : ['versus', 'duelclub'].includes(name) ? 'Leave' : 'Leave class';
   ctx = makeCtx(go);
   document.body.dataset.scene = name;
+  // the spellbook is to hand on the grounds and in every duel, once there is a spell in it
+  $('#btn-book').hidden = !(save.data.spells || []).length || !['hub', 'dada', 'exam', 'advDada', 'duelclub', 'versus'].includes(name);
   fade.classList.remove('on');
   Promise.resolve().then(() => scenes[name](ctx, p)).catch(e => console.error(e));
 }
@@ -65,8 +69,32 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// The finale replay: this student (name, house and wand, from the game in this browser if there is one),
+// with every class finished and every spell and potion to hand, standing at the door of the Yuletide Ball.
+// It is made afresh each time the replay is opened, and nothing in it is sent to the records office.
+function replay() {
+  let real = null;
+  try { real = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { /* none */ }
+  const r = real && typeof real === 'object' ? real : {};
+  save.reset();
+  const d = save.data;
+  Object.assign(d, {
+    name: r.name || 'Apprentice', house: r.house || 'emberhart', calib: r.calib || null,
+    wand: r.wand || { wood: 'Hawthorn', hex: 0x7a4a2c, note: 'a wood that favours the bold of heart', core: 'midwinter starlight', spark: '#ffe08a', length: '11½' },
+    spells: Object.keys(SPELLS), brews: { healing: 95, focus: 90, thunder: 95 }, master: { healing: true, focus: true, thunder: true },
+    grades: { charms: 92, potions: 90, dada: 91, flying: 88, exam: 90, advCharms: 90, advPotions: 90, advDada: 90 },
+    points: r.points || 0, finale: {},
+  });
+  for (const k of Object.keys(d.done)) d.done[k] = true;
+  d.done.ball = false;
+  save.write();
+  document.body.classList.add('replay');
+  $('#hud-right').prepend(el('a', { class: 'chip-btn replay-chip', href: '/', title: 'Leave the replay and go back to your own game', text: 'Finale replay · Exit' }));
+}
+
 async function boot() {
   save.load();
+  if (REPLAY) replay();
   // a game with a student pass: pick up where it was left, wherever that was (but do not wait long)
   if (save.data.pass) await Promise.race([records.pass.refresh(), new Promise(r => setTimeout(r, 2500))]);
   applyWand();
@@ -83,6 +111,7 @@ async function boot() {
   $('#btn-leave').onclick = () => go('hub');
   $('#btn-recal').onclick = () => go('wandshop', { recal: true });
   $('#btn-pass').onclick = () => go('pass');
+  $('#btn-book').onclick = () => openBook();
   // a game with a student pass may have been played on another computer since this tab was last
   // looked at: between lessons, fetch the newer copy
   document.addEventListener('visibilitychange', async () => {

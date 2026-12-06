@@ -22,6 +22,8 @@
 //                            each is told { k: 'ready', rival: { house } }; from then on every move
 //                            one makes is checked and passed to the other, and { k: 'gone' } says
 //                            the rival has left.
+//                            ?ai=easy|medium|hard|expert pairs the player with the Duelling Club's
+//                            computer opponent instead (duelbot.mjs): Claude, thinking in this server.
 //
 // Memory is the working copy; every change is also written to Netlify Blobs (store.mjs), because
 // instances stop when the school is empty and a new one must pick up where the last left off.
@@ -30,6 +32,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { onShutdown, onStart } from '@netlify/server';
 import { openStore } from './store.mjs';
+import { DuelBot, LEVELS, loadSpend } from './duelbot.mjs';
 
 const HOUSES = ['emberhart', 'quillmoor', 'hearthwell', 'duskthorn'];
 // Points the rest of the school has already earned, so the cup is a contest from the first lesson.
@@ -176,8 +179,11 @@ const rooms = new Map();                                    // room code -> the 
 let waiting = null;                                         // the player waiting to duel anyone
 const MAX_DUELLISTS = 60, MAX_ROOMS = 24, MOVES_A_SECOND = 40, ROOM_WAIT = 10 * 60 * 1000;
 const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';                // no vowels, so a code never spells anything
-const ATTACKS = ['bolt', 'fire', 'rubble', 'dark', 'disarm'];
-const OUTCOMES = ['block', 'parried', 'disarmed', 'dark'];
+const ATTACKS = ['bolt', 'fire', 'rubble', 'dark', 'disarm', 'spark'];
+const OUTCOMES = ['block', 'parried', 'disarmed', 'dark', 'dodged'];
+const POTIONS = ['healing', 'focus', 'thunder'];
+const MAX_AI = 24;                                          // computer duels at once
+let bots = 0, spendLoaded = false;
 const within = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
 const tell = (ws, m) => { if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
 
@@ -188,7 +194,8 @@ function move(m) {
     case 'go': case 'again': case 'lost': return { k: m.k };
     case 'atk': return ATTACKS.includes(m.type) ? { k: 'atk', type: m.type, pow: m.pow === 2 ? 2 : 1 } : null;
     case 'res': return OUTCOMES.includes(m.r) ? { k: 'res', r: m.r } : null;
-    case 'shield': case 'stagger': { const dur = within(m.dur, 0, 5); return dur === null ? null : { k: m.k, dur }; }
+    case 'shield': case 'stagger': case 'lift': { const dur = within(m.dur, 0, m.k === 'lift' ? 2.5 : 5); return dur === null ? null : { k: m.k, dur }; }
+    case 'potion': return POTIONS.includes(m.id) ? { k: 'potion', id: m.id } : null;
     case 'hp': { const hp = within(m.hp, 0, 100); return hp === null ? null : { k: 'hp', hp: Math.round(hp) }; }
     case 'dmg': { const n = within(m.n, 0, 60); return n === null ? null : { k: 'dmg', n: Math.round(n) }; }
     default: return null;
@@ -216,17 +223,31 @@ duels.on('connection', (ws, req) => {
   ws.on('close', () => {
     if (waiting === ws) waiting = null;
     if (ws.room) rooms.delete(ws.room);
+    if (ws.bot) { ws.bot.stop(); ws.bot = null; bots--; }
     const r = ws.rival;
     if (r) { ws.rival = r.rival = null; tell(r, { k: 'gone' }); }
   });
   ws.on('message', data => {
     const now = Date.now();
     if (now - ws.second >= 1000) { ws.second = now; ws.moves = 0; }
-    if (++ws.moves > MOVES_A_SECOND || !ws.rival) return;
+    if (++ws.moves > MOVES_A_SECOND || (!ws.rival && !ws.bot)) return;
     let m;
     try { m = move(JSON.parse(data.toString('utf8'))); } catch { return; }
-    if (m) tell(ws.rival, m);
+    if (!m) return;
+    if (ws.bot) ws.bot.hear(m); else tell(ws.rival, m);
   });
+
+  // the Duelling Club's computer opponent: ready at once
+  const level = q.get('ai');
+  if (level !== null) {
+    if (!LEVELS[level]) return turnAway(ws, 'none');
+    if (bots >= MAX_AI) return turnAway(ws, 'full');
+    if (!spendLoaded) { spendLoaded = true; load().then(() => loadSpend(store)).catch(() => {}); }
+    bots++;
+    ws.bot = new DuelBot(level, m => tell(ws, m));
+    tell(ws, { k: 'ready', rival: ws.bot.rival });
+    return;
+  }
 
   const code = (q.get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
   if (q.has('quick')) {
@@ -249,7 +270,7 @@ setInterval(() => {
   const now = Date.now();
   for (const ws of duels.clients) {
     if (!ws.alive) { ws.terminate(); continue; }
-    if (!ws.rival && now - ws.opened > ROOM_WAIT) { turnAway(ws, 'expired'); continue; }
+    if (!ws.rival && !ws.bot && now - ws.opened > ROOM_WAIT) { turnAway(ws, 'expired'); continue; }
     ws.alive = false; ws.ping();
   }
 }, PING_EVERY).unref();

@@ -490,7 +490,7 @@ async function scoreCard(ctx, stage) {
     ...AWARDS.filter(([k]) => (F.awards || {})[k]).map(([, n]) => `${n} <em>+50</em>`),
     d.luck ? 'Brewed the Goldenhour Elixir' : null,
     club.matchWins ? `Galehoop: ${club.matchWins} won of ${club.matches}` : null,
-    club.wins ? `Duelling Club: ${club.wins} won of ${club.duels}` : null,
+    club.wins ? `Practice duels: ${club.wins} won of ${club.duels}` : null,
     club.liveWins ? `Live duels: ${club.liveWins} won of ${club.live}` : null,
     d.posted ? 'On the Honours Board' : null,
   ].filter(Boolean).map(t => `<li>${t}</li>`).join('');

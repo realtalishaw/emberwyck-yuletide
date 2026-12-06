@@ -1,4 +1,4 @@
-// A live duel against another player, wherever they are. The records office (the Netlify Server)
+// The Duelling Club: a live duel against another player, wherever they are, or against the computer. The records office (the Netlify Server)
 // pairs the two, by a room code or with whoever else is waiting, and carries each one's spells to
 // the other. The duel itself is the one fought in class: see runDuel in duel.js.
 import { el, save } from './core.js';
@@ -73,37 +73,70 @@ const WHY = {
   closed: 'The line to the duelling hall dropped. Try again.',
 };
 
-// Waits in the hall until a rival is found. Resolves the line, or null if the player gives up.
+// Waits in the hall until a rival is found. Resolves the line, 'computer' (the player would rather
+// duel the computer than wait), or null if the player gives up.
 function meet(ctx, query) {
   return new Promise(res => {
     const line = openLine(query);
-    const head = el('h2', { text: 'Opening the duelling hall…' }), body = el('div', { class: 'panel-body' });
+    const quick = !!query.quick, ai = query.ai;
+    const head = el('h2', { text: ai ? 'Your opponent takes their place…' : quick ? 'Finding you a rival…' : 'Opening a room…' }), body = el('div', { class: 'panel-body' });
+    const clock = el('span', { class: 'seek-clock', text: '0:00' });
+    if (quick) body.replaceChildren(
+      el('div', { class: 'seeking', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
+      el('p', { class: 'fine' }, el('i', { class: 'live-dot' }), 'Searching the school for another duellist · ', clock));
+    const toBot = el('button', { class: 'btn', 'data-wand': true, text: 'Practise instead', onclick: () => { sfx.click(); done('computer'); } });
     const panel = el('div', { class: 'panel parchment center-panel versus-wait' }, head, body,
-      el('div', { class: 'row' }, el('button', { class: 'btn ghost', 'data-wand': true, text: 'Cancel', onclick: () => { sfx.click(); done(null); } })));
+      el('div', { class: 'row' }, quick ? toBot : null, el('button', { class: 'btn ghost', 'data-wand': true, text: 'Cancel', onclick: () => { sfx.click(); done(null); } })));
     ctx.ui.append(panel);
+    const t0 = performance.now();
+    const tickT = quick ? setInterval(() => {
+      const s = Math.floor((performance.now() - t0) / 1000);
+      clock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      if (s === 20) { head.textContent = 'Nobody free just now…'; toBot.classList.add('nudge'); }
+    }, 500) : 0;
     let over = false;
     function done(v) {
       if (over) return;
       over = true;
+      clearInterval(tickT);
       panel.remove(); line.onState = null;
-      if (!v) line.close();
+      if (!v || v === 'computer') line.close();
       res(v);
     }
     line.onState = (state, why) => {
-      if (state === 'room') {
+      if (state === 'room' && ai) {                 // an older records office that cannot field a clockwork duellist
+        banner('Practice is not available on this server just now. Try again in a little while.', 3600); done(null);
+      } else if (state === 'room') {
         head.textContent = 'Your duelling room';
         body.replaceChildren(
-          el('p', { html: 'Tell your rival this code. They choose <b>Live Duel</b>, then <b>Join a room</b>, in their own Great Hall.' }),
+          el('p', { html: 'Tell your rival this code. They open the <b>Duelling Club</b>, then <b>Join a room</b>.' }),
           el('p', { class: 'room-code', 'aria-label': `Room code ${line.code.split('').join(' ')}`, text: line.code }),
           el('p', { class: 'fine', html: '<i class="live-dot"></i>Waiting for them to arrive…' }));
-      } else if (state === 'waiting') {
-        head.textContent = 'Looking for a rival…';
-        body.replaceChildren(
-          el('p', { text: 'You are the first one here. The next student who asks to duel anyone will be matched with you.' }),
-          el('p', { class: 'fine', html: '<i class="live-dot"></i>Nobody about? Open a room instead, and send a friend the code.' }));
       } else if (state === 'ready') { sfx.chime(); done(line); }
       else if (state === 'gone') { banner(WHY[why] || WHY.closed, 3400); done(null); }
     };
+    ctx.cleanups.push(() => done(null));
+  });
+}
+
+// The four computer opponents: their names, and how hard they are.
+const LEVELS = [
+  { id: 'easy', name: 'Tinwhistle', label: 'Easy', text: 'Slow to answer, no potions.', points: 3 },
+  { id: 'medium', name: 'Copperkettle', label: 'Medium', text: 'Steady, with a cocoa in its satchel.', points: 6 },
+  { id: 'hard', name: 'Ironquill', label: 'Hard', text: 'Quick, punishes openings, two potions.', points: 10 },
+  { id: 'expert', name: 'Grimfrost', label: 'Expert', text: 'The club champion. A full satchel.', points: 15 },
+];
+function pickLevel(ctx) {
+  return new Promise(res => {
+    const panel = el('div', { class: 'panel parchment center-panel versus-levels' },
+      el('h2', { text: 'Practice' }),
+      el('p', { class: 'fine', text: 'Duel a clockwork duellist that thinks for itself. Choose how hard, and you begin at once.' }),
+      el('div', { class: 'level-grid' }, LEVELS.map(L => el('button', { class: `level-card lv-${L.id}`, 'data-wand': true, onclick: () => { sfx.click(); done(L); } },
+        el('span', { class: 'lv-tag', text: L.label }), el('b', { text: L.name }), el('span', { text: L.text }), el('small', { text: `Win: ${L.points} points` })))),
+      el('div', { class: 'row' }, el('button', { class: 'btn ghost', 'data-wand': true, text: 'Back', onclick: () => { sfx.click(); done(null); } })));
+    let over = false;
+    function done(v) { if (over) return; over = true; panel.remove(); res(v); }
+    ctx.ui.append(panel);
     ctx.cleanups.push(() => done(null));
   });
 }
@@ -135,35 +168,38 @@ function note(ctx, text) {
   return n;
 }
 
-// Duel after duel with the same rival, until one of them has had enough.
+// Duel after duel with the same rival (a student, or the computer), until one of them has had enough.
 async function bouts(ctx, line) {
   const d = save.data, house = HOUSES[line.rival.house];
-  const who = house ? `${house.name} rival` : 'rival';
-  banner(house ? `Your rival is from ${house.name}. Salute, bow — and begin.` : 'Your rival is here. Salute, bow — and begin.', 3200);
+  const bot = LEVELS.find(L => L.id === line.rival.ai) || null;
+  const who = bot ? bot.name : house ? `${house.name} rival` : 'rival';
+  const points = bot ? bot.points : WIN_POINTS;
+  if (!bot) banner(house ? `Your rival is from ${house.name}. Salute, bow — and begin.` : 'Your rival is here. Salute, bow — and begin.', 3200);
   for (;;) {
-    const on = await bow(ctx, async () => {
+    const on = await bow(ctx, async () => {      // against the computer there is no salute: it just begins
       line.send({ k: 'go' });
-      const n = note(ctx, 'Waiting for your rival to bow…');
+      const n = note(ctx, bot ? `${bot.name} takes its place…` : 'Waiting for your rival to bow…');
       const there = await line.wait('go');
       n.remove();
       return there;
-    });
+    }, { salute: !bot });
     if (!ctx.alive) return;
     if (!on) { banner(WHY.left, 3200); return; }
-    const r = await runDuel(ctx, { ...RULES, oppName: house ? `${house.name} rival` : 'Your rival', spells: BOOK, potions: satchel(true), net: line });
+    const r = await runDuel(ctx, { ...RULES, oppName: bot ? `${bot.name} · ${bot.label}` : house ? `${house.name} rival` : 'Your rival', spells: BOOK, potions: satchel(true), net: line });
     if (!ctx.alive) return;
     if (r.won === null) return;                            // they left mid-duel, and the duel has said so
-    d.club.live++; if (r.won) d.club.liveWins++;
+    if (bot) { d.club.bot = (d.club.bot || 0) + 1; if (r.won) d.club.botWins = (d.club.botWins || 0) + 1; }
+    else { d.club.live++; if (r.won) d.club.liveWins++; }
     save.store();
-    if (r.won) { sfx.fanfare(); givePoints(WIN_POINTS, 'winning a live duel'); }
+    if (r.won) { sfx.fanfare(); givePoints(points, bot ? `beating ${bot.name} (${bot.label})` : 'winning a live duel'); }
     const i = await choice(ctx, {
       title: r.won ? 'Victory!' : 'Beaten — this time',
-      html: `<p>${r.won ? `You out-duelled your ${who}. ${WIN_POINTS} points to ${HOUSES[d.house].name}.` : `Your ${who} had the better of that one. Nothing is lost in a live duel but pride.`}</p><p class="fine">Live duels so far: ${d.club.liveWins} won of ${d.club.live}</p>`,
-      options: ['Rematch', 'Leave the hall'],
+      html: `<p>${r.won ? `You out-duelled ${bot ? bot.name : `your ${who}`}. ${points} points to ${HOUSES[d.house].name}.` : `${bot ? bot.name : `Your ${who}`} had the better of that one. Nothing is lost but pride.`}</p>`,
+      options: ['Rematch', 'Back to the club'],
     });
     if (!ctx.alive || i !== 0) return;
     line.send({ k: 'again' });
-    const n = note(ctx, 'Asking your rival for another…');
+    const n = note(ctx, bot ? `${bot.name} winds itself up again…` : 'Asking your rival for another…');
     const again = await line.wait('again');
     n.remove();
     if (!ctx.alive) return;
@@ -172,36 +208,37 @@ async function bouts(ctx, line) {
 }
 
 async function versus(ctx) {
-  setBackdrop(''); hudTitle('Duelling Hall · Live');
+  setBackdrop(''); hudTitle('The Duelling Club');
   world.set('hall');
   let line = null;
   ctx.cleanups.push(() => { if (line) line.close(); });
   if (!('WebSocket' in window)) {
-    await choice(ctx, { title: 'The hall is shut', html: '<p>Live duels need a browser that can hold a live connection, and this one cannot.</p>', options: ['Back to the Great Hall'] });
+    await choice(ctx, { title: 'The club is shut', html: '<p>Duels need a browser that can hold a live connection, and this one cannot.</p>', options: ['Back to the grounds'] });
     ctx.go('hub'); return;
   }
-  const how = wand.mode === 'camera' ? 'Draw a spell’s shape in the air and hold still to cast it.' : 'Hold the mouse button, draw a spell’s shape, and let go to cast it.';
+  const d = save.data;
   for (;;) {
     const i = await choice(ctx, {
-      title: 'A live duel',
-      html: `<p>Duel another student, wherever they are. ${how} The shapes are in the book along the bottom.</p>
-<ul class="partners versus-rules">
-<li><b>Snowbolt</b> — a bolt of snow. <i>They block it with Frostguard.</i></li>
-<li><b>Hearthflare</b> — fire. <i>They douse it with Thawsplash.</i></li>
-<li><b>Thawsplash</b> — puts their candles out. <i>They relight them with Candelume.</i></li>
-<li><b>Driftaloft</b> — drops a stone on them. <i>They catch it with Driftaloft, and throw it back.</i></li>
-<li>Block at the last moment, or answer with the right spell, and your rival is staggered. <b>Unmitten</b> then hits hardest of all.</li>
-</ul>
-<p class="fine">A win is ${WIN_POINTS} house points; a loss costs nothing. Your rival sees your house, never your name.</p>`,
-      options: ['Duel anyone', 'Open a room', 'Join a room', 'Leave'],
-      cls: 'wide',
+      title: 'Duelling Club',
+      html: `<p>Duel another student, live, or practise against a clockwork duellist.</p>
+${d.done.dada ? '' : '<p class="fine">New to duelling? Take <b>Defence</b> first.</p>'}
+<p class="fine">A live win is ${WIN_POINTS} house points. Rivals see your house, never your name.</p>`,
+      options: ['Find a duel', 'Practice', 'Open a room', 'Join a room'],
+      cls: 'club-card',
     });
     if (!ctx.alive) return;
-    if (i === 3) { ctx.go('hub'); return; }
-    let code = null;
-    if (i === 2) { code = await askCode(ctx); if (!ctx.alive) return; if (!code) continue; }
-    line = await meet(ctx, i === 0 ? { quick: 1 } : i === 2 ? { room: code } : {});
+    let query = null;
+    if (i === 1) { const L = await pickLevel(ctx); if (!ctx.alive) return; if (!L) continue; query = { ai: L.id }; }
+    else if (i === 3) { const code = await askCode(ctx); if (!ctx.alive) return; if (!code) continue; query = { room: code }; }
+    else query = i === 0 ? { quick: 1 } : {};
+    line = await meet(ctx, query);
     if (!ctx.alive) return;
+    if (line === 'computer') {
+      line = null;
+      const L = await pickLevel(ctx); if (!ctx.alive) return; if (!L) continue;
+      line = await meet(ctx, { ai: L.id });
+      if (!ctx.alive) return;
+    }
     if (!line) continue;
     await bouts(ctx, line);
     if (!ctx.alive) return;

@@ -22,7 +22,11 @@ export const rand = (a, b) => a + Math.random() * (b - a);
 export const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const KEY = 'emberwyck-save-v1';
+// The finale replay (?replay=finale, or the code YULEBALL typed as a student pass): a finished term,
+// played from its own copy in this browser, that never reaches the records office.
+export const REPLAY = new URLSearchParams(location.search).get('replay') === 'finale';
+export const SAVE_KEY = 'emberwyck-save-v1';
+const KEY = REPLAY ? 'emberwyck-replay-v1' : SAVE_KEY;
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
 const fresh = () => ({
   id: newId(),         // which student this is, in the school's records (the database)
@@ -68,7 +72,7 @@ function standing(d) {
   return s;
 }
 async function push(d) {
-  if (!HOUSE_IDS.includes(d.house)) return true;             // not sorted yet: nothing for the cup
+  if (REPLAY || !HOUSE_IDS.includes(d.house)) return true;   // not sorted yet (or a replay): nothing for the cup
   const body = JSON.stringify(standing(d)), mark = `${d.id} ${body}`;
   let sent = null;
   try { sent = localStorage.getItem(SENT_KEY); } catch { /* fine */ }
@@ -170,6 +174,7 @@ function watchTab() {
 const portable = d => { const { calib, ...game } = d; return game; };
 let keepT = 0, keeping = Promise.resolve(true);
 async function keep(d) {
+  if (REPLAY) return false;
   const r = await fetch(`/api/saves/${d.id}`, { method: 'PUT', body: JSON.stringify({ save: portable(d) }), headers: { 'Content-Type': 'application/json' }, keepalive: true })
     .then(res => (res.ok ? res.json() : null), () => null);
   if (!r || typeof r.pass !== 'string') return false;
@@ -227,6 +232,7 @@ export const records = {
     async use(typed) {
       const pass = String(typed).toUpperCase().replace(/[^A-Z]/g, '');
       if (pass.length !== 8) return 'none';
+      if (pass === 'YULEBALL') { location.href = '/?replay=finale'; return new Promise(() => {}); }   // the finale replay
       const res = await fetch(`/api/passes/${pass}`, { cache: 'no-store' }).catch(() => null);
       if (!res) return 'down';
       if (res.status === 404) return 'none';
@@ -241,7 +247,7 @@ export const records = {
     // Resolves true if the game in this browser was replaced.
     async refresh() {
       const d = save.data;
-      if (!d.pass || keepT) return false;
+      if (REPLAY || !d.pass || keepT) return false;
       const r = await getJSON(`/api/saves/${d.id}`);
       if (!r || !r.save || save.data.id !== d.id || !((r.save.saved || 0) > (save.data.saved || 0))) return false;
       takeCopy(r);
