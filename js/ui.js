@@ -55,6 +55,31 @@ export function flashVignette(kind = 'hurt') {
   v.className = kind;
 }
 
+// The finale gives no hints of its own: a small Help button, for whoever wants one. ask() returns what to show
+// right now, { title, text, spell? } (or null: nothing to say); onUse(n) hears each time it is opened.
+// show(html) draws the help in your own card; without it a plain card is used. Returns { el, hide(), uses }.
+export function helpButton(ctx, { ask, show = null, onUse = () => {} }) {
+  const card = el('div', { class: 'help-card', role: 'status', 'aria-live': 'polite', hidden: true });
+  const btn = el('button', { class: 'help-btn', 'data-wand': true, title: 'Help', 'aria-label': 'Help' }, el('i', { text: '?' }), el('span', { text: 'Help' }));
+  btn.addEventListener('mousedown', e => e.stopPropagation());
+  const api = { el: btn, uses: 0, hide() { card.hidden = true; clearTimeout(t); if (show) show(null); } };
+  let t = 0;
+  btn.onclick = () => {
+    sfx.click();
+    if (!card.hidden) { api.hide(); return; }
+    const h = ask();
+    if (!h) { banner('Nothing to help with just now.', 1600); return; }
+    api.uses++; onUse(api.uses);
+    if (show) { show(h); return; }
+    card.replaceChildren(el('h4', { text: h.title || 'Help' }), el('p', { text: h.text }));
+    card.hidden = false;
+    clearTimeout(t); t = setTimeout(() => { card.hidden = true; }, 9000);
+  };
+  ctx.ui.append(btn, card);
+  ctx.cleanups.push(() => clearTimeout(t));
+  return api;
+}
+
 // A parchment panel with buttons; resolves with the index of the one chosen.
 export function choice(ctx, { title, html, options, cls = '' }) {
   return new Promise(res => {

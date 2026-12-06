@@ -302,8 +302,8 @@ export const ING = {
   bognettle: { name: 'Pine Needle', color: 0x3f8a4a },
   sunpetal: { name: 'Winter Honey', color: 0xffd24a },
 };
-const SHELF = Object.keys(ING);  // the first-year shelf (Advanced Potions adds brewed tinctures to ING later)
-const RECIPES = [
+export const SHELF = Object.keys(ING);  // the first-year shelf (Advanced Potions adds brewed tinctures to ING later)
+export const RECIPES = [
   {
     id: 'healing', name: 'Peppermint Cocoa', color: 0xe0344a, use: 'In a duel: restores your health.',
     steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'moondew', n: 2 }, { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'sunpetal', n: 1 }, { t: 'stir', dir: -1, n: 2 }],
@@ -341,7 +341,8 @@ const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2
 //   summon   the ingredients are on the high shelf: call one down with Hithercall, lift it with Driftaloft to pour
 //   book     { pages: [{ name, use, steps }], at }: the steps are not on the card but in a book you open and leaf through
 //   clock    { left: seconds }: a sand-glass shared by several brews; it runs only while brewing
-export function brew(ctx, st, rec, { strict = false, summon = false, book = null, clock = null } = {}) {
+//   blind    no card of steps at all: the brew is made from memory (the finale's cauldron)
+export function brew(ctx, st, rec, { strict = false, summon = false, book = null, clock = null, blind = false } = {}) {
   return new Promise(resolve => {
     const steps = rec.steps, BASE = 0x33403f;
     let si = 0, count = 0, quality = 100, finished = false;
@@ -355,8 +356,8 @@ export function brew(ctx, st, rec, { strict = false, summon = false, book = null
     const stepNo = el('p', { class: 'step-no' }), sand = el('p', { class: 'sand' });
     const bookBtn = book ? el('button', { class: 'btn small book-btn', 'data-wand': true, text: 'Open the book', onclick: () => toggleBook() }) : null;
     const card = el('aside', { class: 'recipe panel parchment' + (book ? ' in-book' : '') },
-      el('h3', { text: rec.name }), el('p', { class: 'use', text: book ? 'The recipe is in your potions book.' : rec.use }),
-      book ? stepNo : el('ol', { class: 'steps' }, lis),
+      el('h3', { text: rec.name }), el('p', { class: 'use', text: blind ? 'From memory: there is no recipe down here.' : book ? 'The recipe is in your potions book.' : rec.use }),
+      book || blind ? stepNo : el('ol', { class: 'steps' }, lis),
       clock ? sand : null,
       bookBtn,
       el('div', { class: 'q-row' }, el('span', { text: 'Quality' }), el('div', { class: 'quality' }, qfill)));

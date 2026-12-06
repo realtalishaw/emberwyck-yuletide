@@ -1,12 +1,18 @@
 // The Longest Night, part two: the frozen passages under the castle, played through your own eyes.
 //
-// You walk from crossing to crossing (the arrows, the arrow keys or WASD; with a wand or a finger, hold the tip
-// over an arrow). Your wand's light fades as you go: Candelume brings it back, a brazier lit with Hearthflare
-// fills it. In the way are walls of ice (Thawsplash), a locked door (Ribbonundo), fallen beams (Driftaloft), a
-// passage hidden in the stones (Lanternsight, or Candelume held close) and snow-knights to duel (or, all but the
-// last, to slip past under Glassveil). At the end, the Eternal Flame hides among six decoys: catch it with a single guess
-// (lose it, or lose a duel, and the passages start over from the stair), carry it to
-// the Great Lantern, and every flame in the castle comes back.
+// You keep walking. Down a corridor and round its bends you go on your own; where the way divides, point to the
+// left or right of the view (or hold ← / →) and you take that way; with nothing chosen you go straight on, and
+// where there is no straight on you stop and wait. Turn back with ↓ (or the button), stop and start with the
+// space bar. Your wand's light fades as you go: Candelume brings it back, a brazier lit with Hearthflare fills it.
+//
+// Nothing tells you what to do (the Help button does, if asked). In the way: walls of ice (Thawsplash), a locked
+// door (Ribbonundo), fallen beams (Driftaloft), a passage hidden in the stones (Lanternsight, or Candelume held
+// close), and snow-knights: let one see you and you duel it, but under Glassveil you can slip past (all but the
+// Rime Warden, who sees through it). Past the hidden passage a chasm: the cold rising out of it will freeze you in
+// the air unless something warm is in you (Peppermint Cocoa, from your satchel, or brewed from memory at the old
+// cauldron), and your broom waits on the far ledge: call it, and fly across between the icicles. At the end, the
+// Eternal Flame hides among six decoys: catch it with a single guess, carry it to the Great Lantern, and every
+// flame in the castle comes back. Lose a duel, fall into the chasm or miss the Flame, and the passages start over.
 //
 // The run is kept in save.data.finale.run, so a player who leaves comes back where they were. At the end the
 // totals go to save.data.finale.maze and the game goes on to the dawn (finale.js).
@@ -16,39 +22,42 @@ import { fx } from './fx.js';
 import { wand } from './tracker.js';
 import { world, tween } from './world.js';
 import { sfx } from './sfx.js';
-import { makeCaster, banner, floatText, flashVignette, hudTitle, setBackdrop, choice } from './ui.js';
-import { SPELLS, CHARMS, medallion } from './gestures.js';
+import { makeCaster, banner, floatText, flashVignette, hudTitle, setBackdrop, choice, helpButton } from './ui.js';
+import { SPELLS, CHARMS } from './gestures.js';
 import { runDuel, POTIONS } from './duel.js';
-import { satchel, knownSpells } from './scenes-class.js';
+import { satchel, knownSpells, brew, RECIPES, SHELF, ING } from './scenes-class.js';
 import { givePoints } from './school.js';
-import { DIRS, yawOf, key, flame, glow } from './maze-stage.js';
+import { broomView } from './flight.js';
+import { CELL, EYE, DIRS, yawOf, key, flame, glow } from './maze-stage.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-const SPEED = 5.2;                                   // metres a second, down a corridor
+const WALK = 3.6;                                    // metres a second, walking
 const FADE = 1 / 150;                                // your light, lost a second
-const MZ_SPELLS = ['candelume', 'hearthflare', 'thawsplash', 'ribbonundo', 'driftaloft', 'lanternsight', 'glassveil'];
-const NEED = { I: 'thawsplash', D: 'ribbonundo', B: 'driftaloft', R: 'hearthflare', K: 'glassveil' };
+const VEIL = 16;                                     // seconds Glassveil hides you
+const WARM = 80;                                     // seconds a Peppermint Cocoa keeps the cold off
+const MZ_SPELLS = ['candelume', 'hearthflare', 'thawsplash', 'ribbonundo', 'driftaloft', 'lanternsight', 'glassveil', 'hithercall'];
 const NOUN = { I: 'ice', D: 'door', B: 'beams', H: 'stones', R: 'brazier' };
 
 // the snow-knights, by where they stand
 const KNIGHTS = {
-  '7,7': { name: 'Snow-knight', oppHP: 80, phases: [{ below: 1, windup: 3.4, gap: [2.2, 3.4], attacks: { bolt: 3, fire: 2 }, shieldChance: .1 }] },
-  '5,2': { name: 'Snow-knight', oppHP: 100, phases: [{ below: 1, windup: 3.1, gap: [2.0, 3.1], attacks: { bolt: 3, fire: 2, freeze: 2, rubble: 1 }, shieldChance: .18 }] },
+  '7,17': { name: 'Snow-knight', oppHP: 90, phases: [{ below: 1, windup: 3.1, gap: [2.0, 3.1], attacks: { bolt: 3, fire: 2, freeze: 1 }, shieldChance: .15 }] },
+  '4,2': { name: 'Snow-knight', oppHP: 110, phases: [{ below: 1, windup: 2.9, gap: [1.8, 2.9], attacks: { bolt: 3, fire: 2, freeze: 2, rubble: 1 }, shieldChance: .22 }] },
   '3,1': {
-    name: 'The Rime Warden', oppHP: 150, phases: [
-      { below: 1, windup: 3.0, gap: [1.9, 3.0], attacks: { bolt: 3, fire: 2, freeze: 2 }, shieldChance: .2 },
-      { below: .5, windup: 2.7, gap: [1.5, 2.6], attacks: { bolt: 3, fire: 2, freeze: 2, rubble: 2, dark: 1 }, shieldChance: .26, taunt: 'The Warden roars, and the frost thickens!' },
+    name: 'The Rime Warden', oppHP: 170, phases: [
+      { below: 1, windup: 2.8, gap: [1.7, 2.8], attacks: { bolt: 3, fire: 2, freeze: 2 }, shieldChance: .24 },
+      { below: .5, windup: 2.4, gap: [1.3, 2.3], attacks: { bolt: 3, fire: 2, freeze: 2, rubble: 2, dark: 1 }, shieldChance: .3, taunt: 'The Warden roars, and the frost thickens!' },
     ],
   },
 };
+const stepText = s => s.t === 'add' ? `add ${s.n} ${ING[s.ing].name}` : s.t === 'stir' ? `stir ${s.dir > 0 ? 'clockwise' : 'anticlockwise'} ${s.n}` : s.spell === 'hearthflare' ? 'light the fire (Hearthflare)' : 'put out the fire (Thawsplash)';
 
 async function maze(ctx) {
   setBackdrop(''); hudTitle('The Longest Night · The Frozen Passages');
   const st = world.set('maze');
   const M = st.map, T = st.things, view = st.view;
   const F = save.data.finale = save.data.finale || {};
-  const fresh = () => ({ x: M.start.x, y: M.start.y, d: 0, solved: [], sneak: [], knights: 0, braziers: [], sconces: [], took: [], potions: satchel(true), secs: 0, light: 1, used: [], points: 0 });
+  const fresh = () => ({ x: M.start.x, y: M.start.y, d: 0, solved: [], sneak: [], knights: 0, braziers: [], sconces: [], took: [], potions: satchel(true), secs: 0, light: 1, used: [], points: 0, crossed: false, brewed: null, drank: 0 });
   if (!F.run || F.run.over) F.run = fresh();
   const run = F.run;
   const first = !run.secs;
@@ -72,22 +81,39 @@ async function maze(ctx) {
   st.light = run.light;
   const sconceAt = {};
   st.sconces.forEach((S, i) => { (sconceAt[key(S.x, S.y)] = sconceAt[key(S.x, S.y)] || []).push(i); });
-
-  // ---------- where you are ----------
-  const here = { x: run.x, y: run.y };
-  let dir = run.d, busy = true, moving = false, inChamber = false;
-  const spot = (x, y, d) => {
-    const c = st.centre(x, y);
-    if ('RP'.includes(M.at(x, y))) { c.x -= DIRS[d][0] * 1.5; c.z -= DIRS[d][1] * 1.5; }   // stand back from a brazier or a flask
-    else if (blocker(x + DIRS[d][0], y + DIRS[d][1]) || hiddenH(x + DIRS[d][0], y + DIRS[d][1])) { c.x -= DIRS[d][0] * 1.2; c.z -= DIRS[d][1] * 1.2; }   // and from whatever bars the way
-    return c;
+  const ledge = Object.values(T).find(t => t.c === 'L'), farLedge = Object.values(T).find(t => t.c === 'Q');
+  const cauldron = Object.values(T).find(t => t.c === 'C');
+  if (run.brewed && cauldron) st.kindle(cauldron.cauldron);
+  const landBroom = () => {                          // the broom, left lying on the far ledge after the crossing
+    const b = st.broom; if (!b || !farLedge) return;
+    const c = st.centre(farLedge.x, farLedge.y), d = (farLedge.toGap + 2) % 4;
+    b.userData.home = V(c.x + DIRS[d][0] * .6 - 1.1, .12, c.z + DIRS[d][1] * .6);
+    b.position.copy(b.userData.home); b.rotation.set(0, .9, 0); b.userData.held = false; b.userData.moving = false;
   };
+  if (run.crossed) landBroom();
 
+  // ---------- the map, as it stands ----------
+  const here = { x: run.x, y: run.y };
+  let dir = run.d, busy = true, inChamber = false, flying = false;
   const hiddenH = (x, y) => M.at(x, y) === 'H' && !isDone(key(x, y));
+  const isGap = (x, y) => M.at(x, y) === '~';
   const passable = (x, y) => M.open(x, y) && !hiddenH(x, y);
   const blocker = (x, y) => { const t = T[key(x, y)]; return t && 'IDBKG'.includes(t.c) && !isDone(key(x, y)) ? t : null; };
+  const barred = (x, y) => !!blocker(x, y) || isGap(x, y);
   const exits = (x, y) => [0, 1, 2, 3].filter(d => passable(x + DIRS[d][0], y + DIRS[d][1]));
   const at = (d, from = here) => ({ x: from.x + DIRS[d][0], y: from.y + DIRS[d][1] });
+  const cellAt = () => ({ x: Math.round(view.x / CELL), y: Math.round(view.z / CELL) });
+  // where to stand in a cell, facing d: back from a brazier, a flask or the cauldron, back from whatever bars the way,
+  // and up to the edge of the chasm
+  function spot(x, y, d) {
+    const c = st.centre(x, y), n = at(d, { x, y });
+    let k = 0;
+    if ('RPC'.includes(M.at(x, y))) k = -1.5;
+    else if (isGap(n.x, n.y)) k = 1.0;
+    else if (blocker(n.x, n.y)) k = -1.2;
+    c.x += DIRS[d][0] * k; c.z += DIRS[d][1] * k;
+    return c;
+  }
   { const p = spot(here.x, here.y, dir); view.x = p.x; view.z = p.z; view.yaw = yawOf(dir); }
   // the things beside you (and under your feet) that still want something of you, the one you face first
   function nearby() {
@@ -98,7 +124,7 @@ async function maze(ctx) {
     for (const d of ds) { const p = at(d), t = T[key(p.x, p.y)]; if (t && want(t)) out.push({ t, d }); }
     return out;
   }
-  const want = t => t.c === 'R' ? !t.brazier.lit : t.c === 'P' ? false : !isDone(key(t.x, t.y));
+  const want = t => t.c === 'R' ? !t.brazier.lit : t.c === 'C' ? !run.brewed : 'PLQ'.includes(t.c) ? false : !isDone(key(t.x, t.y));
 
   // ---------- the screen ----------
   const lightBar = el('b');
@@ -108,94 +134,155 @@ async function maze(ctx) {
     el('div', { class: 'mz-stats' }, el('span', {}, 'Knights ', knightsEl), el('span', {}, 'Braziers ', brazEl)));
   const hintMed = el('span', { class: 'mz-med' }), hintTx = el('p');
   const hintEl = el('div', { class: 'mz-hint', hidden: true }, hintMed, hintTx);
-  const go = {};
-  const nav = el('div', { class: 'mz-nav' });
-  for (const [rel, cls, label, glyph] of [[0, 'fwd', 'Onward', '▲'], [3, 'left', 'Left', '◀'], [1, 'right', 'Right', '▶'], [2, 'back', 'Back', '▼']]) {
-    const lab = el('span', { text: label });
-    const b = el('button', { class: `mz-go mz-${cls}`, 'data-wand': true, hidden: true, onclick: () => choose((dir + rel) % 4) }, el('i', { text: glyph }), lab);
+  // the way you lean: an arrow at each side of the view, lit while you point that way
+  const leanL = el('div', { class: 'mz-lean mz-lean-l' }, el('i', { text: '‹' })), leanR = el('div', { class: 'mz-lean mz-lean-r' }, el('i', { text: '›' }));
+  const backBtn = el('button', { class: 'mz-ctl', 'data-wand': true, onclick: () => turnBack() }, el('i', { text: '↓' }), el('span', { text: 'Turn back' }));
+  const haltLab = el('span', { text: 'Halt' }), haltIcon = el('i', { text: '❚❚' });
+  const haltBtn = el('button', { class: 'mz-ctl', 'data-wand': true, onclick: () => toggleHalt() }, haltIcon, haltLab);
+  const ctl = el('div', { class: 'mz-ctls' }, backBtn, haltBtn);
+  for (const b of [backBtn, haltBtn]) b.addEventListener('mousedown', e => e.stopPropagation());
+  // your satchel: Peppermint Cocoa can be drunk down here; the other two are for duels
+  const belt = el('div', { class: 'mz-belt' });
+  const beltBtns = {};
+  for (const id of ['healing', 'focus', 'thunder']) {
+    const p = POTIONS[id], n = el('em');
+    const b = el('button', { class: 'potion', 'data-wand': true, title: p.name, style: `--c:${p.color}`, onclick: () => drink(id) },
+      el('span', { class: 'flask' }), el('span', { class: 'potion-name', text: p.name }), n, el('kbd', { text: p.key }));
     b.addEventListener('mousedown', e => e.stopPropagation());
-    go[rel] = { b, lab, label }; nav.append(b);
+    beltBtns[id] = { b, n }; belt.append(b);
   }
+  const frost = el('div', { class: 'mz-frost' }), warmGlow = el('div', { class: 'mz-warm' });
   const veil = el('div', { class: 'mz-veil' });
-  ctx.ui.append(veil, hud, hintEl, nav);
+  ctx.ui.append(veil, frost, warmGlow, hud, hintEl, leanL, leanR, ctl, belt);
   document.body.classList.add('mz-on');
-  ctx.cleanups.push(() => document.body.classList.remove('mz-on', 'mz-duelling', 'mz-veiled'));
+  ctx.cleanups.push(() => document.body.classList.remove('mz-on', 'mz-duelling', 'mz-veiled', 'mz-veil-ending', 'mz-flying'));
   const showHud = () => {
     knightsEl.textContent = `${run.knights + run.sneak.length}/3`;
     brazEl.textContent = `${run.braziers.length}/${Object.values(T).filter(t => t.c === 'R').length}`;
+    for (const id in beltBtns) { const n = run.potions[id] || 0; beltBtns[id].n.textContent = '×' + n; beltBtns[id].b.disabled = !n; }
   };
   showHud();
 
+  // the flame game's few words (the only ones the passages give unasked)
   let hintKey = null;
   function hint(text, spell = null, k = text) {
     if (!text) { hintEl.hidden = true; hintKey = null; return; }
     if (hintKey === k && !hintEl.hidden) return;
     hintKey = k; hintTx.textContent = text;
-    hintMed.innerHTML = spell ? medallion(spell, 66) : '';
-    hintMed.hidden = !spell;
-    if (spell) hintMed.dataset.name = SPELLS[spell].name;
+    hintMed.hidden = true;
     hintEl.hidden = false; hintEl.classList.remove('pop'); void hintEl.offsetWidth; hintEl.classList.add('pop');
   }
-  function setNav(on) {
-    for (const rel of [0, 1, 2, 3]) {
-      const g = go[rel], d = (dir + rel) % 4, p = at(d);
-      let show = on && (passable(p.x, p.y) || (rel === 0 && M.at(here.x, here.y) === 'E'));
-      const bl = show && blocker(p.x, p.y);
-      g.lab.textContent = bl && (bl.c === 'K' || bl.c === 'G') ? 'Duel' : g.label;
-      g.b.classList.toggle('blocked', !!bl && !'KG'.includes(bl.c));
-      g.b.hidden = !show;
+
+  // ---------- help, when asked for ----------
+  const help = helpButton(ctx, { ask: helpText, onUse: () => { F.help = (F.help || 0) + 1; save.store(); } });
+  function helpText() {
+    if (inChamber) return onLantern ? { title: 'The Eternal Flame', text: 'Carry it to the Great Lantern on its pillar, and light the Lantern with Hearthflare.' } : null;
+    if (flying) return { title: 'Across the chasm', text: 'Steer with your wand: the broom flies where its tip points. Keep clear of the icicles. If the cold takes hold, drink Peppermint Cocoa (key 1).' };
+    const c = cellAt();
+    // a knight near
+    for (const t of Object.values(T)) {
+      if (!t.knight || isDone(key(t.x, t.y)) || Math.abs(t.x - c.x) + Math.abs(t.y - c.y) > 3) continue;
+      if (t.c === 'G') return { title: 'The Rime Warden', text: 'It sees through any veil, so there is no slipping past. Duel it, and do not fall: lose, and the night begins again.' };
+      return { title: 'A snow-knight', text: 'If it sees you, you must duel it, and a lost duel ends the night. ' + (can('glassveil') ? 'A clever witch or wizard would not be seen at all: cast Glassveil before you come near, and walk past it.' : 'Keep your light high and your shield ready.') };
     }
+    if (ledge && c.x === ledge.x && c.y === ledge.y && !run.crossed) {
+      return { title: 'The chasm', text: 'Too wide to cross on foot, but your broom lies on the far ledge. Call it as you learned in Flying: hold your wand on it' + (can('hithercall') ? ', or cast Hithercall.' : '.') + ' The cold rising out of the dark will freeze you in the air: drink something warm first, Peppermint Cocoa from your satchel (key 1).' + (!(run.potions.healing > 0) && !run.brewed ? ' You have none left: the old cauldron back along the passages could brew one.' : '') };
+    }
+    const n = nearby();
+    const ob = n.find(o => 'IDB'.includes(o.t.c));
+    if (ob) return { title: { I: 'A wall of ice', D: 'A locked door', B: 'Fallen beams' }[ob.t.c], text: { I: 'Thawsplash will melt it.', D: 'Ribbonundo will open it.', B: 'Driftaloft will lift them out of the way.' }[ob.t.c] };
+    const h = n.find(o => o.t.c === 'H') || (Object.values(T).find(t => t.c === 'H' && !t.done && Math.abs(t.x - c.x) + Math.abs(t.y - c.y) <= 1) ? { t: 1 } : null);
+    if (h) return { title: 'A dead end?', text: 'There are faint marks in these stones. ' + (can('lanternsight') ? 'Lanternsight shows what is hidden.' : 'Hold your light up to them: Candelume.') + ' Look about you (point left or right, or ← / →).' };
+    const r = n.find(o => o.t.c === 'R');
+    if (r) return { title: 'A cold brazier', text: 'Light it with Hearthflare, and your wand will drink its light.' };
+    if (n.find(o => o.t.c === 'C')) return { title: 'An old cauldron', text: 'Light a fire under it with Hearthflare, and you can brew a potion here from memory.' };
+    if (st.light < .32) return { title: 'Your light is failing', text: 'Cast Candelume, or find a brazier and light it.' };
+    return { title: 'The frozen passages', text: 'Find the Eternal Flame. You walk on by yourself: at a fork, point to the left or right of the view (or hold ← / →) to take that way. ↓ turns you back; the space bar stops and starts you.' };
   }
 
-  // ---------- moving ----------
-  async function turn(d) {
+  // ---------- walking ----------
+  let leg = null, auto = false, halted = false, turning = false, v = 0;
+  let lean = 0, keyLean = 0, leanHeld = 0, leanUsed = false;
+  function setHalt(on) { halted = on; haltLab.textContent = on ? 'Walk on' : 'Halt'; haltIcon.textContent = on ? '▶' : '❚❚'; if (!on && !leg && !busy) go(); }
+  function toggleHalt() { sfx.click(); setHalt(!halted); }
+  async function turnTo(d) {
     if (d === dir && Math.abs(wrap(view.yaw - yawOf(d))) < .01) return;
+    turning = true;
     const from = view.yaw, to = from + wrap(yawOf(d) - from);
     dir = d;
-    await tween(Math.abs(to - from) > 2 ? .5 : .3, k => { view.yaw = lerp(from, to, k); });
+    await tween(Math.abs(to - from) > 2 ? .5 : .32, k => { view.yaw = lerp(from, to, k); });
+    turning = false;
+    run.d = dir;
   }
-  // the cells you pass through going that way: on down a corridor and round its bends, stopping where the way
-  // divides, at anything in it, or in front of whatever is in the way
-  function route(d) {
-    const cells = [];
-    let x = here.x, y = here.y;
-    for (let n = 0; n < 60; n++) {
-      const nx = x + DIRS[d][0], ny = y + DIRS[d][1];
-      if (!passable(nx, ny) || blocker(nx, ny)) break;
-      x = nx; y = ny; cells.push({ x, y, d });
-      const c = M.at(x, y);
-      if ('RPE'.includes(c)) break;
-      const ex = exits(x, y).filter(e => e !== (d + 2) % 4);
-      if (ex.length !== 1) break;
-      const ahead = at(ex[0], { x, y });
-      if (blocker(ahead.x, ahead.y) || hiddenH(ahead.x, ahead.y)) { cells.face = ex[0]; break; }   // round the bend, face what is there
-      d = ex[0];
+  // set off the way you face, if the way is open
+  function go() {
+    if (busy || turning || flying || inChamber) return;
+    if (halted) setHalt(false);
+    const n = at(dir);
+    if (!passable(n.x, n.y) || barred(n.x, n.y)) { auto = false; return; }
+    auto = true; leg = legTo(dir);
+  }
+  async function turnBack() {
+    if (busy || turning || flying || inChamber) return;
+    sfx.click(); leg = null; auto = false;
+    // back to the middle of the cell first, if you stood aside in it
+    const c = st.centre(here.x, here.y);
+    if (Math.hypot(view.x - c.x, view.z - c.z) > .05) { const a = { x: view.x, z: view.z }; await tween(.3, k => { view.x = lerp(a.x, c.x, k); view.z = lerp(a.z, c.z, k); }); }
+    await turnTo((dir + 2) % 4);
+    if (!halted) go();
+  }
+  // the next stretch: into the next cell the way d, and whether to stop there (and how to stand)
+  function legTo(d) {
+    const n = at(d);
+    if (!passable(n.x, n.y) || barred(n.x, n.y)) return null;
+    const ex2 = exits(n.x, n.y).filter(e => e !== (d + 2) % 4);
+    let stop = false, face;
+    if (!ex2.length) stop = true;                                 // a dead end
+    else if (ex2.length === 1) {
+      const m = at(ex2[0], n);
+      if (barred(m.x, m.y)) { stop = true; if (ex2[0] !== d) face = ex2[0]; }
     }
-    return cells;
+    const to = stop && face === undefined ? spot(n.x, n.y, d) : st.centre(n.x, n.y);
+    return { x: n.x, y: n.y, d, to, stop, face };
   }
-  function travel(cells) {
-    return new Promise(res => {
-      const pts = [{ x: view.x, z: view.z }, ...cells.map(c => spot(c.x, c.y, c.d))];
-      const seg = [];
-      let L = 0;
-      for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); seg.push(l); L += l; }
-      let s = 0, v = 0, lastCell = null;
-      moving = true;
-      const off = ctx.onUpdate(dt => {
-        v = Math.min(SPEED, v + dt * 10, Math.sqrt(2 * 8 * Math.max(L - s, 0)) + .5);
-        s = Math.min(L, s + v * dt);
-        let a = s, i = 0;
-        while (i < seg.length - 1 && a > seg[i]) { a -= seg[i]; i++; }
-        const k = seg[i] ? clamp(a / seg[i], 0, 1) : 1;
-        view.x = lerp(pts[i].x, pts[i + 1].x, k); view.z = lerp(pts[i].z, pts[i + 1].z, k);
-        view.yaw += wrap(yawOf(cells[i].d) - view.yaw) * Math.min(1, dt * 9);
-        view.bob += v * dt * 2.3;
-        // the torches catch from your wand as you go by
-        const c = k > .45 ? cells[i] : cells[i - 1] || null;
-        if (c && c !== lastCell) { lastCell = c; enter(c.x, c.y); }
-        if (s >= L - 1e-4) { off(); moving = false; view.yaw = yawOf(cells[cells.length - 1].d); res(); }
-      });
-    });
+  // at the middle of a cell, walking: which way on
+  function plan() {
+    const back = (dir + 2) % 4, ex = exits(here.x, here.y).filter(d => d !== back);
+    if (!ex.length) return null;
+    let nd;
+    if (ex.length === 1) nd = ex[0];
+    else {
+      const L = (dir + 3) % 4, R = (dir + 1) % 4;
+      if (lean < 0 && ex.includes(L)) nd = L;
+      else if (lean > 0 && ex.includes(R)) nd = R;
+      else if (ex.includes(dir)) nd = dir;
+      else return null;                                          // a fork with no way straight on: wait to be told
+    }
+    const n = at(nd);
+    if (barred(n.x, n.y)) { if (nd !== dir) turnTo(nd); return null; }
+    return legTo(nd);
+  }
+  function stepLeg(dt) {
+    const dx = leg.to.x - view.x, dz = leg.to.z - view.z, dist = Math.hypot(dx, dz);
+    const top = leg.stop ? Math.min(WALK, Math.sqrt(2 * 6 * dist) + .25) : WALK;
+    v = Math.min(top, v + dt * 6);
+    const s = Math.min(dist, v * dt);
+    if (dist > 1e-4) { view.x += dx / dist * s; view.z += dz / dist * s; }
+    view.yaw += wrap(yawOf(leg.d) - view.yaw) * Math.min(1, dt * 7);
+    view.bob += s * 2.3;
+    // the torches catch from your wand as you go by
+    if (dist < CELL * .55 && !leg.entered) { leg.entered = true; enter(leg.x, leg.y); }
+    if (dist - s < 1e-3) arrive();
+  }
+  function arrive() {
+    const L = leg; leg = null;
+    here.x = L.x; here.y = L.y; dir = L.d;
+    run.x = here.x; run.y = here.y; run.d = dir; run.light = st.light;
+    save.store();
+    if (M.at(here.x, here.y) === 'E') { auto = false; v = 0; chamber(); return; }
+    const t = T[key(here.x, here.y)];
+    if (t && t.c === 'P' && !t.done) take(t);
+    if (L.stop) { auto = false; v = 0; view.yaw = yawOf(dir); if (L.face !== undefined) turnTo(L.face); }
   }
   function enter(x, y) {
     for (const i of sconceAt[key(x, y)] || []) {
@@ -204,64 +291,47 @@ async function maze(ctx) {
       st.kindle(S); run.sconces.push(i); sfx.flare();
     }
   }
-  async function choose(d) {
-    if (busy) return;
-    const p = at(d);
-    if (M.at(here.x, here.y) === 'E' && d === 0) return chamber();
-    if (!passable(p.x, p.y)) return;
-    busy = true; setNav(false); sfx.click();
-    await turn(d);
-    const b = blocker(p.x, p.y);
-    if (b) {
-      if (b.c === 'K' || b.c === 'G') return duel(b);
-      sfx.misfire(); st.shake = .25;
-      busy = false; arrive(); return;
+  // which way you lean: the wand (or pointer) to one side of the view, or ← / → held
+  function readLean(dt) {
+    let l = keyLean;
+    if (!l && wand.visible && !caster.cap.drawing) l = wand.x < .27 ? -1 : wand.x > .73 ? 1 : 0;
+    if (l !== lean) { leanHeld = 0; leanUsed = false; }
+    lean = l; leanHeld += dt;
+    leanL.classList.toggle('on', lean < 0); leanR.classList.toggle('on', lean > 0);
+    // standing still, a lean held a moment turns you that way
+    const still = !leg && !auto && !busy && !turning && !flying && !inChamber;
+    // waiting where the way turns: the arrows for the open sides glow
+    const ex = still ? exits(here.x, here.y) : [];
+    leanL.classList.toggle('can', ex.includes((dir + 3) % 4)); leanR.classList.toggle('can', ex.includes((dir + 1) % 4));
+    const need = keyLean ? 0 : .55;
+    for (const [e, s] of [[leanL, -1], [leanR, 1]]) e.style.setProperty('--k', still && lean === s ? clamp(leanHeld / Math.max(need, .01), 0, 1) : 0);
+    if (still && lean && !leanUsed && leanHeld >= need) {
+      leanUsed = true;                                           // once per lean
+      sideTurn(lean);
     }
-    const cells = route(d);
-    if (!cells.length) { busy = false; arrive(); return; }
-    await travel(cells);
-    const last = cells[cells.length - 1];
-    here.x = last.x; here.y = last.y; dir = last.d;
-    if (cells.face !== undefined) await turn(cells.face);
-    busy = false; arrive();
   }
-  function arrive() {
-    if (!ctx.alive) return;
-    run.x = here.x; run.y = here.y; run.d = dir; run.light = st.light;
-    save.store();
-    if (M.at(here.x, here.y) === 'E') { chamber(); return; }
-    const t = T[key(here.x, here.y)];
-    if (t && t.c === 'P' && !t.done) take(t);
-    setNav(true); think();
+  async function sideTurn(s) {
+    const c = st.centre(here.x, here.y);
+    if (Math.hypot(view.x - c.x, view.z - c.z) > .05) { const a = { x: view.x, z: view.z }; await tween(.25, k => { view.x = lerp(a.x, c.x, k); view.z = lerp(a.z, c.z, k); }); }
+    await turnTo((dir + (s < 0 ? 3 : 1)) % 4);
+    if (!halted) go();
   }
-  // what to tell you, where you stand
-  function think() {
-    if (busy || inChamber) return;
-    const n = nearby();
-    const kn = n.find(o => o.t.c === 'K' || o.t.c === 'G');
-    if (kn) {
-      if (kn.t.c === 'G') return hint('The Rime Warden guards the last arch. There is no slipping past this one. Duel it, and do not fall: lose, and the night begins again.', null, 'G');
-      return can('glassveil')
-        ? hint('A snow-knight bars the way. Duel it, or cast Glassveil and slip past unseen. Lose a duel, and the night begins again.', 'glassveil', 'K')
-        : hint('A snow-knight bars the way. Step up and duel it. Lose, and the night begins again.', null, 'K');
+
+  // ---------- being seen ----------
+  let veilT = 0;
+  // a knight sees you two cells straight out in front of it (if nothing stands between), or right beside it
+  function seenBy() {
+    const c = cellAt();
+    for (const t of Object.values(T)) {
+      if (!t.knight || isDone(key(t.x, t.y))) continue;
+      if (Math.abs(t.x - c.x) + Math.abs(t.y - c.y) === 1) return { t, near: true };
+      for (let k = 1; k <= 2; k++) {
+        const p = { x: t.x + DIRS[t.from][0] * k, y: t.y + DIRS[t.from][1] * k };
+        if (!passable(p.x, p.y) || blocker(p.x, p.y)) break;
+        if (p.x === c.x && p.y === c.y) return { t, near: false };
+      }
     }
-    const ob = n.find(o => 'IDB'.includes(o.t.c));
-    if (ob) {
-      const line = { I: 'A wall of ice seals the passage. Thawsplash will melt it.', D: 'A door bound in iron, and locked. Ribbonundo will open it.', B: 'The roof has come down: fallen beams block the way. Driftaloft will lift them.' }[ob.t.c];
-      return hint(line, NEED[ob.t.c], ob.t.c);
-    }
-    const h = n.find(o => o.t.c === 'H');
-    if (h) {
-      // a dead end: turn to the wall with the marks on it
-      if (h.d !== null && h.d !== dir && exits(here.x, here.y).length <= 1) { busy = true; turn(h.d).then(() => { busy = false; setNav(true); }); }
-      return can('lanternsight')
-        ? hint('A dead end… yet there are faint marks in these stones. Lanternsight shows what is hidden.', 'lanternsight', 'H')
-        : hint('A dead end… yet there are faint marks in these stones. Hold your light up to them: Candelume.', 'candelume', 'H');
-    }
-    const r = n.find(o => o.t.c === 'R');
-    if (r) return hint('A cold brazier. Light it with Hearthflare and your wand will drink the light.', 'hearthflare', 'R');
-    if (st.light < .32) return hint('Your light is failing. Cast Candelume, or find a brazier.', 'candelume', 'dark');
-    hint(null);
+    return null;
   }
 
   // ---------- your spells ----------
@@ -280,6 +350,7 @@ async function maze(ctx) {
     const p = tip(), sp = SPELLS[id];
     fx.sparkle(p.x, p.y, { n: 30, color: sp.color, speed: 260 });
     world.flickWand(1);
+    const nothing = () => floatText(`${sp.name}… but nothing answers`, p.x, p.y - 60, '#c9b9a8', 20);
     if (inChamber) {
       if (id === 'hearthflare' && onLantern) onLantern();
       else if (id === 'candelume') brighten(.9);
@@ -290,8 +361,8 @@ async function maze(ctx) {
       used(id);
       brighten(.78);
       const h = target(['H']);
-      if (h && !can('lanternsight')) { reveal(h.t); return; }
-      think(); return;
+      if (h && !can('lanternsight')) reveal(h.t);
+      return;
     }
     if (id === 'lanternsight') {
       used(id);
@@ -299,22 +370,29 @@ async function maze(ctx) {
       if (h) { reveal(h); return; }
       showWay(); brighten(.5); return;
     }
-    if (moving || busy) { sfx.fizz(); return; }
+    if (id === 'glassveil') {
+      used(id);
+      veilT = VEIL; sfx.shield();
+      document.body.classList.add('mz-veiled'); document.body.classList.remove('mz-veil-ending');
+      banner('You fade from sight.', 1600);
+      return;
+    }
+    if (id === 'hithercall') {
+      if (callBroom && onLedge()) { used(id); callBroom(); return; }
+      nothing(); return;
+    }
+    if (busy || flying) { sfx.fizz(); return; }
     if (id === 'hearthflare') {
+      const c = target(['C']);
+      if (c) { used(id); lightCauldron(); return; }
       const r = target(['R']);
-      if (!r) { floatText('Nothing here to kindle', p.x, p.y - 60, '#c9b9a8', 20); return; }
+      if (!r) { nothing(); return; }
       used(id); light(r.t); return;
     }
-    if (id === 'glassveil') {
-      const k = target(['K', 'G']);
-      if (!k) { brighten(st.light); floatText('You fade… but no one is watching', p.x, p.y - 60, '#c9b9a8', 20); return; }
-      if (k.t.c === 'G') { sfx.misfire(); banner('The Rime Warden’s cold eyes see straight through the veil.', 2400); return; }
-      used(id); sneak(k.t); return;
-    }
-    const want = { thawsplash: 'I', ribbonundo: 'D', driftaloft: 'B' }[id];
+    const wantC = { thawsplash: 'I', ribbonundo: 'D', driftaloft: 'B' }[id];
     const ob = target(['I', 'D', 'B']);
-    if (!ob) { floatText(`${sp.name}… but nothing answers`, p.x, p.y - 60, '#c9b9a8', 20); return; }
-    if (ob.t.c !== want) { sfx.misfire(); floatText(`The ${NOUN[ob.t.c]} will not answer to ${sp.name}`, innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
+    if (!ob || !wantC) { nothing(); return; }
+    if (ob.t.c !== wantC) { sfx.misfire(); floatText(`The ${NOUN[ob.t.c]} will not answer to ${sp.name}`, innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
     used(id); solve(ob.t);
   }
   function brighten(to) {
@@ -370,8 +448,16 @@ async function maze(ctx) {
       else { t.knight.fall(); if (instant) { t.knight.fade = 0; t.knight.g.visible = false; } }
     }
   }
+  // once a way is open, walk on through it (unless you stopped yourself)
+  // on again, through what was just opened (turning to it first if it stood to one side)
+  const onward = async (t = null) => {
+    if (halted) return;
+    const d = t ? [0, 1, 2, 3].find(k => { const p = at(k); return p.x === t.x && p.y === t.y; }) : undefined;
+    if (d !== undefined && d !== dir) await turnTo(d);
+    go();
+  };
   async function solve(t) {
-    busy = true; setNav(false); hint(null);
+    busy = true; leg = null; auto = false;
     const k = key(t.x, t.y);
     if (t.c === 'I') {
       sfx.bubble(); st.shake = .15;
@@ -382,7 +468,6 @@ async function maze(ctx) {
         t.g.scale.y = 1 - q * .6; t.g.position.y = -q * .2;
       });
       t.g.visible = false;
-      banner('The ice runs away into the cracks of the floor.', 2000);
     } else if (t.c === 'D') {
       sfx.block();
       if (t.lock) await tween(.5, q => { t.lock.position.y -= .02 * q; t.lock.rotation.z = q * .8; });
@@ -390,7 +475,6 @@ async function maze(ctx) {
       sfx.doors();
       const leaf = t.leaf || t.hinge;
       await tween(1.4, q => { leaf.rotation.y = 1.75 * q; });   // away from you, into the room beyond
-      banner('The lock springs open, and the door swings wide.', 2000);
     } else if (t.c === 'B') {
       sfx.whoosh();
       const b = t.beams, r = t.rubble, y0 = b.position.y;
@@ -399,16 +483,15 @@ async function maze(ctx) {
         r.position.y = q * 2.4; r.scale.setScalar(1 - q * .8);
       });
       b.visible = false; r.visible = false; sfx.plop();
-      banner('The beams float up and away into the dark of the vault.', 2000);
     }
     run.solved.push(k); t.done = true;
     award(5, 'a way opened in the frozen passages');
     save.store();
-    busy = false; setNav(true); think();
+    busy = false; onward(t);
   }
   async function reveal(t) {
     if (t.done || busy) return;
-    busy = true; setNav(false); hint(null);
+    busy = true; leg = null; auto = false;
     sfx.chime();
     await tween(.9, q => { for (const f of t.faces) f.runes.material.opacity = q; });
     sfx.doors(); st.shake = .5;
@@ -416,9 +499,8 @@ async function maze(ctx) {
     for (const f of t.faces) f.f.visible = false;
     run.solved.push(key(t.x, t.y)); t.done = true;
     award(5, 'a hidden passage found');
-    banner('The stones sink into the floor. A passage!', 2200);
     save.store();
-    busy = false; setNav(true); think();
+    busy = false; onward(t);
   }
   function light(t) {
     const S = t.brazier;
@@ -429,7 +511,7 @@ async function maze(ctx) {
     award(2, 'a brazier lit in the dark');
     const p = world.project(S.pos());
     fx.sparkle(p.x, p.y, { n: 50, color: '#ffb060', speed: 300 });
-    showHud(); save.store(); think();
+    showHud(); save.store();
   }
   function take(t) {
     t.done = true; run.took.push(key(t.x, t.y));
@@ -438,8 +520,25 @@ async function maze(ctx) {
     const p = world.project(t.flask.getWorldPosition(V(0, 0, 0)));
     fx.sparkle(p.x, p.y, { n: 30, color: POTIONS[t.potion].color, speed: 200 });
     tween(.6, q => { t.flask.scale.setScalar(1 - q); t.flask.position.y += .02; }).then(() => { t.flask.visible = false; });
-    banner(`Found: ${POTIONS[t.potion].name}. Into your satchel for the duels ahead.`, 2600);
-    save.store();
+    banner(`Found: ${POTIONS[t.potion].name}.`, 2200);
+    showHud(); save.store();
+  }
+  // the old cauldron: a fire under it, and a potion brewed from memory (in the next room of the game)
+  async function lightCauldron() {
+    if (run.brewed) { floatText('The cauldron is spent', innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
+    busy = true; leg = null; auto = false;
+    st.kindle(cauldron.cauldron); sfx.flare();
+    await ctx.wait(.8);
+    const i = await choice(ctx, {
+      title: 'An old cauldron', cls: 'small',
+      html: '<p>The fire catches under it. There are a few dusty jars on the shelf: enough for one brew, from memory.</p>',
+      options: [...RECIPES.map(r => r.name), 'Not now'],
+    });
+    if (!ctx.alive) return;
+    if (i >= RECIPES.length) { st.kindle(cauldron.cauldron, false); busy = false; return; }
+    run.x = here.x; run.y = here.y; run.d = dir; run.light = st.light;
+    F.brew = RECIPES[i].id; save.store();
+    ctx.go('mazebrew');
   }
   // a knight you slipped past stands aside, puzzled, looking at the wall
   function aside(t, q) {
@@ -448,33 +547,173 @@ async function maze(ctx) {
     g.rotation.y = (g.userData.y0 ??= g.rotation.y) + q * Math.PI / 2;
   }
   async function sneak(t) {
-    busy = true; setNav(false); hint(null);
-    document.body.classList.add('mz-veiled'); sfx.shield();
-    banner('You fade from sight. The knight blinks, and steps aside.', 2400);
-    await tween(1.6, q => aside(t, q));
+    busy = true; const keep = leg; v = Math.min(v, 1.2); leg = null;
+    sfx.whoosh(.4, 0);
+    await tween(1.4, q => aside(t, q));
     run.sneak.push(key(t.x, t.y)); run.solved.push(key(t.x, t.y)); t.done = true;
     award(10, 'a snow-knight slipped past unseen');
     showHud(); save.store();
-    await ctx.wait(.8);
-    document.body.classList.remove('mz-veiled');
-    busy = false; setNav(true); think();
+    busy = false;
+    if (keep && !halted) { leg = legTo(keep.d); auto = true; }
+  }
+
+  // ---------- your satchel ----------
+  let warmT = 0, cold = 0;
+  function drink(id) {
+    if (busy && !flying || inChamber || document.body.classList.contains('mz-duelling')) return;
+    if (!(run.potions[id] > 0)) { sfx.fizz(); return; }
+    if (id !== 'healing') { floatText(`${POTIONS[id].name}: no use for it here`, innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
+    run.potions[id]--; run.drank = (run.drank || 0) + 1;
+    sfx.bubble(); setTimeout(() => sfx.sparkle(), 300);
+    warmT = WARM; const c0 = cold; tween(1.2, k => { cold = lerp(c0, 0, k); });
+    brighten(Math.min(1, st.light + .15));
+    flashVignette('heal');
+    floatText('Warm through', innerWidth / 2, innerHeight * .42, '#ffb0a0', 26);
+    showHud(); save.store();
+  }
+
+  // ---------- the chasm, and your broom ----------
+  const onLedge = () => { const c = cellAt(); return ledge && c.x === ledge.x && c.y === ledge.y && !run.crossed && !flying; };
+  let callBroom = null;
+  {
+    // hold the wand on the broom across the gap (or click it) and it comes to you
+    let held = 0, calling = false;
+    ctx.onUpdate(dt => {
+      if (!st.broom || calling || run.crossed || !onLedge() || busy || turning) { held = 0; return; }
+      const p = world.project(st.broom.getWorldPosition(V(0, 0, 0)));
+      const over = wand.visible && Math.hypot(p.x - wand.x * innerWidth, p.y - wand.y * innerHeight) < Math.min(innerWidth, innerHeight) * .09;
+      held = over && !caster.cap.drawing ? held + dt : Math.max(0, held - dt * 2);
+      if (held >= 1.1) { held = 0; callBroom(); }
+    });
+    ctx.onDraw(g => {
+      if (!held || !st.broom) return;
+      const p = world.project(st.broom.getWorldPosition(V(0, 0, 0)));
+      g.strokeStyle = 'rgba(255,236,180,.9)'; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath(); g.arc(p.x, p.y, 38, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(held / 1.1, 0, 1)); g.stroke();
+    });
+    const onClick = e => {
+      if (e.button !== 0 || !st.broom || calling || !onLedge() || busy) return;
+      const p = world.project(st.broom.getWorldPosition(V(0, 0, 0)));
+      if (Math.hypot(p.x - e.clientX, p.y - e.clientY) < Math.min(innerWidth, innerHeight) * .07) callBroom();
+    };
+    addEventListener('click', onClick); ctx.cleanups.push(() => removeEventListener('click', onClick));
+    callBroom = async () => {
+      if (calling || run.crossed) return;
+      calling = true; busy = true; leg = null; auto = false;
+      const b = st.broom, a = b.position.clone();
+      const c = st.centre(ledge.x, ledge.y), g = ledge.toGap;
+      const to = V(c.x + DIRS[g][0] * 1.7 + .5, 1.05, c.z + DIRS[g][1] * 1.7);
+      b.userData.moving = true; sfx.chime(); sfx.whoosh(.8, 0);
+      const r0 = b.rotation.y, r1 = yawOf(g) + Math.PI / 2;
+      await tween(2.4, q => {
+        const e = q * q * (3 - 2 * q);
+        b.position.lerpVectors(a, to, e); b.position.y += Math.sin(q * Math.PI) * 1.6;
+        b.rotation.y = lerp(r0, r1, e); b.rotation.z = Math.sin(q * 9) * .12 * (1 - q);
+      });
+      if (!ctx.alive) return;
+      await crossing();
+      calling = false;
+    };
+  }
+  const flySt = { fp: 0, tumble: 0, shake: 0 };
+  let flyView = null;
+  async function crossing() {
+    const C = st.cavern, g = ledge.toGap, b = st.broom;
+    flying = true; busy = true; document.body.classList.add('mz-flying');
+    caster.active = false;
+    // on you get: the broom slips under you, the view becomes your hands on the shaft
+    if (!flyView) flyView = broomView(ctx, flySt, save.data.house || 'emberhart');
+    sfx.whoosh(1, 0);
+    b.userData.held = true;
+    await tween(1.1, k => { flySt.fp = k; b.visible = k < .4; view.y = k * .35; });
+    if (!ctx.alive) return;
+    const endZ = st.centre(farLedge.x, farLedge.y).z + DIRS[g][1] * -1.0;   // the far lip
+    const s = DIRS[g][1];                                                     // which way along z is across
+    let vx = 0, vy = 0, hits = 0, fell = false;
+    const hitT = new Map();
+    const dead = q => Math.sign(q) * Math.max(0, Math.abs(q) - .06);
+    const res = await new Promise(resolve => {
+      const off = ctx.onUpdate(dt => {
+        const speed = 4.0;
+        view.z += s * speed * dt;
+        let tx = 0, ty = 0;
+        if (wand.visible) { tx = dead((wand.x - .5) * 2); ty = dead(-(wand.y - .55) * 2); }
+        vx += (clamp(tx * 8, -7, 7) - vx) * Math.min(1, dt * 5);
+        vy += (clamp(ty * 5, -4.5, 4.5) - vy) * Math.min(1, dt * 5);
+        const side = s < 0 ? 1 : -1;                                          // screen-right, along x
+        view.x = clamp(view.x + vx * dt * side, C.X0 + .9, C.X1 - .9);
+        view.y = clamp(view.y + vy * dt, -3.2, 7.2);
+        view.yaw = yawOf(g) - vx * .025;
+        view.roll += (-vx * .045 - view.roll) * Math.min(1, dt * 6);
+        view.pitch += (vy * .035 - .05 - view.pitch) * Math.min(1, dt * 6);
+        view.bob += dt * 1.2;
+        flySt.shake = st.shake;
+        // the cold, unless something warm is in you
+        if (warmT <= 0) cold = Math.min(1, cold + dt / 3.4);
+        if (cold >= 1) { off(); resolve('cold'); return; }
+        // the icicles
+        const camY = EYE + view.y;
+        for (const o of C.obstacles) {
+          if (hitT.get(o)) continue;
+          if (Math.abs(o.z - view.z) < o.r + .3 && Math.abs(o.x - view.x) < (o.w ?? o.r) + .4 && camY > o.y0 - .35 && camY < o.y1 + .35) {
+            hitT.set(o, true); hits++;
+            st.shake = .7; flashVignette('hurt'); sfx.block?.(); sfx.freeze?.();
+            vx = (view.x < o.x ? -1 : 1) * side * 5; cold = Math.min(1, cold + .18);
+            floatText(hits >= 3 ? 'Thrown!' : 'Ice!', innerWidth / 2, innerHeight * .4, '#bfe3ff', 26);
+            if (hits >= 3) { off(); resolve('ice'); return; }
+          }
+        }
+        if ((view.z - endZ) * s >= 0) { off(); resolve('across'); }
+      });
+      ctx.cleanups.push(off);
+    });
+    if (!ctx.alive) return;
+    if (res !== 'across') {
+      // off the broom, and down into the dark
+      fell = true; sfx.whoosh(1.2, 0); st.shake = .8;
+      const y0 = view.y, r0 = view.roll;
+      await tween(2.2, k => { view.y = y0 - k * k * 26; view.roll = r0 + k * 1.4; view.pitch = -k * 1.1; flySt.fp = 1 - k; });
+      if (!ctx.alive) return;
+      forfeit(res === 'cold' ? 'frozen over the chasm' : 'thrown into the chasm');
+      await lose({ body: res === 'cold' ? 'Halfway over the chasm the cold took your hands, and you fell into the dark.' : 'The ice threw you from your broom, and you fell into the dark.' });
+      return;
+    }
+    // down onto the far ledge
+    const c = st.centre(farLedge.x, farLedge.y), a = { x: view.x, y: view.y, z: view.z, r: view.roll, p: view.pitch };
+    sfx.plop?.();
+    await tween(1.3, k => {
+      const e = k * k * (3 - 2 * k);
+      view.x = lerp(a.x, c.x, e); view.z = lerp(a.z, c.z, e); view.y = lerp(a.y, 0, e);
+      view.roll = lerp(a.r, 0, e); view.pitch = lerp(a.p, 0, e); view.yaw = yawOf(g);
+      flySt.fp = 1 - e;
+    });
+    if (!ctx.alive) return;
+    b.visible = true; landBroom();
+    run.crossed = true; flying = false; document.body.classList.remove('mz-flying');
+    award(10, 'the chasm crossed on a broom');
+    here.x = farLedge.x; here.y = farLedge.y; dir = g; run.x = here.x; run.y = here.y; run.d = dir;
+    save.store();
+    caster.active = true; busy = false; onward();
   }
 
   // ---------- the snow-knights ----------
   async function duel(t) {
-    const k = key(t.x, t.y), K = KNIGHTS[k] || KNIGHTS['7,7'];
-    busy = true; setNav(false); hint(null); caster.active = false;
+    const k = key(t.x, t.y), K = KNIGHTS[k] || KNIGHTS['7,17'];
+    busy = true; leg = null; auto = false; v = 0; caster.active = false;
+    veilT = 0; document.body.classList.remove('mz-veiled', 'mz-veil-ending');
     sfx.warn(); st.shake = .3;
-    banner(t.c === 'G' ? 'The Rime Warden rises, and draws a blade of ice as long as a man.' : 'The snow-knight turns its cold eyes on you, and raises its blade.', 1500);
-    await ctx.wait(1.6);
+    banner(t.c === 'G' ? 'The Rime Warden rises, and draws a blade of ice as long as a man.' : 'The snow-knight sees you. It turns, and raises its blade.', 1500);
+    // face it
+    await turnTo(st.dirTo(t));
+    await ctx.wait(1.2);
     if (!ctx.alive) return;
     document.body.classList.add('mz-duelling');
     const lit0 = st.light; st.light = Math.max(st.light, .85);
     st.startDuel(t);
     const r = ctx.mz.fake ? await ctx.mz.fake(run.potions) : await runDuel(ctx, {
       oppName: K.name, oppHP: K.oppHP, phases: K.phases,
-      spells: knownSpells(['frostguard', 'snowbolt']), hints: true, reflect: false, shieldDur: 2.3, staggerDur: 3.0,
-      dmg: { bolt: 13, fire: 16, rubble: 20 }, potions: { ...run.potions },
+      spells: knownSpells(['frostguard', 'snowbolt']), hints: false, reflect: false, shieldDur: 2.1, staggerDur: 2.6,
+      dmg: { bolt: 15, fire: 18, rubble: 22 }, potions: { ...run.potions },
     });
     if (!ctx.alive) return;
     run.potions = { ...r.stock };
@@ -485,9 +724,8 @@ async function maze(ctx) {
       t.knight.fall(); sfx.boom(); st.shake = .4;
       run.solved.push(k); run.knights++; t.done = true;
       award(t.c === 'G' ? 25 : 15, t.c === 'G' ? 'the Rime Warden defeated' : 'a snow-knight defeated');
-      banner(t.c === 'G' ? 'The Warden crumbles into a drift of snow. The arch is open.' : 'The knight slumps into a heap of snow.', 2400);
       showHud(); save.store();
-      caster.active = true; busy = false; setNav(true); think();
+      caster.active = true; busy = false; onward();
     } else {
       // beaten: the night is lost, and it begins again from the stair
       forfeit('beaten by a snow-knight');
@@ -500,7 +738,7 @@ async function maze(ctx) {
   let onLantern = null, unveil = null;
   async function chamber() {
     if (inChamber) return;
-    inChamber = true; busy = true; setNav(false); hint(null); caster.active = false;
+    inChamber = true; busy = true; leg = null; auto = false; caster.active = false; help.hide();
     const cc = st.chamberCentre, a = { x: view.x, z: view.z }, b = { x: cc.x, z: cc.z + 6.3 }, y0 = view.yaw;
     sfx.whoosh();
     await tween(2.4, q => { view.x = lerp(a.x, b.x, q); view.z = lerp(a.z, b.z, q); view.yaw = lerp(y0, y0 + wrap(0 - y0), q); view.pitch = -.1 * q; view.bob += .03; });
@@ -561,7 +799,7 @@ async function maze(ctx) {
       truth.size = 1; await setTint(glint, .5);
       sfx.whoosh();
       // the shuffle: flames trade places two pairs at a time, and once a gust dims them all
-      const swaps = 8, dur = .6, pairs = 2;
+      const swaps = 9, dur = .55, pairs = 2;
       const gustAt = Math.floor(rand(2, swaps - 2));
       for (let s = 0; s < swaps; s++) {
         const free = tokens.slice();
@@ -608,7 +846,7 @@ async function maze(ctx) {
     return { truth, tokens, tries: picks, caught: true };
   }
 
-  // what the passages gave you tonight, the night takes back; the Longest Night starts over from the hall
+  // what the passages gave you tonight, the night takes back; the Longest Night starts over from the stair
   // (the hall, with your wand lit and the Headmaster free, is kept: you start again at the top of the stair)
   function forfeit(why) {
     if (run.points) award(-run.points, why);
@@ -618,7 +856,7 @@ async function maze(ctx) {
   }
   // Lost: the flames go out, the night closes in, and the passages begin again from the stair.
   async function lose({ tokens = [], body }) {
-    busy = true; setNav(false); hint(null); caster.active = false;
+    busy = true; leg = null; auto = false; hint(null); caster.active = false;
     for (const S of tokens) { S.alive = false; sfx.snuff(); await ctx.wait(.12); }
     for (const S of tokens) { S.lit = false; S.g.visible = false; }
     sfx.dark(); st.shake = .4;
@@ -683,7 +921,7 @@ async function maze(ctx) {
     });
   }
 
-  // carry the flame on your wand to the Great Lantern, and light it
+  // carry the flame on your wand to the Great Lantern, and light it (with Hearthflare: nothing says so)
   async function carry({ truth, tries, caught }) {
     const pw = world.playerWand;
     const tipW = () => { pw.updateWorldMatrix(true, false); return V(0, 0, -pw.userData.len).applyMatrix4(pw.matrixWorld); };
@@ -694,16 +932,16 @@ async function maze(ctx) {
     const held = flame(0xfff0c0, .1); held.position.set(0, 0, -pw.userData.len - .02); pw.add(held);
     const offT = ctx.onUpdate((dt) => held.tick(performance.now() / 1000));
     ctx.cleanups.push(offT);
-    hint('Now light the Great Lantern with it: cast Hearthflare.', 'hearthflare', 'lantern');
     caster.active = true;
+    // (a way through for anyone whose Hearthflare will not take, long after)
     const btn = el('button', { class: 'btn mz-lantern', 'data-wand': true, hidden: true, text: 'Light the Lantern' });
     btn.addEventListener('mousedown', e => e.stopPropagation());
     ctx.ui.append(btn);
-    const late = setTimeout(() => { btn.hidden = false; }, 14000);
+    const late = setTimeout(() => { btn.hidden = false; }, 60000);
     ctx.cleanups.push(() => clearTimeout(late));
     await new Promise(res => { onLantern = res; btn.onclick = () => res(); });
     onLantern = null; clearTimeout(late); btn.remove();
-    caster.active = false; hint(null); used('hearthflare');
+    caster.active = false; hint(null); used('hearthflare'); help.hide();
     // the flame leaps from your wand into the lantern
     offT(); pw.remove(held);
     const spark = flame(0xfff0c0, .5); st.scene.add(spark);
@@ -734,6 +972,7 @@ async function maze(ctx) {
     F.maze = {
       secs: Math.round(run.secs), knights: run.knights, sneaked: run.sneak.length, braziers: run.braziers.length,
       spells: run.used.length, flameTries: tries, fails: F.fails || 0, caught, luck, luckUsed: luck, points: run.points,
+      brewed: run.brewed || null, crossed: !!run.crossed, help: F.help || 0,
     };
     save.store();
     // a warm white floods everything; it lifts again on the far side, in the hall
@@ -748,13 +987,43 @@ async function maze(ctx) {
 
   // ---------- every frame ----------
   ctx.onUpdate(dt => {
-    if (!inChamber && !document.body.classList.contains('mz-duelling')) {
+    const duelling = document.body.classList.contains('mz-duelling');
+    if (!inChamber && !duelling) {
       run.secs += dt;
       st.light = Math.max(.15, st.light - dt * FADE);
-      if (!busy && st.light < .32 && hintKey === null) think();
     }
     lightBar.style.width = Math.round(clamp(st.light, 0, 1) * 100) + '%';
     hud.classList.toggle('low', st.light < .32);
+    // walking
+    if (!inChamber && !flying && !duelling) {
+      readLean(dt);
+      if (!busy && !turning && !halted) {
+        if (!leg && auto) { leg = plan(); if (!leg) { auto = false; v = 0; } }
+        if (leg) stepLeg(dt);
+      }
+    }
+    // the veil, and whoever might see you
+    if (veilT > 0) {
+      veilT -= dt;
+      document.body.classList.toggle('mz-veil-ending', veilT < 3);
+      if (veilT <= 0) { document.body.classList.remove('mz-veiled', 'mz-veil-ending'); sfx.shield?.(); }
+    }
+    if (!busy && !inChamber && !flying && !duelling) {
+      const s = seenBy();
+      if (s) {
+        if (veilT > 0 && s.t.c === 'K') { if (s.near) sneak(s.t); }
+        else duel(s.t);
+      }
+    }
+    // the cold off the chasm: it creeps in on the ledge, and drives you back if you stay too long unwarmed
+    if (warmT > 0) warmT -= dt;
+    if (!flying) {
+      if (onLedge() && warmT <= 0) cold = Math.min(1, cold + dt / 24);
+      else cold = Math.max(0, cold - dt / 10);
+      if (cold >= 1 && !busy) driveBack();
+    }
+    frost.style.opacity = (cold * cold).toFixed(3);
+    warmGlow.style.opacity = warmT > 0 ? Math.min(1, warmT / 6) * .5 : 0;
     // a bright light close by catches the marks on the hidden stones
     for (const t of Object.values(T)) {
       if (t.c !== 'H' || t.done) continue;
@@ -763,18 +1032,41 @@ async function maze(ctx) {
       for (const f of t.faces) f.runes.material.opacity += (o - f.runes.material.opacity) * Math.min(1, dt * 3);
     }
   });
+  async function driveBack() {
+    busy = true; leg = null; auto = false;
+    flashVignette('hurt'); sfx.freeze?.();
+    floatText('The cold drives you back', innerWidth / 2, innerHeight * .4, '#bfe3ff', 24);
+    const back = (ledge.toGap + 2) % 4, n = at(back, ledge), c = st.centre(n.x, n.y), a = { x: view.x, z: view.z };
+    await turnTo(back);
+    await tween(1.2, k => { view.x = lerp(a.x, c.x, k); view.z = lerp(a.z, c.z, k); view.bob += .05; });
+    here.x = n.x; here.y = n.y; run.x = n.x; run.y = n.y; run.d = dir; save.store();
+    busy = false;
+  }
   const onKey = e => {
-    if (busy || e.repeat) return;
-    const rel = { ArrowUp: 0, w: 0, W: 0, ArrowRight: 1, d: 1, D: 1, ArrowDown: 2, s: 2, S: 2, ArrowLeft: 3, a: 3, A: 3 }[e.key];
-    if (rel === undefined) return;
-    e.preventDefault();
-    const b = go[rel].b;
-    if (!b.hidden) choose((dir + rel) % 4);
+    if (document.body.classList.contains('mz-duelling') || inChamber) return;
+    if (['1', '2', '3'].includes(e.key) && !e.repeat) { drink(['healing', 'focus', 'thunder'][+e.key - 1]); return; }
+    if (flying) return;
+    const k = e.key;
+    if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); if (!e.repeat) { keyLean = -1; leanHeld = 0; leanUsed = false; } return; }
+    if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); if (!e.repeat) { keyLean = 1; leanHeld = 0; leanUsed = false; } return; }
+    if (e.repeat) return;
+    if (k === 'ArrowUp' || k === 'w' || k === 'W') { e.preventDefault(); go(); }
+    else if (k === 'ArrowDown' || k === 's' || k === 'S') { e.preventDefault(); turnBack(); }
+    else if (k === ' ') { e.preventDefault(); toggleHalt(); }
   };
-  addEventListener('keydown', onKey);
-  ctx.cleanups.push(() => removeEventListener('keydown', onKey), () => { run.light = st.light; save.write(); });
+  const onKeyUp = e => {
+    if (['ArrowLeft', 'a', 'A'].includes(e.key) && keyLean < 0) keyLean = 0;
+    if (['ArrowRight', 'd', 'D'].includes(e.key) && keyLean > 0) keyLean = 0;
+  };
+  addEventListener('keydown', onKey); addEventListener('keyup', onKeyUp);
+  ctx.cleanups.push(() => { removeEventListener('keydown', onKey); removeEventListener('keyup', onKeyUp); }, () => { run.light = st.light; save.write(); });
   // for testing on this computer
-  ctx.mz = { st, run, here, choose, cast, get dir() { return dir; }, get busy() { return busy; } };
+  ctx.mz = {
+    st, run, here, cast, go, turnBack, drink, duel,
+    get dir() { return dir; }, get busy() { return busy; }, get leg() { return leg; }, get auto() { return auto; },
+    get cold() { return cold; }, get flying() { return flying; }, get veil() { return veilT; },
+    lean(v) { keyLean = v; leanHeld = 0; leanUsed = false; }, callBroom: () => callBroom && callBroom(),
+  };
 
   // ---------- in we go ----------
   await ctx.wait(.4);
@@ -782,14 +1074,46 @@ async function maze(ctx) {
   if (first) {
     sfx.dark();
     banner('The Frozen Passages', 2600);
-    await ctx.wait(1.2);
-    hint('Find the Eternal Flame. Your light will fade as you go: Candelume brings it back. Choose your way with the arrows' + (wand.mode === 'mouse' ? ' or the arrow keys.' : ', holding your wand over one.'), 'candelume', 'intro');
+    await ctx.wait(1.6);
   }
   caster.active = true; busy = false;
   if (M.at(here.x, here.y) === 'E') { chamber(); return; }
-  setNav(true);
-  if (!first) think();
-  else setTimeout(() => { if (ctx.alive && hintKey === 'intro') think(); }, 9000);
+  if (first) {
+    // how to walk, once (how to play, not what to do)
+    banner(wand.mode === 'mouse' ? 'You walk on by yourself. Point left or right (or hold ← / →) to choose your way.' : 'You walk on by yourself. Point left or right to choose your way.', 4200);
+  }
+  go();
 }
 
-export const scenes = { maze };
+// ---------- the old cauldron: one brew, from memory ----------
+async function mazebrew(ctx) {
+  setBackdrop(''); hudTitle('The Longest Night · An Old Cauldron');
+  const F = save.data.finale = save.data.finale || {}, run = F.run;
+  const rec = RECIPES.find(r => r.id === F.brew) || RECIPES[0];
+  const st = world.set('dungeon', { ingredients: SHELF.map(id => ({ id, color: ING[id].color })) });
+  // not the warm classroom: a cold corner far under the school, lit only by the fire under the pot
+  ctx.ui.prepend(el('div', { class: 'mz-cellar' }, el('i')));
+  helpButton(ctx, {
+    ask: () => ({ title: rec.name, text: rec.steps.map(stepText).join(', then ') + '.' }),
+    onUse: () => { F.help = (F.help || 0) + 1; save.store(); },
+  });
+  const q = await brew(ctx, st, rec, { blind: true, strict: true });
+  if (!ctx.alive) return;
+  delete F.brew;
+  const good = q >= 60;
+  if (run && !run.over) {
+    run.brewed = rec.id;                                     // one brew: the jars are used up either way
+    if (good) { run.potions[rec.id] = (run.potions[rec.id] || 0) + 1; givePoints(5, 'a potion brewed from memory'); run.points = (run.points || 0) + 5; }
+  }
+  save.store();
+  if (good) sfx.success(); else sfx.fizz();
+  await choice(ctx, {
+    title: good ? `${rec.name}, bottled` : 'Spoiled', cls: 'small',
+    html: good ? `<div class="vial" style="--c:#${rec.color.toString(16).padStart(6, '0')}"></div><p>Quality <b>${q}%</b>. One dose, into your satchel.</p>`
+      : `<p>Quality <b>${Math.max(0, q)}%</b>. It curdles into a grey sludge, and the jars are empty.</p>`,
+    options: ['Back to the passages'],
+  });
+  if (ctx.alive) ctx.go('maze');
+}
+
+export const scenes = { maze, mazebrew };

@@ -21,14 +21,15 @@
 import { el, esc, save, records, gradeOf } from './core.js';
 import { world } from './world.js';
 import { sfx, sound, recorded } from './sfx.js';
-import { hudTitle, setBackdrop, banner, floatText, makeCaster, trace, castHelp } from './ui.js';
+import { hudTitle, setBackdrop, banner, floatText, makeCaster, castHelp, helpButton } from './ui.js';
 import { film, picture, notes, cover, still, score, LOUD, SOFT, MEDIA } from './films.js';
 import { HOUSES, givePoints, crestSVG } from './school.js';
-import { SPELLS } from './gestures.js';
+import { SPELLS, CHARMS } from './gestures.js';
 import { wand } from './tracker.js';
 import { fx } from './fx.js';
 import { makeFlame } from './flame.js';
 import { line } from './marrowmere.js';
+import { RECIPES } from './scenes-class.js';
 
 // The clock is a recording of a run of slow strokes, about 1.7 s apart, and the film's come every 20 frames, so
 // each of the twelve takes one of the recorded strokes in turn (these are where they fall in the file), cut
@@ -185,21 +186,17 @@ function wind(ctx, vol = .55) {
   return { set(v) { vol = v; }, stop() { on = false; } };
 }
 
-// a spell the player casts from memory (the shape is shown in the hint); after a few misses the chalk guide
-// comes out to trace instead. Resolves where on screen the spell was cast.
+// a spell the player must think of for themselves: every spell they know can be cast, and only the right one does
+// anything. No guide comes out (the Help button shows the shape, if asked). Resolves where on screen it was cast.
 function cast(ctx, id) {
   return new Promise(res => {
-    let misses = 0, tracing = false;
+    const known = [...new Set([...CHARMS, ...(save.data.spells || [])])].filter(s => SPELLS[s]);
     const c = makeCaster(ctx, {
-      allowed: [id],
-      onCast: (got, info) => { if (got === id && !tracing) { c.stop(); res(info.end); } },
-      onFizzle: async () => {
-        if (++misses < 3 || tracing) return;
-        tracing = true; c.active = false; fx.stroke = null;
-        banner('Follow the glowing line with your wand.', 2600);
-        await trace(ctx, id, { guide: .9 });
-        c.stop(); sfx.cast(); floatText(SPELLS[id].name, fx.W / 2, fx.H * .38, SPELLS[id].color);
-        res([fx.W / 2, fx.H * .43]);
+      allowed: known.includes(id) ? known : [...known, id],
+      onCast: (got, info) => {
+        if (got === id) { c.stop(); res(info.end); return; }
+        const [x, y] = info.end;
+        setTimeout(() => ctx.alive && floatText('…nothing happens', x, y - 4, '#a9a0b8', 19), 380);
       },
     });
     ctx.cleanups.push(() => c.stop());
@@ -247,7 +244,15 @@ async function longnight(ctx) {
   const N = P.N, lit = P['ice-wand'], free = P.free;
   if (lit) lit.classList.add('ln-lit');
   const glow = tipGlow(stage, 'ln-mine'), his = tipGlow(stage, 'ln-his');
-  const hint = hintCard(stage);
+  // nothing tells you what to do in the dark; the Help button does, if you ask it
+  const card = hintCard(stage);
+  let now = null;
+  const hint = { show(...a) { now = a; }, hide() { now = null; help.hide(); } };
+  const help = helpButton(ctx, {
+    ask: () => now && { title: now[1], text: now[2] },
+    show: h => { if (h && now) card.show(...now); else card.hide(); },
+    onUse: () => { F.help = (F.help || 0) + 1; save.store(); },
+  });
   const at = (x, y) => onPlate(P, x, y);
 
   // the pool of light: it follows the wand tip, a little behind, and breathes like a candle
@@ -270,6 +275,7 @@ async function longnight(ctx) {
   hint.show('It is pitch dark', 'Light your wand', 'Cast Candelume, the light spell: up to a peak, then down again, like a candle flame.', 'candelume');
   await cast(ctx, 'candelume');
   if (!ctx.alive) return;
+  help.hide();
   light = true; sfx.bell();
   fx.sparkle(lx, ly, { n: 40, color: '#fff1b8', speed: 260 });
   stage.style.setProperty('--lit', '1');
@@ -286,12 +292,11 @@ async function longnight(ctx) {
       const cx = Math.max(ix0, Math.min(ix1, lx)), cy = Math.max(iy0, Math.min(iy1, ly));
       const near = Math.hypot(lx - cx, ly - cy) < R * .45;
       on = near ? on + dt : Math.max(0, on - dt * .5);
-      if (t > 22 && t < 23) banner('Try the far end of the hall, beside the fallen Lantern.', 3200);
-      if (on > .7 || t > 45) { off(); res(); }
+      if (on > .7) { off(); res(); }
     });
   });
   if (!ctx.alive) return;
-  sfx.freeze();
+  sfx.freeze(); help.hide();
   fx.sparkle((ix0 + ix1) / 2, (iy0 + iy1) / 2, { n: 30, color: '#bfe3ff', speed: 200 });
   hint.show('Frozen fast', 'It is Headmaster Marrowmere', 'He is sealed in a pillar of ice. Cast Hearthflare, the fire spell, to thaw him: up, down, and close the triangle.', 'hearthflare');
 
@@ -460,11 +465,15 @@ async function scoreCard(ctx, stage) {
   const night = [
     ['Time in the frozen passages', m.secs != null ? fmtTime(m.secs) : '—'],
     ['Snow-knights defeated', m.knights ?? '—'],
+    m.sneaked != null ? ['Knights slipped past unseen', m.sneaked] : null,
+    m.crossed ? ['The chasm', 'crossed on your broom'] : null,
+    m.brewed ? ['Brewed from memory', (RECIPES.find(r => r.id === m.brewed) || {}).name || 'a potion'] : null,
     ['Spells cast below', m.spells ?? '—'],
     ['Guesses at the Eternal Flame', m.flameTries ?? '—'],
     ['Goldenhour Elixir', m.luckUsed ? 'drunk, and lucky' : d.luck ? 'kept in your satchel' : 'not brewed'],
     // a wrong last guess at the Flame loses the whole night, and it begins again in the dark hall (maze.js)
     (m.fails ?? F.fails) > 0 ? ['Nights begun again', m.fails ?? F.fails] : null,
+    ['Help asked for', (m.help ?? F.help) ? `${m.help ?? F.help} time${(m.help ?? F.help) === 1 ? '' : 's'}` : 'never'],
   ].filter(Boolean).map(([k, v]) => `<li><span>${k}</span><b>${esc(String(v))}</b></li>`).join('');
   const honours = [
     ...AWARDS.filter(([k]) => (F.awards || {})[k]).map(([, n]) => `${n} <em>+50</em>`),

@@ -28,8 +28,8 @@ async function go(name, p = {}) {
   await new Promise(r => setTimeout(r, 360));
   fx.stroke = null; fx.parts.length = 0; fx.showCursor = true;
   document.body.classList.remove('is-dark');
-  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'dawn'].includes(name);
-  $('#btn-leave').textContent = ['longnight', 'maze', 'dawn'].includes(name) ? 'Leave for now' : 'Leave class';
+  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'mazebrew', 'dawn'].includes(name);
+  $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : 'Leave class';
   ctx = makeCtx(go);
   document.body.dataset.scene = name;
   fade.classList.remove('on');
