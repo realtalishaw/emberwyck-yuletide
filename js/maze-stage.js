@@ -12,6 +12,7 @@
 // For a duel the whole maze is moved so that you stand where the duelling hall's camera stands, facing down -Z,
 // with the knight in front of you: duel.js then runs exactly as it does in the hall (st.opp, st.rock, st.makeBolt).
 import * as THREE from 'three';
+import { flaskCanvas } from './flasks.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...o });
@@ -317,12 +318,21 @@ export function maze({ map = MAP } = {}) {
       t.brazier = S; flames.push(S);
       glbOnce('maze-brazier.glb').then(s => { if (!s) return; made.visible = false; b.add(s.clone()); });
     } else if (c === 'P') {
+      // a potion flask hanging in the air where it was left: the same picture of it as everywhere else in the game
+      // (flasks.js: rounded glass, a cork, the potion glowing inside), on a card that always faces you, in its
+      // own glow. Which potion it is, the maze says: t.setPotion(id, colour).
       const flask = new THREE.Group(); flask.position.y = .9; g.add(flask);
-      add(flask, new THREE.SphereGeometry(.16, 14, 10), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .05, transmission: .6, thickness: .2, transparent: true, opacity: .7 }), [0, 0, 0]);
-      add(flask, new THREE.CylinderGeometry(.05, .06, .16, 10), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .05, transmission: .6, transparent: true, opacity: .7 }), [0, .19, 0]);
-      const liquid = add(flask, new THREE.SphereGeometry(.13, 12, 8), std(0xff4060, { emissive: 0xff4060, emissiveIntensity: .8 }), [0, -.02, 0]);
-      const halo = glow(0xff6080, 1.1, .5); flask.add(halo);
-      t.flask = flask; t.liquid = liquid; t.halo = halo;
+      const halo = glow(0xffffff, 1.15, .45); flask.add(halo);
+      const art = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
+      art.center.set(.5, .33); art.scale.set(.46, .64, 1); art.renderOrder = 2; flask.add(art);
+      t.flask = flask; t.halo = halo; t.art = art;
+      t.setPotion = (id, color) => {
+        halo.material.color.set(color);
+        flaskCanvas(id, null, cv => {
+          const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+          art.material.map?.dispose(); art.material.map = tex; art.material.opacity = 1; art.material.needsUpdate = true;
+        });
+      };
     } else if (c === 'T' || c === 'M') {
       // the finds: a Turnback Draught (a slim flask of silver-violet, swirling the wrong way round) or an old map,
       // rolled and tied. Each bobs and glows like the potions (t.flask), and goes when you walk over it.

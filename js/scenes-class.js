@@ -11,6 +11,7 @@ import { line as say } from './nettlewort.js';
 import { line as iw } from './ironwood.js';
 import { runDuel, bow, flashShield, POTIONS } from './duel.js';
 import { givePoints, classAward } from './school.js';
+import { flaskImg } from './flasks.js';
 
 const V = world.V;
 
@@ -317,7 +318,7 @@ export const RECIPES = [
     steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'emberroot', n: 2 }, { t: 'stir', dir: 1, n: 4 }, { t: 'add', ing: 'bognettle', n: 1 }, { t: 'add', ing: 'glimmer', n: 1 }, { t: 'stir', dir: -1, n: 3 }, { t: 'cast', spell: 'thawsplash' }],
   },
 ];
-const stepHTML = s => s.t === 'add' ? `Add <b>${s.n}</b> measure${s.n > 1 ? 's' : ''} of <b>${ING[s.ing].name}</b>`
+export const stepHTML = s => s.t === 'add' ? `Add <b>${s.n}</b> measure${s.n > 1 ? 's' : ''} of <b>${ING[s.ing].name}</b>`
   : s.t === 'stir' ? `Stir <b>${s.dir > 0 ? 'clockwise ↻' : 'anticlockwise ↺'}</b> ${s.n} time${s.n > 1 ? 's' : ''}`
     : s.spell === 'hearthflare' ? 'Light the fire — cast <b>Hearthflare</b>' : 'Put out the fire — cast <b>Thawsplash</b>';
 const mix = (a, b, k) => new world.THREE.Color(a).lerp(new world.THREE.Color(b), k).getHex();
@@ -356,7 +357,8 @@ export function brew(ctx, st, rec, { strict = false, summon = false, book = null
     const stepNo = el('p', { class: 'step-no' }), sand = el('p', { class: 'sand' });
     const bookBtn = book ? el('button', { class: 'btn small book-btn', 'data-wand': true, text: 'Open the book', onclick: () => toggleBook() }) : null;
     const card = el('aside', { class: 'recipe panel parchment' + (book ? ' in-book' : '') },
-      el('h3', { text: rec.name }), el('p', { class: 'use', text: blind ? 'From memory: there is no recipe down here.' : book ? 'The recipe is in your potions book.' : rec.use }),
+      el('h3', { class: 'rc-title', html: (POTIONS[rec.id] ? flaskImg(rec.id, 40, { cls: 'rc-flask' }) : '') }, el('span', { text: rec.name })),
+      el('p', { class: 'use', text: blind ? 'From memory, or from your book (B).' : book ? 'The recipe is in your potions book.' : rec.use }),
       book || blind ? stepNo : el('ol', { class: 'steps' }, lis),
       clock ? sand : null,
       bookBtn,
@@ -605,7 +607,7 @@ async function potions(ctx) {
     const n = doses(rec.id);
     await choice(ctx, {
       title: `${rec.name} — bottled`, cls: 'small',
-      html: `<div class="vial" style="--c:#${rec.color.toString(16).padStart(6, '0')}"></div><p>Quality <b>${q}%</b> · ${n} dose${n > 1 ? 's' : ''} for your satchel${q >= 85 ? ' (a fine brew earns a second dose)' : ''}.</p><p class="fine">${rec.use}</p>`,
+      html: `<div class="flask-show">${flaskImg(rec.id, 120)}</div><p>Quality <b>${q}%</b> · ${n} dose${n > 1 ? 's' : ''} for your satchel${q >= 85 ? ' (a fine brew earns a second dose)' : ''}.</p><p class="fine">${rec.use}</p>`,
       options: ['Continue'],
     });
   }

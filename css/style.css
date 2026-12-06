@@ -1324,6 +1324,37 @@ body.is-aloft #world, body.is-aloft .film-full { animation: aloftBob 1.1s ease-i
 .sb-card.locked { cursor: default; background: rgba(60, 40, 30, .12); color: rgba(58, 26, 12, .55); border-style: dashed; }
 .sb-lock { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: rgba(58, 26, 12, .1); }
 #btn-book[hidden] { display: none; }
+#btn-book:disabled { opacity: .45; cursor: default; }
+/* the book's two pages: Spells and Potions */
+.sb-tabs { display: flex; gap: 6px; margin: 14px 0 4px; border-bottom: 1px solid rgba(90, 40, 20, .3); }
+.sb-tab { margin-bottom: -1px; padding: 8px 20px; border: 1px solid rgba(90, 40, 20, .3); border-bottom: 0; border-radius: 10px 10px 0 0; background: rgba(255, 250, 235, .35); color: #3a1a0c; cursor: pointer; font-family: var(--display); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; }
+.sb-tab[aria-selected="true"] { background: rgba(255, 246, 222, .98); border-color: #8a1a26; color: #8a1a26; }
+.sb-tab:hover { background: rgba(255, 246, 222, .8); }
+.sb-pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.sb-pcard { display: flex; gap: 14px; align-items: flex-start; padding: 14px 14px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--c, #8a1a26) 45%, rgba(90, 40, 20, .25)); background: rgba(255, 250, 236, .75); color: #3a1a0c; }
+.sb-pcard.locked { align-items: center; border: 1px dashed rgba(90, 40, 20, .3); background: rgba(60, 40, 30, .12); color: rgba(58, 26, 12, .55); }
+.sb-flask { flex: none; line-height: 0; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c, #fff) 50%, transparent)); }
+.sb-ptext { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sb-ptext b { font-family: var(--display); font-size: 16px; letter-spacing: .04em; }
+.sb-ptext small { font-family: var(--display); font-size: 9px; letter-spacing: .14em; text-transform: uppercase; opacity: .65; }
+.sb-steps { margin: 6px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.35; }
+.sb-steps li { margin: 2px 0; }
+.sb-steps b { font-family: inherit; font-size: inherit; letter-spacing: 0; font-weight: 700; }
+
+/* ---------- the potion flasks (flasks.js): one drawing of each, wherever a potion is shown ---------- */
+.flask-art { display: block; }
+.potion .flask.flask-pic, .mz-belt .potion .flask.flask-pic { width: auto; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; line-height: 0; filter: drop-shadow(0 0 6px var(--c)); }
+.flask-show { display: flex; justify-content: center; margin: 0 auto 10px; line-height: 0; }
+.flask-show .flask-art { filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .35)); }
+.recipe .rc-title { display: flex; align-items: center; gap: 8px; }
+.recipe .rc-flask { flex: none; }
+/* the finale's old cauldron: which potion to brew, and the cocoa brewed hot on your belt */
+.mz-brewlist { display: flex; justify-content: center; gap: 22px; margin: 10px 0 6px; }
+.mz-brewlist span { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
+.mz-belt .potion.hot { border-color: #ffb070; box-shadow: 0 0 0 1px #ffb070, 0 0 16px rgba(255, 140, 60, .55); }
+.mz-belt .potion.hot::after { content: 'hot'; position: absolute; left: 5px; top: 3px; font: 700 9px var(--display); letter-spacing: .1em; text-transform: uppercase; color: #ffb070; }
+/* the Potions dungeon, pulled back: the picture's edges feathered into the dark */
+.potions-plate .pp-frame { position: absolute; pointer-events: none; box-shadow: inset 0 0 70px 50px #07090a; }
 
 /* ---------- the Duelling Club ---------- */
 .seeking { display: flex; justify-content: center; gap: 10px; margin: 10px 0 14px; }

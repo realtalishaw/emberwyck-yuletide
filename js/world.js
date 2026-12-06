@@ -351,11 +351,13 @@ const BOTTLES = [
   { glass: [[0, 0], [.06, 0], [.08, .04], [.078, .08], [.05, .11], [.06, .15], [.06, .18], [.035, .21], [.024, .24], [.03, .25], [0, .25]], fill: .14, neck: .24, label: [.165, .03, .063] },
 ];
 
-function dungeon({ ingredients = [] } = {}) {
+// zoom: below 1 pulls the view back from the bench (the picture is shown smaller, its edges lost in the dark),
+// so that the cauldron, the fire and the whole shelf of jars are seen at once (the finale's old cauldron)
+function dungeon({ ingredients = [], zoom = 1 } = {}) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, .05, 60);
   camera.position.set(0, 1.9, 1.0); camera.lookAt(0, 1.15, -1.2); scene.add(camera);
-  const plate = renderer ? potionsRoom() : null;
+  const plate = renderer ? potionsRoom({ zoom }) : null;
   const live = new Set([camera]);                         // what is drawn over the picture; everything else is the old room
   const keep = o => { live.add(o); return o; };
 
@@ -485,8 +487,8 @@ function dungeon({ ingredients = [] } = {}) {
     for (const b of bottles) b.shadow.visible = mode !== 'old';
   }
   const fit = (w = innerWidth, h = innerHeight) => {
-    if (mode === 'old') { camera.fov = 55; }
-    else { const k = Math.max(w / 1920, h / 1080); camera.fov = 2 * Math.atan(Math.tan(27.5 * Math.PI / 180) * (h / k) / 1080) * 180 / Math.PI; }
+    if (mode === 'old') { camera.fov = 2 * Math.atan(Math.tan(27.5 * Math.PI / 180) / zoom) * 180 / Math.PI; }
+    else { const k = Math.max(w / 1920, h / 1080) * zoom; camera.fov = 2 * Math.atan(Math.tan(27.5 * Math.PI / 180) * (h / k) / 1080) * 180 / Math.PI; }
     camera.aspect = w / h; camera.updateProjectionMatrix();
   };
   if (plate) plate.ready.then(ok => { mode = ok ? 'plate' : 'old'; show(); fit(); });

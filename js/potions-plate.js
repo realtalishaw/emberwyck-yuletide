@@ -15,8 +15,10 @@ const M = 'media/';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const css = c => '#' + c.getHexString();
 
-export function potionsRoom() {
-  const node = el('div', { class: 'potions-plate', 'aria-hidden': 'true' });
+// zoom: 1 fills the window with the picture (cropping what does not fit); below 1 shows it that much smaller, in
+// the middle of the dark, its edges feathered away (the finale's old cauldron, seen from further back)
+export function potionsRoom({ zoom = 1 } = {}) {
+  const node = el('div', { class: 'potions-plate' + (zoom !== 1 ? ' pulled' : ''), 'aria-hidden': 'true' });
   const img = (src, cls) => { const i = el('img', { class: cls, alt: '', draggable: 'false' }); i.src = M + src; return i; };
   const base = img('dungeon.webp', 'pp-base');
   const snow = el('canvas', { class: 'pp-snow' });
@@ -26,10 +28,12 @@ export function potionsRoom() {
   const fire = img('dungeon-fire.webp', 'pp-light');
   const candles = el('div', { class: 'pp-candles' });
   const steam = el('div', { class: 'pp-steamwrap' });
+  const frame = el('div', { class: 'pp-frame' });                       // the feathered edge of a pulled-back picture
   node.append(base, snow, glow, fire, candles, steam);
   document.body.insertBefore(node, document.getElementById('world'));
 
   const flames = [0, 1, 2, 3, 4].map(i => { const f = makeFlame(i === 2 ? 130 : 110); if (f) { f.node.classList.add('pp-flame'); f.set({ color: '#ff7a24', power: 0 }); node.append(f.node); } return f; });
+  if (zoom !== 1) node.append(frame);
 
   const loaded = new Promise(r => { if (base.complete && base.naturalWidth) r(true); base.onload = () => r(true); base.onerror = () => r(false); });
   const notes = fetch(M + 'dungeon.json').then(r => r.ok ? r.json() : null).catch(() => null);
@@ -94,7 +98,11 @@ export function potionsRoom() {
   let candleEls = [];
   st.place = () => {
     const W = innerWidth, H = innerHeight;
-    st.k = Math.max(W / 1920, H / 1080); st.ox = (W - 1920 * st.k) / 2; st.oy = (H - 1080 * st.k) / 2;
+    st.k = Math.max(W / 1920, H / 1080) * zoom; st.ox = (W - 1920 * st.k) / 2; st.oy = (H - 1080 * st.k) / 2;
+    if (zoom !== 1) {
+      const box = { left: st.ox + 'px', top: st.oy + 'px', width: 1920 * st.k + 'px', height: 1080 * st.k + 'px' };
+      for (const e of [base, glow, fire, frame]) Object.assign(e.style, box);
+    }
     const N = st.N;
     if (!N) return;
     const tall = (N.fire[2][1] - N.fireTop[1]);             // from the coals up to just over the cauldron's belly
