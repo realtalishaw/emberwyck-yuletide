@@ -164,16 +164,10 @@ const finale = () => { const d = save.data; if (!d.finale || typeof d.finale !==
 
 async function hallPlates(ctx, stage, names) {
   // the freed Headmaster is a living loop (breathing, beard and robe stirring, snow): a film where it can play,
-  // the still picture where it cannot (or where the player asked for less motion)
+  // the still picture where it cannot (or where the player asked for less motion). The scene never waits for it:
+  // the still goes down first, and the loop is laid over it once it has come (see lateLoop)
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const plate = async n => {
-    const cls = `film-full ln-plate ln-${n}`;
-    if (n === 'free' && !calm) {
-      const v = await film('ln-free', cls);
-      if (v) { v.loop = true; v.play().catch(() => {}); return v; }
-    }
-    return picture(`ln-${n}.webp`, cls);
-  };
+  const plate = n => picture(`ln-${n}.webp`, `film-full ln-plate ln-${n}`);
   const [N, ...imgs] = await Promise.all([notes('longnight.json'), ...names.map(plate)]);
   const out = { N: { ...LN, ...(N || {}) } };
   names.forEach((n, i) => { out[n] = imgs[i]; });
@@ -185,8 +179,24 @@ async function hallPlates(ctx, stage, names) {
   }
   if (!ctx.alive) return null;
   for (const n of names) if (out[n]) stage.append(out[n]);
+  if (names.includes('free') && !calm && out.free && out.free.tagName === 'IMG' && !out.free.classList.contains('ln-stand-in')) lateLoop(ctx, out.free, 'film-full ln-plate ln-free');
   return out;
 }
+// the freed Headmaster's loop, fetched without a time limit (a slow connection, the ball's films still coming
+// down, used to lose it after six seconds), laid just above the still once it can play through
+function lateLoop(ctx, img, cls) {
+  const safari = /^((?!chrome|chromium|crios|fxios|edg|android).)*safari/i.test(navigator.userAgent);
+  const v = el('video', { class: cls, muted: true, playsinline: true, loop: true, preload: 'auto', 'aria-hidden': 'true' });
+  v.muted = true; v.loop = true;
+  const [src, type] = safari ? ['ln-free.mov', 'video/mp4; codecs="hvc1"'] : ['ln-free.webm', 'video/webm'];
+  if (!v.canPlayType(type)) return;
+  v.addEventListener('canplaythrough', () => {
+    if (!ctx.alive || !img.isConnected) { v.removeAttribute('src'); v.load(); return; }
+    img.after(v); v.play().catch(() => {});
+  }, { once: true });
+  v.src = MEDIA + src; v.load();
+}
+
 // where a point of the plates (0..1) is in the window
 const onPlate = (P, x, y) => { const img = P.ice_moon || P['ice-moon'] || P.free || P.dawn; return img ? cover(img, P.N.size, x, y) : [x * innerWidth, y * innerHeight]; };
 
@@ -243,19 +253,69 @@ function tipGlow(stage, cls = '') {
   return g;
 }
 
+// what the wand-light can fall on in the dark hall, and what you make of each (places on the plates, 0..1)
+const GOAL = 'The Great Hall has gone dark and the Headmaster is frozen. Free the Headmaster to find out how to bring light back to the castle.';
+const LOOK = [
+  { at: 'lantern', title: 'The Lantern', text: 'Torn from its chain at the twelfth stroke. The glass is cold, and its flame is gone.' },
+  { at: [.66, .17], title: 'The great window', text: 'Burst open by the storm. Snow is still blowing in over the Yule tree.' },
+  { at: [.738, .39], title: 'The high table', text: 'Every candle snuffed at once. The wax is still soft.' },
+  { at: [.12, .75], title: 'The feast', text: 'Left just as it was, mid-pudding. There is frost in the goblets.' },
+  { at: [.207, .174], title: 'The house banners', text: 'Stiff with frost, and not one of them stirring.' },
+  { at: [.952, .25], title: 'A fire-bowl', text: 'Burnt down to cold ash. Not a spark left in it.' },
+];
+const PAN = 1.12;                                               // the plates are shown a little larger, so the view can pan
+
+// frost creeping out over the floor from the foot of the ice: line segments on the plate (in its pixels),
+// each with when it starts and stops growing (seconds after the light comes)
+function frostLines(N) {
+  const [w, h] = N.size, x0 = N.ice[0] * w, x1 = N.ice[2] * w, y = N.ice[3] * h - 6, out = [];
+  let seed = 11;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const grow = (x, y, a, len, depth, t0) => {
+    const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len * .4, t1 = t0 + len / 8;   // flattened: it lies on the floor
+    out.push([x, y, x2, y2, t0, t1, depth]);
+    if (depth >= 4) return;
+    const n = depth < 2 ? 2 : 1 + (rnd() < .5);
+    for (let i = 0; i < n; i++) grow(x2, y2, a + (rnd() - .5) * 1.4, len * (.5 + rnd() * .3), depth + 1, t1 + rnd() * 1.2);
+  };
+  for (let i = 0; i < 10; i++) {
+    const u = i / 9;
+    grow(x0 + (x1 - x0) * u, y + (rnd() - .5) * 10, (u < .5 ? Math.PI : 0) + (rnd() - .5) * .8 + (u - .5) * .5, 26 + rnd() * 30, 0, 1 + rnd() * 4);
+  }
+  return out;
+}
+
 async function longnight(ctx) {
   const d = save.data, F = finale();
   setBackdrop('night'); world.clear?.(); hudTitle('The Longest Night');
-  const stage = el('div', { class: 'finale ln', style: '--moon:0; --lit:0' });
+  const stage = el('div', { class: 'finale ln', style: `--moon:0; --lit:0; --ps:${PAN}` });
   ctx.ui.append(stage);
   if (score.a) score.stop(2);
+  // what you are here to do: said once, plainly, then kept small in the corner
+  const intro = el('p', { class: 'ln-intro', role: 'status', text: GOAL });
+  const stepEl = el('span');
+  const goal = el('div', { class: 'ln-goal', 'aria-live': 'polite' }, el('b', { text: 'Free the Headmaster' }), stepEl);
+  const note = el('div', { class: 'ln-note', role: 'status', 'aria-live': 'polite' });
+  stage.append(intro, goal, note);
+  const step = t => { stepEl.textContent = t; };
+  const settle = () => { intro.classList.remove('on'); goal.classList.add('on'); };
+  step('Light your wand');
+  ctx.wait(.6).then(() => { if (ctx.alive) intro.classList.add('on'); });     // (even before the hall's pictures are in)
+  ctx.wait(8.1).then(() => { if (ctx.alive) settle(); });
   const storm = wind(ctx, .5);
   const P = await hallPlates(ctx, stage, ['ice-moon', 'ice-wand', 'free']);
   if (!P) return;
-  const N = P.N, lit = P['ice-wand'], free = P.free;
+  const N = P.N, lit = P['ice-wand'], calm = still();
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v));
   if (lit) lit.classList.add('ln-lit');
+  // the Headmaster's head, a second time over the lit plate, so that it can shift a hair now and then
+  const twitch = lit && !N.standIn && !calm ? lit.cloneNode() : null;
+  if (twitch) { twitch.classList.add('ln-twitch'); lit.after(twitch); }
+  // the life still in the ice: a light that flickers in it, and the faint breath of mist at his lips
+  const iceGlow = el('div', { class: 'ln-icelight' }), breath = el('div', { class: 'ln-breath' }, el('i'));
+  stage.append(el('div', { class: 'ln-life' }, iceGlow, breath));
   const glow = tipGlow(stage, 'ln-mine'), his = tipGlow(stage, 'ln-his');
-  // nothing tells you what to do in the dark; the Help button does, if you ask it
+  // the spell's shape comes from the Help button, if you ask it
   const card = hintCard(stage);
   let now = null;
   const hint = { show(...a) { now = a; }, hide() { now = null; help.hide(); } };
@@ -265,19 +325,122 @@ async function longnight(ctx) {
     onUse: () => { F.help = (F.help || 0) + 1; save.store(); },
   });
   const at = (x, y) => onPlate(P, x, y);
+  const iceBox = () => [...at(N.ice[0], N.ice[1]), ...at(N.ice[2], N.ice[3])];
 
-  // the pool of light: it follows the wand tip, a little behind, and breathes like a candle
-  let light = false, lx = innerWidth / 2, ly = innerHeight / 2, R = 0, age = 0;
+  // things to look at: a glint where your light finds one; click it, or hold the light on it, to look closer
+  let looking = false, noteFor = null, noteT = 0;
+  const look = s => {
+    if (noteFor === s && noteT > 0) return;
+    noteFor = s; noteT = 5.5;
+    note.replaceChildren(el('b', { text: s.title }), el('span', { text: s.text }));
+    note.classList.add('on');
+    if (s.b) s.b.classList.add('seen');
+    const [x, y] = at(...s.p);
+    sfx.sparkle(); fx.sparkle(x, y, { n: 10, color: '#fff1b8', speed: 80, life: .7 });
+  };
+  const spots = LOOK.map(s => {
+    const p = s.at === 'lantern' ? [N.lantern[0], N.lantern[1] - .04] : s.at;
+    const o = { ...s, p, t: 0 };
+    o.b = el('button', { class: 'ln-spot', 'aria-label': s.title, onclick: () => { if (looking) look(o); } });
+    stage.append(o.b);
+    return o;
+  });
+  const him = { title: HM, text: 'Sealed in a pillar of ice, his wand still raised. His eyes are open.', p: [(N.ice[0] + N.ice[2]) / 2, N.ice[1] + .03] };
+
+  // the pool of light: it follows the wand tip, a little behind, and breathes like a candle. Near an edge of the
+  // window the view drifts that way, as far as the plates go.
+  let light = false, lx = innerWidth / 2, ly = innerHeight / 2, R = 0, age = 0, frozen = true, freed = false;
+  let nearS = 0, spike = 0, frostT = 0, frostA = 0, twT = 3, twP = -1;
+  const view = { s: PAN, x: 0, y: 0 };
+  const edge = (v, m) => v < m ? -(1 - v / m) : v > 1 - m ? (v - 1 + m) / m : 0;
+  const frost = N.standIn ? [] : frostLines(N);
+  let map = { k: 1, ox: 0, oy: 0 };
   ctx.onUpdate(dt => {
     age += dt;
-    if (wand.visible) { const k = 1 - Math.exp(-dt * 9); lx += (wand.x * innerWidth - lx) * k; ly += (wand.y * innerHeight - ly) * k; }
-    const want = light ? Math.max(150, innerHeight * .24) : 0;
+    const W = innerWidth, H = innerHeight;
+    if (wand.visible) { const k = 1 - Math.exp(-dt * 9); lx += (wand.x * W - lx) * k; ly += (wand.y * H - ly) * k; }
+    if (light && frozen && wand.visible) {
+      view.x = cl(view.x + edge(wand.x, .13) * dt * .8, -1, 1);
+      view.y = cl(view.y + edge(wand.y, .12) * dt * .6, -1, 1);
+    }
+    if (freed) view.s += (1 - view.s) * (1 - Math.exp(-dt * 1.2));
+    const s = view.s, tx = -(s - 1) * W * (1 + view.x) / 2, ty = -(s - 1) * H * (1 + view.y) / 2;
+    stage.style.setProperty('--px', tx.toFixed(1) + 'px'); stage.style.setProperty('--py', ty.toFixed(1) + 'px'); stage.style.setProperty('--ps', s.toFixed(4));
+    const want = light ? Math.max(150, H * .24) : 0;
     R += (want - R) * (1 - Math.exp(-dt * 2.2));
     const r = R * (1 + .035 * Math.sin(age * 7.1) + .02 * Math.sin(age * 12.7));
-    stage.style.setProperty('--mx', lx.toFixed(1) + 'px'); stage.style.setProperty('--my', ly.toFixed(1) + 'px');
-    stage.style.setProperty('--mr', r.toFixed(1) + 'px');
+    // the light's mask is drawn on the plate itself, so in the plate's own (unpanned) pixels
+    stage.style.setProperty('--mx', ((lx - tx) / s).toFixed(1) + 'px'); stage.style.setProperty('--my', ((ly - ty) / s).toFixed(1) + 'px');
+    stage.style.setProperty('--mr', (r / s).toFixed(1) + 'px');
     glow.style.left = lx + 'px'; glow.style.top = ly + 'px'; glow.style.opacity = Math.min(1, R / 120).toFixed(2);
     const [hx, hy] = at(...N.tip); his.style.left = hx + 'px'; his.style.top = hy + 'px';
+
+    // the things to look at
+    for (const o of spots) {
+      const [x, y] = at(...o.p);
+      o.b.style.left = x.toFixed(1) + 'px'; o.b.style.top = y.toFixed(1) + 'px';
+      const dd = Math.hypot(lx - x, ly - y), vis = looking ? cl(1.3 - dd / (R * .9), 0, 1) : 0;
+      o.b.style.opacity = vis.toFixed(2); o.b.classList.toggle('on', vis > .25);
+      if (looking && dd < Math.max(30, R * .2)) { o.t += dt; if (o.t > .9) { o.t = -1e9; look(o); } } else o.t = 0;
+    }
+    if (noteT > 0) {
+      noteT -= dt;
+      if (noteT <= 0) note.classList.remove('on');
+      const [x, y] = at(...noteFor.p);
+      note.style.left = cl(x, 190, W - 190).toFixed(1) + 'px'; note.style.top = y.toFixed(1) + 'px';
+      note.classList.toggle('below', y < 190);
+    }
+
+    // the ice: it catches your light, flickers, glints; frost creeps from its foot; his breath mists it
+    const [a, b, c, e] = iceBox(), iw = c - a, ih = e - b;
+    const dd = Math.hypot(lx - cl(lx, a, c), ly - cl(ly, b, e));
+    nearS += ((light ? cl(1.1 - dd / R, 0, 1) : 0) - nearS) * (1 - Math.exp(-dt * 4));
+    if (!frozen) return;
+    const moon = light ? 1 : 0;
+    spike *= Math.exp(-dt * 5);
+    if (Math.random() < dt * .3) spike = .35 + Math.random() * .4;
+    const flick = .8 + .12 * Math.sin(age * 2.3) + .08 * Math.sin(age * 5.9 + 1.3) + spike;
+    iceGlow.style.cssText = `left:${a.toFixed(1)}px;top:${b.toFixed(1)}px;width:${iw.toFixed(1)}px;height:${ih.toFixed(1)}px;opacity:${((.07 * moon + .45 * nearS) * flick).toFixed(3)}`;
+    if (moon && Math.random() < dt * (.25 + 2 * nearS)) fx.sparkle(a + Math.random() * iw, b + Math.random() * ih * .85, { n: 1, color: '#e9f7ff', speed: 5, life: 1.1, size: 1.7, grav: -3 });
+    const [bx, by] = at(N.head[0], N.head[1] + .035);
+    breath.style.cssText = `left:${bx.toFixed(1)}px;top:${by.toFixed(1)}px;--w:${(iw * .4).toFixed(1)}px;opacity:${(.12 * moon + .8 * nearS).toFixed(3)}`;
+    if (light) frostT += dt;
+    frostA = .1 * moon + .55 * nearS;
+    const img = P['ice-moon'] || lit;
+    if (img) {
+      const rr = img.getBoundingClientRect(), k = Math.max(rr.width / N.size[0], rr.height / N.size[1]);
+      map = { k, ox: rr.left + (rr.width - N.size[0] * k) / 2, oy: rr.top + (rr.height - N.size[1] * k) / 2 };
+    }
+    // now and then, while you are looking at him, he shifts a hair, as if trying to turn his head
+    if (twitch) {
+      const k0 = Math.max(W / N.size[0], H / N.size[1]), ox = (W - N.size[0] * k0) / 2, oy = (H - N.size[1] * k0) / 2;
+      stage.style.setProperty('--hx', (ox + N.head[0] * N.size[0] * k0).toFixed(1) + 'px'); stage.style.setProperty('--hy', (oy + (N.head[1] + .03) * N.size[1] * k0).toFixed(1) + 'px');
+      stage.style.setProperty('--hrx', (.05 * N.size[0] * k0).toFixed(1) + 'px'); stage.style.setProperty('--hry', (.09 * N.size[1] * k0).toFixed(1) + 'px');
+      twT -= dt;
+      if (twP < 0 && twT <= 0 && nearS > .4) { twP = 0; spike = .6; }
+      if (twP >= 0) {
+        twP += dt / 1.3;
+        const u = Math.sin(Math.min(1, twP) * Math.PI);
+        stage.style.setProperty('--tx', (1.8 * u).toFixed(2) + 'px'); stage.style.setProperty('--ty', (-.7 * u).toFixed(2) + 'px');
+        twitch.style.opacity = u.toFixed(3);
+        if (twP >= 1) { twP = -1; twT = 4 + Math.random() * 4; twitch.style.opacity = 0; }
+      }
+    }
+  });
+  ctx.onDraw(g => {
+    if (!frost.length || frostA < .01) return;
+    g.save(); g.lineCap = 'round'; g.strokeStyle = '#d8ecff';
+    for (const [x1, y1, x2, y2, t0, t1, dep] of frost) {
+      if (frostT <= t0) continue;
+      const k = Math.min(1, (frostT - t0) / (t1 - t0));
+      g.globalAlpha = frostA * (1 - dep * .14);
+      g.lineWidth = Math.max(.6, (1.7 - dep * .3) * map.k);
+      g.beginPath();
+      g.moveTo(map.ox + x1 * map.k, map.oy + y1 * map.k);
+      g.lineTo(map.ox + (x1 + (x2 - x1) * k) * map.k, map.oy + (y1 + (y2 - y1) * k) * map.k);
+      g.stroke();
+    }
+    g.restore();
   });
 
   // 1. pitch dark: light your wand
@@ -286,35 +449,41 @@ async function longnight(ctx) {
   hint.show('It is pitch dark', 'Light your wand', 'Cast Candelume, the light spell: up to a peak, then down again, like a candle flame.', 'candelume');
   await cast(ctx, 'candelume');
   if (!ctx.alive) return;
-  help.hide();
-  light = true; sfx.bell();
+  help.hide(); settle();
+  light = true; looking = true; sfx.bell();
   fx.sparkle(lx, ly, { n: 40, color: '#fff1b8', speed: 260 });
   stage.style.setProperty('--lit', '1');
   stage.classList.add('ln-seeing');
   setTimeout(() => stage.style.setProperty('--moon', '.16'), 900);       // your eyes start to find the moonlight
 
-  // 2. look about the hall until the light falls on the ice
+  // 2. look about the hall until the light falls on the ice (and at anything else on the way)
+  step('Find him in the dark');
   hint.show('The Great Hall', 'Look around', 'Move your wand to cast its light about the hall. Something is glinting at the foot of the dais.');
-  const [ix0, iy0] = at(N.ice[0], N.ice[1]), [ix1, iy1] = at(N.ice[2], N.ice[3]);
   await new Promise(res => {
+    // (not at once: the light is still swelling, and the wand may well have come to rest in the middle of the hall)
     let on = 0, t = 0;
     const off = ctx.onUpdate(dt => {
       t += dt;
-      const cx = Math.max(ix0, Math.min(ix1, lx)), cy = Math.max(iy0, Math.min(iy1, ly));
-      const near = Math.hypot(lx - cx, ly - cy) < R * .45;
+      const [x0, y0, x1, y1] = iceBox();
+      const cx = Math.max(x0, Math.min(x1, lx)), cy = Math.max(y0, Math.min(y1, ly));
+      const near = t > 2.5 && Math.hypot(lx - cx, ly - cy) < R * .35;
       on = near ? on + dt : Math.max(0, on - dt * .5);
-      if (on > .7) { off(); res(); }
+      if (on > 1.2) { off(); res(); }
     });
   });
   if (!ctx.alive) return;
   sfx.freeze(); help.hide();
-  fx.sparkle((ix0 + ix1) / 2, (iy0 + iy1) / 2, { n: 30, color: '#bfe3ff', speed: 200 });
+  { const [x0, y0, x1, y1] = iceBox(); fx.sparkle((x0 + x1) / 2, (y0 + y1) / 2, { n: 30, color: '#bfe3ff', speed: 200 }); }
+  look(him); spike = .8;
+  step('Thaw the ice');
   hint.show('Frozen fast', 'It is Headmaster Marrowmere', 'He is sealed in a pillar of ice. Cast Hearthflare, the fire spell, to thaw him: up, down, and close the triangle.', 'hearthflare');
 
   // 3. thaw him
   const from = await cast(ctx, 'hearthflare');
   if (!ctx.alive) return;
   hint.hide();
+  looking = false; noteT = 0; note.classList.remove('on');
+  const [ix0, iy0, ix1, iy1] = iceBox();
   const to = [(ix0 + ix1) / 2, iy0 + (iy1 - iy0) * .55];
   const start = from || [lx, ly];
   sfx.flare(1.6);
@@ -329,6 +498,9 @@ async function longnight(ctx) {
   });
   sfx.flare(1.2); sfx.fizz();
   stage.classList.add('ln-thaw');                               // the ice melts away: the thawed still fades up
+  frozen = false; frostA = 0; freed = true;
+  if (twitch) twitch.remove();
+  stage.querySelectorAll('video.ln-free').forEach(v => v.play().catch(() => {}));   // the living loop, in case it was held back unseen
   let steam = 0;
   const offSteam = ctx.onUpdate(dt => {
     steam += dt;
