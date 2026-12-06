@@ -48,6 +48,11 @@ export const wand = {
   net: false,        // is the trained wand finder loaded?
   style: 'finger',   // 'finger' or 'wand': what the camera follows (see the top of this file)
   play: 'finger',    // 'finger' | 'wand' | 'mouse': the way to play the player chose
+  // The other hand, the one not steering: { pose, since, at }, pose 'open' (fingers spread), 'fist' or 'other';
+  // since = when it took that pose, at = when it was last seen. The broom reads it (flight.js): an open hand
+  // charges, a fist boosts. With the 'wand' style the hands are only looked for while watchFree is on.
+  free: null,
+  watchFree: false,
 };
 export const WAYS = ['finger', 'wand', 'mouse'];
 try {
@@ -71,6 +76,28 @@ const still = new Map();    // things that stay put in the picture while the han
 let busy = false, lastGrip = null, netVec = null, netVecT = 0, netFresh = null, prevWasNet = false;
 const TIP_MIN = .3, TIP_WEAK = .15, GRIP_MIN = .3, JUMP = .3;   // how sure the network must be before we believe a spot; how far counts as a leap
 const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+// MediaPipe refuses a timestamp that is not later than the last one it was given
+let lastLmT = 0;
+const detect = now => { const t = Math.max(now, lastLmT + 1); lastLmT = t; return landmarker.detectForVideo(video, t); };
+// What a hand is doing: 'open' (all four fingers out), 'fist' (all curled in) or 'other'. lm = MediaPipe landmarks.
+function handPose(lm, A) {
+  const D = (a, b) => Math.hypot((lm[a].x - lm[b].x) * A, lm[a].y - lm[b].y);
+  let out = 0, curled = 0;
+  for (const [tip, pip] of [[8, 6], [12, 10], [16, 14], [20, 18]]) {
+    const t = D(tip, 0), p = D(pip, 0);
+    if (t > p * 1.12) out++;
+    else if (t < p) curled++;
+  }
+  return out === 4 ? 'open' : curled >= 3 && out === 0 ? 'fist' : 'other';
+}
+function setFree(lm, A, now) {
+  if (!lm) { if (wand.free && now - wand.free.at > 300) wand.free = null; return; }
+  const pose = handPose(lm, A);
+  if (!wand.free || wand.free.pose !== pose || now - wand.free.at > 300) wand.free = { pose, since: now, at: now };
+  else wand.free.at = now;
+}
+const palmOf = (lm, A) => [0, 5, 9, 13, 17].reduce((q, i) => [q[0] + (1 - lm[i].x) * A / 5, q[1] + lm[i].y / 5], [0, 0]);
+let lastFreeVideoTime = -1;
 export const tuning = { long: 320 };   // how big a picture the network is shown (its longer side, in pixels)
 
 // The current camera frame as pixels, mirrored, 480 rows high.
@@ -209,6 +236,7 @@ export function tick(now) {
   }
   if (wand.style === 'finger' && landmarker) { lastVideoTime = video.currentTime; fingerTick(now); return; }
   if (!wand.net) { lastVideoTime = video.currentTime; if (landmarker) handTick(now); return; }
+  if (wand.watchFree && landmarker && video.currentTime !== lastFreeVideoTime) freeTick(now);
   if (busy) return;                                        // still thinking about the previous frame
   lastVideoTime = video.currentTime; busy = true;
   const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
@@ -218,11 +246,12 @@ export function tick(now) {
 // 'finger' style: the cursor is the tip of the index finger.
 function fingerTick(now) {
   let res;
-  try { res = landmarker.detectForVideo(video, now); } catch { return; }
+  try { res = detect(now); } catch { return; }
   const hands = (res && res.landmarks) || [];
   const A = (video.videoWidth || 640) / (video.videoHeight || 480);
   const age = now - lastTipSeen, recent = !!lastTip && age < 400;
   if (!hands.length) {
+    setFree(null, A, now);
     if (recent && age < 250) return;                       // a blink: stay put
     return lost(now);
   }
@@ -234,11 +263,15 @@ function fingerTick(now) {
     const s = Math.max(dist(m, w), 1.15 * dist(i5, p17), 1e-3);
     const tip = [d8[0] + (d8[0] - d7[0]) * .25, d8[1] + (d8[1] - d7[1]) * .25];   // the landmark sits on the finger pad; nudge it to the very end
     const palm = [(w[0] + i5[0] + m[0] + p13[0] + p17[0]) / 5, (w[1] + i5[1] + m[1] + p13[1] + p17[1]) / 5];
-    return { tip, knuckle: i5, palm, s, point: dist(d8, i5) / s, d: recent ? Math.min(dist(tip, lastTip), dist(tip, carried)) : 0 };
+    return { lm, tip, knuckle: i5, palm, s, point: dist(d8, i5) / s, d: recent ? Math.min(dist(tip, lastTip), dist(tip, carried)) : 0 };
   });
   // With two hands in view: stay with the one we were following; to begin with, take the one that is pointing most.
   let H = seenHands[0];
   for (const h of seenHands) if (recent ? h.d < H.d : h.point > H.point) H = h;
+  // and the other one, if there is one, is the free hand
+  let F = null;
+  for (const h of seenHands) if (h !== H && (!F || dist(h.palm, H.palm) > dist(F.palm, H.palm))) F = h;
+  setFree(F && F.lm, A, now);
   // A fingertip turning up right across the picture (the other hand, or a mistake) must show up twice running.
   if (recent && H.d > .35) {
     if (fresh && dist(fresh.p, H.tip) < .15) fresh = null;
@@ -345,10 +378,27 @@ function netTick(r, now, vw, vh) {
 }
 
 // The older way: find the hand, then look for a thin straight thing sticking out of it.
+// 'wand' style with the trained finder: look for hands too, only to find the free one (the hand far from the wand).
+function freeTick(now) {
+  lastFreeVideoTime = video.currentTime;
+  let res;
+  try { res = detect(now); } catch { return; }
+  const hands = (res && res.landmarks) || [];
+  const A = (video.videoWidth || 640) / (video.videoHeight || 480);
+  const near = [lastGrip, lastTip].filter(Boolean);
+  let F = null, far = 0;
+  for (const lm of hands) {
+    const s = Math.max(Math.hypot((lm[9].x - lm[0].x) * A, lm[9].y - lm[0].y), 1e-3);
+    const d = near.length ? Math.min(...near.map(q => dist(palmOf(lm, A), q))) / s : 0;
+    if (near.length && d > 2.2 && d > far) { far = d; F = lm; }
+  }
+  setFree(F, A, now);
+}
+
 function handTick(now) {
   if (!landmarker) return lost(now);
   let res;
-  try { res = landmarker.detectForVideo(video, now); } catch { return; }
+  try { res = detect(now); } catch { return; }
   const dt = clamp((now - lastT) / 1000, .001, .2);
   lastT = now;
   const hands = (res && res.landmarks) || [];
@@ -404,6 +454,7 @@ function handTick(now) {
     const rank = h => h.score * (d(h) < .8 ? 1.5 : 1) - (h.score ? 0 : d(h) * .01);
     for (const h of looked) if (rank(h) > rank(H)) H = h;
   }
+  { const i = looked.findIndex(h => h !== H); setFree(i >= 0 && looked.length > 1 ? hands[i] : null, A, now); }
   if (H && !sRef) sRef = H.s;
   // Is this frame's hand measurement believable (about the usual size, and not teleported)?
   const sane = !!H && Math.abs(H.s / sRef - 1) < .35 && (!prevO || Math.hypot(H.o[0] - prevO[0], H.o[1] - prevO[1]) < 1.5 * sRef);

@@ -8,22 +8,33 @@
 //   flight      out of the white-out, over the castle roofs and the pines, to where each flame comes to rest
 // The sound is laid over them here, timed to the frame from Blender's notes (media/ball.json, flight.json):
 // the music in step with the instruments, the twelve strokes, the snuffing, the burst, the storm, the rush of
-// the flames. Then the four flames are marked where they came down, and what has to be done is told.
-// (The four quests themselves come later.)
-import { el, esc, save } from './core.js';
+// the flames. The clock, the breaking glass and the music after the dark are recordings (media/clock-strike.mp3,
+// glass-break.mp3, finale-music.mp3). Then the dark.
+//
+// longnight  the Great Hall in the dark after the storm: light your wand (Candelume) and find Headmaster Marrowmere
+//            frozen in ice by the fallen Lantern; thaw him (Hearthflare); he tells what has happened, and sends you
+//            down to the frozen passages (the maze: maze.js)
+// dawn       after the maze: the four flames come home through the broken window, the Lantern burns again, the
+//            hall's lights come back; the Headmaster's awards and the graduation; then the score of the whole year
+// Progress is kept in save.data.finale: { hall: true } after the dark hall, { maze: {...} } after the maze (maze.js
+// writes it), { done: true } at the end. The grounds map (grounds.js) picks up at the right one.
+import { el, esc, save, records, gradeOf } from './core.js';
 import { world } from './world.js';
-import { sfx } from './sfx.js';
-import { hudTitle, setBackdrop } from './ui.js';
-import { film, picture, notes, cover, still, score, LOUD, SOFT, UNDER } from './films.js';
-import { HOUSES } from './school.js';
+import { sfx, sound, recorded } from './sfx.js';
+import { hudTitle, setBackdrop, banner, floatText, makeCaster, trace, castHelp } from './ui.js';
+import { film, picture, notes, cover, still, score, LOUD, SOFT, MEDIA } from './films.js';
+import { HOUSES, givePoints, crestSVG } from './school.js';
+import { SPELLS } from './gestures.js';
+import { wand } from './tracker.js';
+import { fx } from './fx.js';
+import { makeFlame } from './flame.js';
+import { line } from './marrowmere.js';
 
-// the four flames, each a house's, and where each came down (the colours are the houses')
-const FLAMES = [
-  { id: 'red', house: 'emberhart', skill: 'Charms', where: 'The old belfry in the pines', text: 'Frozen fast at the top of the tower. Free it with your charms.' },
-  { id: 'blue', house: 'quillmoor', skill: 'Potions', where: 'The caves under the loch shore', text: 'Sunk deep where the cold is worst. Brew a Hearthfire Draught to carry it home.' },
-  { id: 'gold', house: 'hearthwell', skill: 'Flying', where: 'High in the aurora', text: 'Racing the lights above the peaks. Catch it on your broom.' },
-  { id: 'violet', house: 'duskthorn', skill: 'Defence', where: 'Out on the frozen loch', text: 'The storm has raised snow-knights from the ice to guard it. Duel your way through.' },
-];
+// The clock is a recording of a run of slow strokes, about 1.7 s apart, and the film's come every 20 frames, so
+// each of the twelve takes one of the recorded strokes in turn (these are where they fall in the file), cut
+// just before the next one in the file would sound and left ringing under the next; the twelfth rings out.
+const CLOCK = MEDIA + 'clock-strike.mp3', STROKES = [1.452, 3.193, 4.978, 6.654, 8.311], LAST = 10.002;
+const GLASS = MEDIA + 'glass-break.mp3';
 
 function skipper(stage, text) {
   let go;
@@ -54,13 +65,20 @@ async function yuleball(ctx) {
   const stage = el('div', { class: 'finale' });
   ctx.ui.append(stage);
   const skip = skipper(stage, 'Skip the film');
+  recorded.load(CLOCK); recorded.load(GLASS);
   const [B, F] = await Promise.all([notes('ball.json'), notes('flight.json')]);
   const fpsB = (B && B.fps) || 30, fpsF = (F && F.fps) || 30;
   const BEAT = 60 / ((B && B.bpm) || 76);                    // the instruments keep time from the ball's first frame
 
   if (!score.a || score.a.paused) score.load();
-  const music = score.a;
+  let music = score.a;
   ctx.cleanups.push(() => { if (score.a === music) score.stop(2); });
+  // after the dark the finale's own music takes over from the theme, and plays on to the end
+  const drama = sound.track(new Audio(MEDIA + 'finale-music.mp3')); drama.preload = 'auto'; drama.volume = 0;
+  const takeOver = (from, to, sec) => {
+    if (score.a !== drama) { score.stop(.5); score.a = music = drama; }
+    drama.volume = from; score.play(to, sec);
+  };
 
   if (!still()) {
     const [doors, ball, flight] = await Promise.all([film('doors-ball', 'film film-full fin-film'), film('ball', 'film film-full fin-film'), film('flight', 'film film-full fin-film fin-hide')]);
@@ -84,11 +102,15 @@ async function yuleball(ctx) {
       const ev = [
         [1, () => { const want = Math.ceil(((doors && doors.duration) || 0) / BEAT) * BEAT; if (Math.abs(music.currentTime - want) > .08) music.currentTime = want; }],
         [(B && B.clockTwelve) || 390, () => sfx.tick()],
-        ...chimes.map((f, i) => [f, () => { sfx.strike(i); if (i) sfx.snuff(3 + i); }]),
+        ...chimes.map((f, i) => [f, () => {
+          const last = i === chimes.length - 1, from = (last ? LAST : STROKES[i % STROKES.length]) - .01;
+          if (!recorded.play(CLOCK, { from, dur: last ? 0 : 1.25, pan: i % 2 ? .12 : -.12 })) sfx.strike(i);
+          if (i) sfx.snuff(3 + i);
+        }]),
         [chimes[5], () => score.level(0, (chimes[11] - chimes[5]) / fpsB)],                 // the music dies away with the lights
         [(B && B.lightsOut) || 630, () => sfx.dark()],
-        [(B && B.burst) || 696, () => { sfx.burst(); sfx.storm(8); }],
-        [((B && B.burst) || 696) + 45, () => { music.currentTime = 26; score.play(UNDER, .1); score.level(SOFT, 3); }],   // the theme, rising out of the storm
+        // the silence is broken: the window bursts, and the music crashes in with it, swelling through the storm
+        [(B && B.burst) || 696, () => { sfx.burst(!recorded.play(GLASS)); sfx.storm(8); takeOver(SOFT, LOUD, 4); }],
         [(B && B.flamesTorn) || 806, () => sfx.whoosh(1.3)],
         [((B && B.flamesOut) || 906) - 30, () => { sfx.whoosh(1, -.5); sfx.whoosh(1, .5); }],
         [((B && B.whiteout) || 955) - 4, () => { if (flight) { flight.classList.remove('fin-hide'); flight.play().catch(() => {}); } }],
@@ -114,94 +136,382 @@ async function yuleball(ctx) {
     if (flight && !flight.ended) flight.remove();
   }
   skip.remove();
-  // the flight's last frame, as a picture (it can then be fitted to any window, over a blurred copy)
+  d.done.ball = true; save.store();
+  // the flight's last frame, as a picture; then it, and the music, fade into the dark of the hall
   const end = await picture('flight-end.webp', 'film-full fin-film fin-end');
   if (!ctx.alive) return;
   if (end) {
-    const under = end.cloneNode(); under.className = 'map-under';
-    stage.prepend(under, end);
+    stage.prepend(end);
     stage.querySelectorAll('video').forEach(v => v.remove());
   } else if (!stage.querySelector('video')) world.night?.();
-  if (music.paused) { score.load(); score.play(SOFT, 3); } else score.level(SOFT, 2);
-  d.done.ball = true; save.store();
-  await told(ctx, stage, F);
+  if (score.a) score.level(0, 3.2);
+  await ctx.wait(1.2);
+  stage.classList.add('fin-out');
+  await ctx.wait(2.4);
+  if (ctx.alive) ctx.go('longnight');
 }
 
-// what happened, and what to do: the four flames marked where they came down
-function told(ctx, stage, F) {
-  const d = save.data, pos = (F && F.flames) || { red: [.15, .67], blue: [.83, .67], gold: [.21, .2], violet: [.7, .45] };
-  const size = (F && F.size) || [1600, 900];
-  const back = stage.querySelector('.fin-end') || stage.querySelector('video');
-  const mine = d.house;
-  const marks = FLAMES.map((f, i) => {
-    const H = HOUSES[f.house], own = f.house === mine;
-    const dot = el('div', { class: 'fin-mark' + (own ? ' mine' : ''), style: `--c:${H.color}; --i:${i}` });
-    const card = el('div', { class: 'fin-flame' + (own ? ' mine' : ''), style: `--c:${H.color}; --i:${i}` },
-      el('p', { class: 'ff-house', text: own ? `${H.name}'s flame · yours` : `${H.name}'s flame` }),
-      el('h3', { text: f.skill }),
-      el('p', { class: 'ff-where', text: f.where }),
-      el('p', { class: 'ff-text', text: f.text }));
-    stage.append(dot, card);
-    return { f, dot, card };
+// ---------- the Longest Night: the Great Hall in the dark (after the films) ----------
+// Four stills rendered in Blender from one camera (blender/longnight.py): the hall by moonlight with the Headmaster
+// frozen in his pillar of ice (ln-ice-moon), the same as the player's own wand-light shows it (ln-ice-wand), the
+// Headmaster thawed with his wand alight (ln-free), and the hall at dawn (ln-dawn). media/longnight.json says where
+// things are on them. The player's light is a pool of ln-ice-wand, seen through a soft round hole that follows the
+// wand tip, over ln-ice-moon held almost black.
+const HM = 'Headmaster Marrowmere', GOLD = '#ffcf7a';
+const LN = { size: [1920, 1080], lantern: [.31, .36], flame: .08, head: [.53, .55], tip: [.585, .44], ice: [.47, .37, .62, .89], window: [.49, .26], figure: [.47, .44, .59, .88] };
+const finale = () => { const d = save.data; if (!d.finale || typeof d.finale !== 'object') d.finale = {}; return d.finale; };
+
+async function hallPlates(ctx, stage, names) {
+  const [N, ...imgs] = await Promise.all([notes('longnight.json'), ...names.map(n => picture(`ln-${n}.webp`, `film-full ln-plate ln-${n}`))]);
+  const out = { N: { ...LN, ...(N || {}) } };
+  names.forEach((n, i) => { out[n] = imgs[i]; });
+  // a plate that is missing: the hall in its hush, darkened, stands in for it (the scene still plays through)
+  for (const n of names) {
+    if (out[n]) continue;
+    const alt = await picture(n === 'dawn' ? 'hall.webp' : 'hall-hush.webp', `film-full ln-plate ln-${n} ln-stand-in`);
+    if (alt) { out[n] = alt; out.N = { ...LN, size: [1920, 1080], lantern: [.5, .2855], flame: .0206, standIn: true }; }
+  }
+  if (!ctx.alive) return null;
+  for (const n of names) if (out[n]) stage.append(out[n]);
+  return out;
+}
+// where a point of the plates (0..1) is in the window
+const onPlate = (P, x, y) => { const img = P.ice_moon || P['ice-moon'] || P.free || P.dawn; return img ? cover(img, P.N.size, x, y) : [x * innerWidth, y * innerHeight]; };
+
+// the storm still blowing outside: gusts at the broken window, now and then
+function wind(ctx, vol = .55) {
+  let t = 99, on = true;
+  ctx.onUpdate(dt => { t += dt; if (on && t > 6) { t = Math.random() * 1.5; sfx.storm(7.5, vol); } });
+  return { set(v) { vol = v; }, stop() { on = false; } };
+}
+
+// a spell the player casts from memory (the shape is shown in the hint); after a few misses the chalk guide
+// comes out to trace instead. Resolves where on screen the spell was cast.
+function cast(ctx, id) {
+  return new Promise(res => {
+    let misses = 0, tracing = false;
+    const c = makeCaster(ctx, {
+      allowed: [id],
+      onCast: (got, info) => { if (got === id && !tracing) { c.stop(); res(info.end); } },
+      onFizzle: async () => {
+        if (++misses < 3 || tracing) return;
+        tracing = true; c.active = false; fx.stroke = null;
+        banner('Follow the glowing line with your wand.', 2600);
+        await trace(ctx, id, { guide: .9 });
+        c.stop(); sfx.cast(); floatText(SPELLS[id].name, fx.W / 2, fx.H * .38, SPELLS[id].color);
+        res([fx.W / 2, fx.H * .43]);
+      },
+    });
+    ctx.cleanups.push(() => c.stop());
   });
-  const panel = el('div', { class: 'fin-panel' },
-    el('p', { class: 'fp-eyebrow', text: 'The Longest Night' }),
-    el('h2', { text: 'The four flames are gone' }),
-    el('p', { html: `At the twelfth stroke of midnight the storm tore the Lantern’s flame in four, one for each house, and flung them across the grounds. Until they burn together again, <b>the night will not end</b>. Bring all four home before dawn.` }),
-    save.data.luck ? el('p', { class: 'fp-luck', html: '<b>The Goldenhour Elixir</b> is in your satchel. Tonight, luck is on your side.' }) : null,
-    el('p', { class: 'fp-soon', text: 'The quests to bring them home open soon.' }),
-    el('div', { class: 'fp-buttons' },
-      el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } })));
-  stage.append(panel);
-  // each card beside or above its flame, never over the story panel or another card
-  const SIDE = { red: 'above', blue: 'above', gold: 'right', violet: 'left' };
-  const hit = (a, b) => a.l < b.r + 10 && b.l < a.r + 10 && a.t < b.b + 10 && b.t < a.b + 10;
-  // the picture covers the window when all four flames still show that way; in a narrower window it is drawn
-  // smaller instead (its edges melting into a blurred copy), so no flame is cut off
-  let view = null;
-  const fit = () => {
-    if (!back || !back.classList.contains('fin-end')) { view = null; return; }
-    const W = innerWidth, H = innerHeight, [w, h] = size, P = Object.values(pos);
-    const x0 = Math.min(...P.map(p => p[0])), x1 = Math.max(...P.map(p => p[0])), y0 = Math.min(...P.map(p => p[1])), y1 = Math.max(...P.map(p => p[1]));
-    const cov = Math.max(W / w, H / h), padX = 60, padT = 70, padB = 60;
-    const k = Math.min(cov, (W - 2 * padX) / ((x1 - x0) * w), (H - padT - padB) / ((y1 - y0) * h));
-    const axis = (len, span, lo, hi, a0, a1) => {
-      let o = (len - span) / 2;
-      const min = lo - a0 * span, max = len - hi - a1 * span;
-      o = min <= max ? Math.max(min, Math.min(max, o)) : (min + max) / 2;
-      if (span >= len) o = Math.max(len - span, Math.min(0, o));
-      return o;
-    };
-    view = { k, ox: axis(W, w * k, padX, padX, x0, x1), oy: axis(H, h * k, padT, padB, y0, y1) };
-    Object.assign(back.style, { inset: 'auto', left: view.ox + 'px', top: view.oy + 'px', width: w * k + 'px', height: h * k + 'px', objectFit: 'fill' });
-    back.classList.toggle('fitted', w * k < W - 1 || h * k < H - 1);
-  };
-  const place = () => {
-    fit();
-    const pr = panel.getBoundingClientRect(), taken = [{ l: pr.left, r: pr.right, t: pr.top, b: pr.bottom }];
-    const at = p => view ? [view.ox + p[0] * size[0] * view.k, view.oy + p[1] * size[1] * view.k] : back ? cover(back, size, ...p) : [p[0] * innerWidth, p[1] * innerHeight];
-    for (const { f } of marks) { const [x, y] = at(pos[f.id]); taken.push({ id: f.id, l: x - 34, r: x + 34, t: y - 34, b: y + 34 }); }   // no card over a flame
-    for (const { f, dot, card } of marks) {
-      const [x, y] = at(pos[f.id]);
-      dot.style.left = x + 'px'; dot.style.top = y + 'px';
-      const w = card.offsetWidth, h = card.offsetHeight, side = SIDE[f.id];
-      let cx = side === 'right' ? x + 36 : side === 'left' ? x - 36 - w : x - w / 2;
-      let cy = side === 'above' ? y - 44 - h : y - h / 2;
-      cx = Math.max(14, Math.min(innerWidth - w - 14, cx)); cy = Math.max(56, Math.min(innerHeight - h - 14, cy));
-      for (let k = 0; k < 12; k++) {                            // nudge up, out of the way of what is already placed
-        const me = { l: cx, r: cx + w, t: cy, b: cy + h }, o = taken.find(t => t.id !== f.id && hit(me, t));
-        if (!o) break;
-        cy = Math.max(56, o.t - h - 12);
-        if (cy === 56 && hit({ l: cx, r: cx + w, t: cy, b: cy + h }, o)) { cx = cx + w / 2 < (o.l + o.r) / 2 ? o.l - w - 12 : o.r + 12; cx = Math.max(14, Math.min(innerWidth - w - 14, cx)); }
+}
+
+// the little card that says what to do next, with the spell's shape drawn on it
+function hintCard(stage) {
+  const card = el('div', { class: 'ln-hint', role: 'status', 'aria-live': 'polite' });
+  stage.append(card);
+  return {
+    show(eyebrow, title, text, id) {
+      const sp = id && SPELLS[id];
+      let svg = '';
+      if (sp) {
+        const xs = sp.path.map(p => p[0]), ys = sp.path.map(p => p[1]);
+        const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0 || 1, h = Math.max(...ys) - y0 || 1, k = 40 / Math.max(w, h);
+        const pts = sp.path.map(([x, y]) => `${(6 + (x - x0) * k + (40 - w * k) / 2).toFixed(1)},${(6 + (y - y0) * k + (40 - h * k) / 2).toFixed(1)}`);
+        const [ex, ey] = pts[pts.length - 1].split(',').map(Number), [sx, sy] = pts[0].split(',').map(Number);
+        svg = `<svg viewBox="0 0 52 52" aria-hidden="true"><polyline points="${pts.join(' ')}" fill="none" stroke="${sp.color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${sx}" cy="${sy}" r="3.6" fill="#fff3c4"/><circle cx="${ex}" cy="${ey}" r="2.2" fill="${sp.color}"/></svg>`;
       }
-      taken.push({ l: cx, r: cx + w, t: cy, b: cy + h });
-      card.style.left = cx + 'px'; card.style.top = cy + 'px';
-    }
+      card.className = 'ln-hint on' + (sp ? ' spell' : '');
+      card.innerHTML = `${svg ? `<div class="lh-shape">${svg}</div>` : ''}<div class="lh-words"><p class="lh-eyebrow">${esc(eyebrow)}</p><h3>${esc(title)}</h3><p>${esc(text)}</p>${sp ? `<p class="lh-how">${esc(castHelp())}</p>` : ''}</div>`;
+    },
+    hide() { card.classList.remove('on'); },
   };
-  place();
-  addEventListener('resize', place); ctx.cleanups.push(() => removeEventListener('resize', place));
-  stage.classList.add('told');
+}
+
+// a soft warm glow on a spot (a wand tip burning), that flickers
+function tipGlow(stage, cls = '') {
+  const g = el('div', { class: 'ln-tip ' + cls });
+  stage.append(g);
+  return g;
+}
+
+async function longnight(ctx) {
+  const d = save.data, F = finale();
+  setBackdrop('night'); world.clear?.(); hudTitle('The Longest Night');
+  const stage = el('div', { class: 'finale ln', style: '--moon:0; --lit:0' });
+  ctx.ui.append(stage);
+  if (score.a) score.stop(2);
+  const storm = wind(ctx, .5);
+  const P = await hallPlates(ctx, stage, ['ice-moon', 'ice-wand', 'free']);
+  if (!P) return;
+  const N = P.N, lit = P['ice-wand'], free = P.free;
+  if (lit) lit.classList.add('ln-lit');
+  const glow = tipGlow(stage, 'ln-mine'), his = tipGlow(stage, 'ln-his');
+  const hint = hintCard(stage);
+  const at = (x, y) => onPlate(P, x, y);
+
+  // the pool of light: it follows the wand tip, a little behind, and breathes like a candle
+  let light = false, lx = innerWidth / 2, ly = innerHeight / 2, R = 0, age = 0;
+  ctx.onUpdate(dt => {
+    age += dt;
+    if (wand.visible) { const k = 1 - Math.exp(-dt * 9); lx += (wand.x * innerWidth - lx) * k; ly += (wand.y * innerHeight - ly) * k; }
+    const want = light ? Math.max(150, innerHeight * .24) : 0;
+    R += (want - R) * (1 - Math.exp(-dt * 2.2));
+    const r = R * (1 + .035 * Math.sin(age * 7.1) + .02 * Math.sin(age * 12.7));
+    stage.style.setProperty('--mx', lx.toFixed(1) + 'px'); stage.style.setProperty('--my', ly.toFixed(1) + 'px');
+    stage.style.setProperty('--mr', r.toFixed(1) + 'px');
+    glow.style.left = lx + 'px'; glow.style.top = ly + 'px'; glow.style.opacity = Math.min(1, R / 120).toFixed(2);
+    const [hx, hy] = at(...N.tip); his.style.left = hx + 'px'; his.style.top = hy + 'px';
+  });
+
+  // 1. pitch dark: light your wand
+  await ctx.wait(1.4);
+  if (!ctx.alive) return;
+  hint.show('It is pitch dark', 'Light your wand', 'Cast Candelume, the light spell: up to a peak, then down again, like a candle flame.', 'candelume');
+  await cast(ctx, 'candelume');
+  if (!ctx.alive) return;
+  light = true; sfx.bell();
+  fx.sparkle(lx, ly, { n: 40, color: '#fff1b8', speed: 260 });
+  stage.style.setProperty('--lit', '1');
+  stage.classList.add('ln-seeing');
+  setTimeout(() => stage.style.setProperty('--moon', '.16'), 900);       // your eyes start to find the moonlight
+
+  // 2. look about the hall until the light falls on the ice
+  hint.show('The Great Hall', 'Look around', 'Move your wand to cast its light about the hall. Something is glinting at the foot of the dais.');
+  const [ix0, iy0] = at(N.ice[0], N.ice[1]), [ix1, iy1] = at(N.ice[2], N.ice[3]);
+  await new Promise(res => {
+    let on = 0, t = 0;
+    const off = ctx.onUpdate(dt => {
+      t += dt;
+      const cx = Math.max(ix0, Math.min(ix1, lx)), cy = Math.max(iy0, Math.min(iy1, ly));
+      const near = Math.hypot(lx - cx, ly - cy) < R * .45;
+      on = near ? on + dt : Math.max(0, on - dt * .5);
+      if (t > 22 && t < 23) banner('Try the far end of the hall, beside the fallen Lantern.', 3200);
+      if (on > .7 || t > 45) { off(); res(); }
+    });
+  });
+  if (!ctx.alive) return;
+  sfx.freeze();
+  fx.sparkle((ix0 + ix1) / 2, (iy0 + iy1) / 2, { n: 30, color: '#bfe3ff', speed: 200 });
+  hint.show('Frozen fast', 'It is Headmaster Marrowmere', 'He is sealed in a pillar of ice. Cast Hearthflare, the fire spell, to thaw him: up, down, and close the triangle.', 'hearthflare');
+
+  // 3. thaw him
+  const from = await cast(ctx, 'hearthflare');
+  if (!ctx.alive) return;
+  hint.hide();
+  const to = [(ix0 + ix1) / 2, iy0 + (iy1 - iy0) * .55];
+  const start = from || [lx, ly];
+  sfx.flare(1.6);
+  await new Promise(res => {                                   // a stream of fire from the wand to the ice
+    let t = 0;
+    const off = ctx.onUpdate(dt => {
+      t += dt;
+      const k = Math.min(1, t / .9), x = start[0] + (to[0] - start[0]) * k, y = start[1] + (to[1] - start[1]) * k - Math.sin(k * Math.PI) * 60;
+      fx.sparkle(x, y, { n: 6, color: Math.random() < .5 ? '#ff9a4a' : '#ffd27a', speed: 90, life: .6, grav: -40 });
+      if (t > 1.1) { off(); res(); }
+    });
+  });
+  sfx.flare(1.2); sfx.fizz();
+  stage.classList.add('ln-thaw');                               // the ice melts away: the thawed still fades up
+  let steam = 0;
+  const offSteam = ctx.onUpdate(dt => {
+    steam += dt;
+    if (steam < 3.2 && Math.random() < dt * 30) fx.sparkle(ix0 + Math.random() * (ix1 - ix0), iy0 + Math.random() * (iy1 - iy0), { n: 2, color: '#e8f2ff', speed: 40, life: 1.4, grav: -70 });
+    if (steam < 2.8 && Math.random() < dt * 22) fx.sparkle(to[0] + (Math.random() - .5) * (ix1 - ix0), to[1] + Math.random() * (iy1 - to[1]), { n: 2, color: '#ffb066', speed: 70, life: .5, grav: -50 });
+  });
+  for (let i = 0; i < 6; i++) setTimeout(() => ctx.alive && sfx.plop(), 900 + i * 380 + Math.random() * 200);
+  await ctx.wait(3.4);
+  offSteam();
+  if (!ctx.alive) return;
+  light = false;                                                // his own wand is lit now; yours can rest
+  stage.classList.add('ln-free');
+  storm.set(.3);
+
+  // 4. what happened, and where to go
+  const lines = [line('ln-thanks'), line('ln-storm'), line('ln-night'), line('ln-flame'), line(d.luck ? ['ln-send', 'ln-luck'] : 'ln-send')];
+  await ctx.say(HM, lines);
+  if (!ctx.alive) return;
+  F.hall = true; save.store();
+  storm.stop();
+  stage.classList.add('fin-out');
+  await ctx.wait(1.4);
+  if (ctx.alive) ctx.go('maze');
+}
+
+// ---------- dawn: the four flames come home, and the graduation ----------
+const HOUSE_FLAMES = ['emberhart', 'quillmoor', 'hearthwell', 'duskthorn'];
+const AWARDS = [['bravery', 'Bravery in the dark'], ['courage', 'Courage against the storm'], ['skill', 'Skill with a wand']];
+
+async function dawn(ctx, p = {}) {
+  const d = save.data, F = finale();
+  setBackdrop('night'); world.clear?.(); hudTitle('Dawn');
+  const stage = el('div', { class: 'finale ln ln-dawnscene' + (p.scoreOnly ? ' ln-day' : '') });
+  ctx.ui.append(stage);
+  if (score.a) score.stop(1.5);
+  const P = await hallPlates(ctx, stage, ['free', 'dawn']);
+  if (!P) return;
+  const N = P.N;
+  const at = (x, y) => onPlate(P, x, y);
+  const his = tipGlow(stage, 'ln-his');
+
+  // the Lantern's flame, drawn live in its glass (as in the Sorting)
+  let flame = makeFlame(80), lat = at(...N.lantern);
+  if (flame) {
+    flame.node.classList.add('ln-flame'); stage.append(flame.node);
+    flame.set({ color: GOLD, power: p.scoreOnly ? 1.1 : 0 });
+  }
+  const halo = el('div', { class: 'ln-halo' }); stage.append(halo);
+  const place = () => {
+    lat = at(...N.lantern);
+    const img = P.dawn || P.free, r = img.getBoundingClientRect(), k = Math.max(r.width / N.size[0], r.height / N.size[1]);
+    const fh = Math.max(24, (N.flame || .06) * N.size[1] * k), w = Math.round(fh / .62 / 2);
+    if (flame) { flame.size(w); flame.node.style.left = (lat[0] - w / 2) + 'px'; flame.node.style.top = (lat[1] - (1 - .36) * w * 2) + 'px'; }
+    halo.style.left = lat[0] + 'px'; halo.style.top = lat[1] + 'px'; halo.style.setProperty('--r', fh * 3 + 'px');
+    const [hx, hy] = at(...N.tip); his.style.left = hx + 'px'; his.style.top = hy + 'px';
+  };
+  place(); addEventListener('resize', place); ctx.cleanups.push(() => removeEventListener('resize', place));
+  ctx.onUpdate(dt => { if (flame) { flame.tick(dt); halo.style.opacity = Math.min(1, Math.max(0, flame.power)).toFixed(3); } });
+
+  // the music: the Yuletide theme, bright again
+  score.load();
+  const music = score.a;
+  ctx.cleanups.push(() => { if (score.a === music) score.stop(2); });
+
+  if (p.scoreOnly) {
+    score.play(SOFT, 2);
+    return scoreCard(ctx, stage);
+  }
+  const storm = wind(ctx, .25);
+  await ctx.wait(1.2);
+  if (!ctx.alive) return;
+
+  // 1. the four flames sweep back in through the broken window and into the Lantern
+  const talk = ctx.say(HM, [line('dawn-home')]);
+  const [wx, wy] = at(...N.window);
+  await Promise.all(HOUSE_FLAMES.map((h, i) => new Promise(res => {
+    const col = HOUSES[h].color, orb = el('div', { class: 'ln-orb', style: `--c:${col}` });
+    stage.append(orb);
+    const sx = wx + (i - 1.5) * 90, sy = wy - 40 + (i % 2) * 30;
+    const cx = (sx + lat[0]) / 2 + (i - 1.5) * 160, cy = Math.min(sy, lat[1]) - 120 - i * 25;
+    let t = -i * .55, played = false;
+    const off = ctx.onUpdate(dt => {
+      t += dt;
+      if (t < 0) return;
+      if (!played) { played = true; sfx.whoosh(.9, (i - 1.5) / 2); }
+      const k = Math.min(1, t / 2.6), e = k * k * (3 - 2 * k), u = 1 - e;
+      const x = u * u * sx + 2 * u * e * cx + e * e * lat[0], y = u * u * sy + 2 * u * e * cy + e * e * lat[1];
+      orb.style.left = x + 'px'; orb.style.top = y + 'px'; orb.style.opacity = Math.min(1, t * 3).toFixed(2);
+      fx.sparkle(x, y, { n: 2, color: col, speed: 50, life: .7, grav: -10 });
+      if (k >= 1) {
+        off(); orb.remove(); sfx.chime();
+        fx.sparkle(lat[0], lat[1], { n: 26, color: col, speed: 200 });
+        if (flame) flame.to({ color: col, power: .35 + i * .2, rate: 4 });
+        res();
+      }
+    });
+  })));
+  if (!ctx.alive) return;
+  // 2. all four together: the Lantern burns gold, the hall's lights come back, the music
+  if (flame) flame.to({ color: GOLD, power: 1.2, rate: 1.4 });
+  sfx.bell(); sfx.flare(1.4);
+  fx.sparkle(lat[0], lat[1], { n: 60, color: '#ffe08a', speed: 320, life: 1.4 });
+  stage.classList.add('ln-day');
+  storm.stop();
+  score.play(LOUD, 4);
+  await talk;
+  if (!ctx.alive) return;
+  await ctx.wait(1.5);
+
+  // 3. the awards, and the graduation
+  F.awards = F.awards || {};
+  const award = i => {
+    const a = AWARDS[i - 1];
+    if (!a || F.awards[a[0]]) return;
+    F.awards[a[0]] = true;
+    givePoints(50, a[1]);
+  };
+  score.level(SOFT, 1.5);
+  await ctx.say(HM, [line('dawn-over'), line('dawn-bravery'), line('dawn-courage'), line('dawn-skill'), line('dawn-graduate'), line('dawn-end')], {
+    onLine: i => {
+      if (i >= 1 && i <= 3) award(i);
+      if (i === 4) {
+        sfx.fanfare(); F.done = true; save.store();
+        let t = 0;
+        const off = ctx.onUpdate(dt => { t += dt; if (t > 4) return off(); if (Math.random() < dt * 14) fx.sparkle(Math.random() * fx.W, Math.random() * fx.H * .5, { n: 6, speed: 160, life: 1.6, grav: 90, color: ['#ffe08a', '#ff8ad6', '#9fd0ff', '#fff'][Math.floor(Math.random() * 4)] }); });
+      }
+    },
+  });
+  if (!ctx.alive) return;
+  F.done = true; save.store();
+  score.level(LOUD, 2);
+  await scoreCard(ctx, stage);
+}
+
+// ---------- the score: everything the year has added up to ----------
+const fmtTime = s => { s = Math.max(0, Math.round(+s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+
+async function scoreCard(ctx, stage) {
+  const d = save.data, F = finale(), H = HOUSES[d.house];
+  const CLASSES = [['charms', 'Charms'], ['potions', 'Potions'], ['dada', 'Defence'], ['flying', 'Flying'], ['advCharms', 'Advanced Charms'], ['advPotions', 'Advanced Potions'], ['advDada', 'Advanced Defence']];
+  const marks = CLASSES.filter(([id]) => d.grades[id]).map(([id, n]) => `<li><span>${n}</span><b>${gradeOf(d.grades[id])}</b><i>${Math.round(d.grades[id])}%</i></li>`).join('');
+  const exam = d.exam ? `<li class="sc-exam"><span>The C.R.O.W.</span><b>${esc(d.exam.grade || gradeOf(d.exam.score || 0))}</b><i>${Math.round(d.exam.score || 0)}</i></li>` : '';
+  const m = F.maze || {}, club = d.club || {};
+  const night = [
+    ['Time in the frozen passages', m.secs != null ? fmtTime(m.secs) : '—'],
+    ['Snow-knights defeated', m.knights ?? '—'],
+    ['Spells cast below', m.spells ?? '—'],
+    ['Guesses at the Eternal Flame', m.flameTries ?? '—'],
+    ['Goldenhour Elixir', m.luckUsed ? 'drunk, and lucky' : d.luck ? 'kept in your satchel' : 'not brewed'],
+    // a wrong last guess at the Flame loses the whole night, and it begins again in the dark hall (maze.js)
+    (m.fails ?? F.fails) > 0 ? ['Nights begun again', m.fails ?? F.fails] : null,
+  ].filter(Boolean).map(([k, v]) => `<li><span>${k}</span><b>${esc(String(v))}</b></li>`).join('');
+  const honours = [
+    ...AWARDS.filter(([k]) => (F.awards || {})[k]).map(([, n]) => `${n} <em>+50</em>`),
+    d.luck ? 'Brewed the Goldenhour Elixir' : null,
+    club.matchWins ? `Galehoop: ${club.matchWins} won of ${club.matches}` : null,
+    club.wins ? `Duelling Club: ${club.wins} won of ${club.duels}` : null,
+    club.liveWins ? `Live duels: ${club.liveWins} won of ${club.live}` : null,
+    d.posted ? 'On the Honours Board' : null,
+  ].filter(Boolean).map(t => `<li>${t}</li>`).join('');
+  const card = el('section', { class: 'ln-score', role: 'dialog', 'aria-label': 'Your year at Emberwyck' },
+    el('div', { class: 'sc-head' },
+      el('div', { class: 'sc-crest', html: d.house ? crestSVG(d.house, 58) : '' }),
+      el('div', {},
+        el('p', { class: 'sc-eyebrow', text: 'The Longest Night is over' }),
+        el('h2', { text: 'Graduate of Emberwyck Academy' }),
+        el('p', { class: 'sc-name', text: (d.name || 'Student') + (H ? ` · ${H.name}` : '') })),
+      el('div', { class: 'sc-total' }, el('b', { text: String(d.points) }), el('span', { text: H ? `points won for ${H.name}` : 'house points' }))),
+    el('div', { class: 'sc-grid' },
+      el('div', { class: 'sc-col' }, el('h3', { text: 'Your marks' }), el('ul', { class: 'sc-list', html: (marks + exam) || '<li><span>No marks yet</span></li>' })),
+      el('div', { class: 'sc-col' }, el('h3', { text: 'The Longest Night' }), el('ul', { class: 'sc-list', html: night })),
+      el('div', { class: 'sc-col' }, el('h3', { text: 'Honours' }), el('ul', { class: 'sc-list sc-honours', html: honours || '<li>Every one of them still to win</li>' }))),
+    el('div', { class: 'sc-cup' }, el('h3', { text: 'The House Cup' }), el('div', { class: 'sc-houses', html: '<p class="sc-wait">Asking the trophy room…</p>' })),
+    el('details', { class: 'sc-credits' }, el('summary', { text: 'Credits' }),
+      el('div', { html: '<p><b>Emberwyck Academy: The Yuletide Ball</b>, an original game made for Netlify Unwrapped 2026.</p>'
+        + '<p>Every hall, film and figure built in code and rendered in Blender. The castle, the maze and the duels drawn live with Three.js. '
+        + 'Music, voices and sounds made with ElevenLabs. Spells read from your finger or wand by the webcam, in your own browser. '
+        + 'The House Cup and the live duels run on a Netlify Server.</p><p>Thank you for playing.</p>' })),
+    el('div', { class: 'sc-buttons' },
+      el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } }),
+      el('button', { class: 'btn ghost', 'data-wand': true, text: 'The trophy room', onclick: () => { sfx.click(); ctx.go('cup'); } })));
+  stage.append(card);
+  // the House Cup, live from the school's records
+  const box = card.querySelector('.sc-houses');
+  const show = b => {
+    if (!b || !Array.isArray(b.houses)) return;
+    const order = [...b.houses].sort((x, y) => y.points - x.points);
+    const rank = order.findIndex(x => x.house === d.house) + 1;
+    box.innerHTML = order.map((x, i) => { const h = HOUSES[x.house]; return h ? `<div class="sc-house${x.house === d.house ? ' mine' : ''}" style="--h:${h.color}"><i>${i + 1}</i><span>${h.name}</span><b>${x.points}</b></div>` : ''; }).join('')
+      + (rank ? `<p class="sc-rank">${HOUSES[d.house].name} stands <b>${ordinal(rank)}</b>${rank === 1 ? ', and holds the cup' : ''}.</p>` : '');
+  };
+  await records.flush();
+  if (!ctx.alive) return;
+  const b = await records.board();
+  if (!ctx.alive) return;
+  if (b) show(b); else box.innerHTML = '<p class="sc-wait">The trophy room could not be reached just now.</p>';
+  ctx.cleanups.push(records.live(({ board }) => show(board)));
   return new Promise(() => {});                                // stays until a button leaves
 }
 
-export const scenes = { yuleball };
+export const scenes = { yuleball, longnight, dawn };

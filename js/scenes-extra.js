@@ -11,7 +11,7 @@ import { combo, brew, ING, satchel, knownSpells, duelUntilWon, teach } from './s
 import { advCharms } from './advcharms-class.js';
 import { line as say } from './nettlewort.js';
 import { HOUSES, HOUSE_IDS, houseOf, givePoints, classAward } from './school.js';
-import { fly, startSteering, ringCourse, squallsFor, lane, broomView, broomPower } from './flight.js';
+import { fly, startSteering, ringCourse, squallsFor, lane, broomView, broomPower, carryMult } from './flight.js';
 import { line as gale } from './gale.js';
 import { line as iw } from './ironwood.js';
 
@@ -22,8 +22,8 @@ const hexOf = css => parseInt(css.slice(1), 16);
 // ====================================================================
 function openPitch(ctx, rivalId) {
   const h = houseOf() || HOUSES.emberhart;
-  const st = world.set('pitch', { color: hexOf(h.color), rival: rivalId ? hexOf(HOUSES[rivalId].color) : 0x6f7fa8 });
-  fx.showCursor = false;                                   // the broom itself shows where you are pointing
+  const st = world.set('pitch', { color: hexOf(h.color), rival: rivalId ? hexOf(HOUSES[rivalId].color) : 0x6f7fa8, stands: !!rivalId });
+  fx.showCursor = false;                                   // behind the broom, the broom shows where you point; in the saddle, steer() shows the wand's tip
   ctx.cleanups.push(() => { fx.showCursor = true; });
   startSteering(ctx, st);
   return st;
@@ -41,21 +41,34 @@ async function flying(ctx) {
   const st = openPitch(ctx), d = save.data, G = 'Coach Gale';
   const hud = pitchHud(ctx);
 
-  // the broom starts on the grass, seen from where you stand
-  st.flying = false; st.speed = 0; st.fp = 0;
-  const GROUND = [0, .55, st.PLANE - 9];                   // a little way off, where the grass is in view
-  st.rider.position.set(...GROUND);
+  // you stand on the snow, and your broom lies there in front of you: no rider yet, just the broom
+  st.flying = false; st.speed = 0; st.fp = 0; st.riderless = true; st.stand = 1;
+  const broom = st.make.broom(), LIE = [.1, .05, -4.6], LIE_TURN = Math.PI / 2 - .45;
+  broom.position.set(...LIE); broom.rotation.set(0, LIE_TURN, 0);
+  const shade = st.make.shadow(.5, 2.3);   // long along the shaft shade.position.set(LIE[0], .02, LIE[2]); shade.rotation.z = LIE_TURN;
+  const shadeOn = ctx.onUpdate(() => { shade.position.x = broom.position.x; shade.position.z = broom.position.z; shade.rotation.z = broom.rotation.y; shade.material.opacity = .55 * clamp(1 - (broom.position.y - .05) / 1.4, 0, 1); });
   await ctx.say(G, [gale('welcome'), gale('up')]);
-  const p0 = world.project(st.rider.position);
+  const p0 = world.project(broom.position);
   await reach(ctx, p0.x / fx.W, clamp(p0.y / fx.H - .05, .1, .86), { label: 'Up!', hold: .7, color: '#ffe08a' });
-  sfx.cast();
-  await tween(1.6, k => { st.rider.position.set(0, GROUND[1] + k * 3.6, GROUND[2] + k * 9); st.rider.rotation.z = Math.sin(k * 9) * .12 * (1 - k); });
+  sfx.cast(); sfx.whoosh(.8, 0);
+  // up it jumps, and swings round to float at hand height in front of you, tip towards the pitch
+  const ease = k => k * k * (3 - 2 * k), REST = [.2, 1.0, -.9], REST_TURN = .5;
+  await tween(1.4, k => {
+    const e = ease(k);
+    broom.position.set(LIE[0] + (REST[0] - LIE[0]) * e, LIE[1] + Math.sin(k * Math.PI) * .7 + (REST[1] - LIE[1]) * e, LIE[2] + (REST[2] - LIE[2]) * e);
+    broom.rotation.set(Math.sin(k * 7) * .1 * (1 - k), LIE_TURN + (REST_TURN - LIE_TURN) * e, Math.sin(k * 9) * .16 * (1 - k));
+  });
+  let bob = 0;
+  const hover = ctx.onUpdate(dt => { bob += dt; broom.position.y = REST[1] + Math.sin(bob * 2.2) * .03; broom.rotation.z = Math.sin(bob * 1.7) * .03; });
   await ctx.say(G, [gale('mount')]);
-  // on you get: the view swings round to your own eyes, your hands on the shaft
+  // on you get: you rise with it into the air, and the view becomes your own eyes, your hands on the shaft
+  hover();
+  st.rider.position.set(0, 4.15, st.PLANE); st.rider.rotation.set(0, 0, 0);
   broomView(ctx, st, d.house || 'emberhart');
   sfx.whoosh(1, 0);
-  await tween(1.5, k => { st.fp = k; });
-  st.fp = 1; st.flying = true;
+  await tween(1.5, k => { st.fp = k; broom.visible = k < .3; });
+  st.free(broom); shadeOn(); st.free(shade);
+  st.fp = 1; st.stand = 0; st.flying = true;
   await ctx.say(G, [gale('steer'), gale('hover')]);
 
   // 1. hover: keep the broom pointed through a drifting ring
@@ -77,14 +90,14 @@ async function flying(ctx) {
     st.free(ring); sfx.chime();
   }
 
-  // 2. the charge: it runs down; hold the space bar to put it back
+  // 2. the charge: it runs down; hold the space bar (or hold up the free hand, open) to put it back
   const power = broomPower(ctx, st);
   power.onFall = () => { voiceOver(['gale/fell']); floatText('You fell off!', fx.W / 2, fx.H * .38, '#ff9a8a', 38); };
   st.power = .4;
   await ctx.say(G, [gale('charge-what'), gale('charge-how'), gale('charge-warn')]);
   st.power = Math.min(st.power, .35);
   power.start();
-  hud.set('Charge your broom', 'Hold SPACE until the runes burn bright');
+  hud.set('Charge your broom', wand.mode === 'camera' ? 'Hold up your free hand, open, until the runes burn bright' : 'Hold SPACE until the runes burn bright');
   await new Promise(res => {
     const off = ctx.onUpdate(() => { if (st.power >= .99 && st.charging) { off(); res(); } });
   });
@@ -153,38 +166,57 @@ async function galehoop(ctx) {
   const st = openPitch(ctx, rivalId), G = 'Coach Gale';
   const hud = pitchHud(ctx);
   const level = Math.min(3, Math.floor(d.club.matchWins / 2));            // the other houses get better as you win
-  st.speed = 6;
-  if (!d.club.matches) {
-    await ctx.say(G, [
-      'Galehoop. Listen, because I only explain it once a year.',
-      'Sparks are let loose over the pitch. Fly into one and it is yours to carry. Carry them down the pitch and through any of the three hoops, and each one is ten points for your house’s side.',
-      'Between you and the hoops is the other side’s keeper, who will go wherever you look like going. So do not look like going there until the last moment.',
-      'Squalls knock every spark out of your hands. And once or twice a match the comet comes out — stay on it for a moment and it is thirty points on the spot.',
-      'Three flights down the pitch. Most points wins.',
-    ]);
-  } else await ctx.say(G, [`${mine.name} against ${rival.name}. Three flights. Sparks through the hoops, mind the keeper, catch the comet if it shows.`]);
 
-  let us = 0, them = 0;
-  const FLIGHTS = 3;
+  // already up: you rise off the snow on your broom, into your own eyes
+  st.flying = false; st.speed = 0; st.riderless = true; st.stand = 1; st.fp = 0;
+  st.rider.position.set(0, 4.15, st.PLANE);
+  broomView(ctx, st, d.house || 'emberhart');
+  if (!d.club.matches) await ctx.say(G, [gale('hoop-intro'), gale('hoop-carry'), gale('hoop-rival'), gale('hoop-boost'), gale('hoop-keeper')]);
+  else await ctx.say(G, [`${mine.name} against ${rival.name}.`, gale('hoop-short')]);
+  sfx.whoosh(1, 0);
+  await tween(1.3, k => { st.fp = k; });
+  st.fp = 1; st.stand = 0; st.flying = true; st.speed = 6;
+
+  const power = broomPower(ctx, st, { boost: true, drain: 1 / 18 });
+  power.onFall = () => { voiceOver(['gale/fell']); floatText('You fell off!', fx.W / 2, fx.H * .38, '#ff9a8a', 38); };
+  let us = 0, them = 0, snatched = 0;
+  const leadTag = el('div', { class: 'fly-lead', style: `--h:${mine.color}; --r:${rival.color}` }); ctx.ui.append(leadTag);
+  const FLIGHTS = 3, score = () => `${mine.name} ${us}  ·  ${them} ${rival.name}`;
+  const stars = n => '✦'.repeat(Math.min(8, n)) + (carryMult(n) > 1 ? ` ×${carryMult(n)}` : '');
   for (let f = 0; f < FLIGHTS; f++) {
-    const show = s => hud.set(`${mine.name} ${us}  ·  ${them} ${rival.name}`, `Flight ${f + 1} of ${FLIGHTS} · carrying ${'✦'.repeat(Math.min(8, s ? s.carried : 0)) || 'nothing'}`);
+    let theirs = 0;
+    const show = s => hud.set(score(), `Flight ${f + 1} of ${FLIGHTS} · you carry ${s && s.carried ? stars(s.carried) : 'nothing'} · they carry ${theirs ? stars(theirs) : 'nothing'}`);
+    // who is in front, kept up to date: in front, you get the first go at every spark
+    let ahead = null;
+    const lead = ctx.onUpdate(() => { const now = st.rivalLead == null ? null : st.rivalLead < -.3; if (now !== ahead) { ahead = now; if (now != null) leadTag.textContent = now ? 'You are in front' : 'Their flyer is in front'; leadTag.classList.toggle('mine', !!now); } });
     show(null);
-    const r = await fly(ctx, st, gameRun(6 + f, { comet: f === 1 || (f === 2 && level >= 2), sway: .08 + level * .08 }), {
+    power.start();
+    const r = await fly(ctx, st, gameRun(7 + f, { comet: f === 1 || (f === 2 && level >= 2), sway: .08 + level * .08 }), {
       speed: 16 + f * 1.5 + level * 1.5, keeper: 2.3 + level * .45,
+      rival: { color: hexOf(rival.color), skill: level },
       onEvent(kind, s, n) {
-        if (kind === 'goal') us += n * 10;
-        if (kind === 'comet') us += 30;
+        if (kind === 'goal' && n) { us += n * 10 * carryMult(n); st.cheer('left', 2.5); }
+        if (kind === 'comet') { us += 30; st.cheer('left', 2); }
+        if (kind === 'rivalSpark') theirs = n;
+        if (kind === 'rivalHit') theirs = 0;
+        if (kind === 'steal') { theirs = Math.max(0, theirs - 1); snatched++; }
+        if (kind === 'stolen') theirs++;
         show(s);
       },
     });
-    st.speed = 6;
-    // meanwhile, at the other end of the pitch…
-    const theirs = 10 * Math.floor(rand(1, 3.2 + level * 1.1)) + (Math.random() < .12 + level * .05 ? 30 : 0);
-    them += theirs;
-    hud.set(`${mine.name} ${us}  ·  ${them} ${rival.name}`, f < FLIGHTS - 1 ? `${rival.name} put ${theirs} on the board at the other end` : 'Full time');
-    banner(`${rival.name} score ${theirs} at the other end.`, 2200);
-    void r;
-    await ctx.wait(2.4);
+    power.stop(); st.speed = 6; lead(); st.rivalLead = null; leadTag.textContent = '';
+    // their flyer takes what they carried to the hoops at the far end, where your own keeper is waiting
+    const n = r.rival ? r.rival.carried : 0;
+    if (n) {
+      const saved = Math.random() < .22 - level * .03;
+      const pts = saved ? 0 : n * 10 * carryMult(n);
+      them += pts;
+      if (pts) st.cheer('right', 2.5);
+      banner(saved ? `Their flyer takes ${n} spark${n > 1 ? 's' : ''} to the far hoops. Saved by your keeper!` : `Their flyer takes ${n} spark${n > 1 ? 's' : ''} to the far hoops${carryMult(n) > 1 ? ` ×${carryMult(n)}` : ''}: ${pts} to ${rival.name}.`, 2600);
+      if (saved) sfx.block(); else sfx.fizz();
+    } else banner(`${rival.name}'s flyer reaches the far hoops with nothing.`, 2200);
+    hud.set(score(), f < FLIGHTS - 1 ? 'Back to the start' : 'Full time');
+    await ctx.wait(2.6);
   }
   d.club.matches++; d.club.best = Math.max(d.club.best || 0, us);
   const won = us > them, drew = us === them;
@@ -196,7 +228,7 @@ async function galehoop(ctx) {
   hud.remove();
   const again = await choice(ctx, {
     title: won ? `${mine.name} win!` : drew ? 'A draw' : `${rival.name} win`, cls: 'small',
-    html: `<table class="score"><tr><td>${mine.name}</td><td>${us}</td></tr><tr><td>${rival.name}</td><td>${them}</td></tr></table><p class="fine">${won ? 'The stands are on their feet.' : drew ? 'Honours even. Coach Gale calls it “a moral victory for the grass”.' : 'Feint late: point at one hoop, then dart to another just before you reach them.'}</p>`,
+    html: `<table class="score"><tr><td>${mine.name}</td><td>${us}</td></tr><tr><td>${rival.name}</td><td>${them}</td></tr></table><p class="fine">${won ? 'The stands are on their feet.' : drew ? 'Honours even. Coach Gale calls it “a moral victory for the grass”.' : 'Boost past their flyer to get the first go at the sparks, and feint late at the hoops.'}${snatched ? ` You snatched ${snatched} spark${snatched > 1 ? 's' : ''} off their flyer.` : ''}</p>`,
     options: ['Play another match', 'Back to the grounds'],
   });
   ctx.go(again === 0 ? 'galehoop' : 'hub');

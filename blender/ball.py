@@ -4,15 +4,16 @@ Built on the Great Hall (blender/hall.py, imported for its parts), dressed for t
   - enchanted instruments playing themselves on the dais before the great tree (no players, no people): a gold harp
     whose strings shimmer as they are plucked, two violins and a cello with bows sawing, a ring of silver handbells,
     a small drum with two sticks. They float and sway, in time with the theme (76 bpm: a beat every 23.68 frames,
-    the first on frame 1); gold motes and ribbons of light drift off them
+    the first on frame 1); a few gold motes and a faint ribbon of light drift off them (thinned from a cloud by frame 60,
+    and the trees' fairy lights behind them settle lower by frame 120, so each instrument reads plainly)
   - a great clock in the gable above the great window: a lit ivory dial, a small night sky with gold stars at its
     heart, a gilt sunburst, gold hands (a crescent moon on the hour hand, a star on the minute hand)
   - the Lantern burning with its gold flame; the great window made of casements that can open
 
     ball        1600 x 900, 30 fps, frames 1-960, opaque
-      1-270     the ball: from the hall still's camera (the doors film's last frame) down the aisle to the tree
-      270-450   midnight: up past the instruments and the Lantern to the clock; the minute hand clicks onto twelve
-                (frame 390)
+      1-240     the ball: from the hall still's camera (the doors film's last frame) down the aisle to the tree
+      240-450   midnight: up past the instruments and the Lantern to the clock (there at 363); from ten to twelve the
+                minute hand climbs in one sweep (342-390) and lands on twelve with a click at frame 390
       404-624   twelve chimes, 20 frames apart; on each a wave of lights goes out from the doors toward the tree
                 (candles snuff with wisps of smoke, fire bowls sink to embers, then the wreaths, the small trees, the
                 great tree on the twelfth); the aurora dims; the instruments' glow fades and they sag and stop. Only
@@ -612,10 +613,15 @@ def particles(name, count, seed, lo, hi, vel, spread, speed, life, kind='flake',
                 sock.value = val; sock.keyframe_insert('value', frame=f)
     return o
 
+CLEAR = 60          # by this frame of the ball the sparkle round the instruments has thinned to a few motes, so each
+                    # instrument reads plainly; frame 1 still matches the doors film's last frame
+MOTE_KEEP = .1      # the share of motes kept (about 16 an instrument at once, not a cloud of 160)
 def music_motes():
+    if BALL:
+        ksock(BM['mote'].node_tree.nodes['Emission'].inputs['Strength'], [(1, 14.0), (CLEAR, 8.0)])
     for i, (name, (loc, rot, sc)) in enumerate(LAYOUT.items()):
         c = Vector(loc) + Vector((0, 0, .5))
-        rk = [(OFF - 200, 1.0), (CHIMES[5], 1.0), (CHIMES[11], 0.0)] if BALL else None
+        rk = [(OFF - 200, 1.0), (1, 1.0), (CLEAR, MOTE_KEEP), (CHIMES[5], MOTE_KEEP), (CHIMES[11], 0.0)] if BALL else None
         particles(f'Music motes {name}', 160, 31 + i * 11, tuple(c - Vector((.45, .3, .5))), tuple(c + Vector((.45, .3, .6))),
                   (0, -.004, .012), (.006, .004, .004), (.6, 1.4), (50, 110), kind='mote', size=(.006, .016),
                   turb=.012, turb_scale=.6, fade=14.0, rate=rk, material=BM['mote'])
@@ -632,6 +638,9 @@ def light_ribbons():
     ends = M(m, 'MULTIPLY', map_r(m, u, 0, .15, 0, 1), map_r(m, u, .7, 1.0, 1, 0))
     a = M(m, 'MULTIPLY', M(m, 'MULTIPLY', M(m, 'ADD', .06, M(m, 'MULTIPLY', pulse, .94)), M(m, 'POWER', edge, 1.5)), ends)
     a = M(m, 'MULTIPLY', a, music_value(m))
+    dim = N(m, 'ShaderNodeValue'); dim.name = 'Dim'; dim.outputs[0].default_value = 1.0
+    if BALL: ksock(dim.outputs[0], [(1, 1.0), (CLEAR, .2)])            # down to a faint thread, out of the instruments' way
+    a = M(m, 'MULTIPLY', a, dim.outputs[0])
     e = N(m, 'ShaderNodeEmission'); e.inputs['Color'].default_value = (1, .55, .18, 1); L(m, M(m, 'MULTIPLY', a, 4.0), e.inputs['Strength'])
     tr = N(m, 'ShaderNodeBsdfTransparent'); mx = N(m, 'ShaderNodeMixShader')
     L(m, map_r(m, a, 0, .25, 0, 1), mx.inputs['Fac']); L(m, tr.outputs[0], mx.inputs[1]); L(m, e.outputs[0], mx.inputs[2])
@@ -736,22 +745,29 @@ def build_clock():
     if BALL: kprop(cl.data, 'energy', [(CHIMES[11], 110.0), (CHIMES[11] + 10, 0.0)])
     return pivot, hour, minute
 
+SWEEP0 = 342                                # the minute hand starts its climb to twelve (the clock is coming into view)
 def animate_clock(hour, minute):
-    """11:57 at the start of the ball; the minute hand clicks on each minute, onto twelve at frame 390."""
-    def mins_at(f):
-        g = f - OFF
-        clicks = [CLICK - 80, CLICK - 40, CLICK]
-        m = 57 + sum(1 for c in clicks if g >= c)
-        return m
-    frames, mv, hv = [], [], []
-    clicks = [CLICK - 80, CLICK - 40, CLICK]
-    key_m = [(OFF - 300 + OFF * 0, 56.2), (clicks[0] - 1, 57.0)]
-    key_m = [(-300, 56.6)]
-    for c, m in zip(clicks, (58, 59, 60)):
-        key_m += [(c - 1, m - 1), (c + 1, m + .35), (c + 3, m - .12), (c + 5, m)]
-    key_m += [(1000, 60.0)]
-    for f, m in key_m:
-        frames.append(f + OFF); mv.append(2 * math.pi * m / 60); hv.append(2 * math.pi * (11 + m / 60) / 12)
+    """Just before 11:57 while the doors open and the camera glides in (as the doors film shows it). While the camera is
+    down among the instruments and the clock is out of the picture (about frames 170-320) it stands at ten to twelve;
+    as we rise to it the minute hand climbs the last ten minutes in one steady sweep, slowing into twelve, and lands
+    there with a click and a small bounce at frame 390 (CLICK), before the first chime."""
+    def minutes(g):
+        if g < 250: return 56.6 + .4 * clamp((g + 300) / 609)               # the doors film's and the ball's first frames
+        if g < SWEEP0: return 50.0
+        if g < CLICK:
+            u = (g - SWEEP0) / (CLICK - SWEEP0)
+            e = u * u * (3 - 2 * u) * .35 + u * .65                          # eases in, travels, eases into twelve
+            return 50.0 + 10.0 * e
+        t = g - CLICK                                                         # the click: a little overshoot, settling
+        return 60.0 + .45 * math.exp(-t / 2.5) * math.sin(t * 1.3)
+    if BALL:
+        G = list(range(-110, 249)) + [249, 250] + list(range(251, 470)) + [1000]
+    else:
+        G = list(range(-110, 5))
+    G = sorted(set(G))
+    frames = [g + OFF for g in G]
+    mv = [2 * math.pi * minutes(g) / 60 for g in G]
+    hv = [2 * math.pi * (11 + minutes(g) / 60) / 12 for g in G]
     bake(minute, 'rotation_euler', frames, mv, 1)
     bake(hour, 'rotation_euler', frames, hv, 1)
 
@@ -1007,6 +1023,17 @@ def gate_mat(m, cat, floor=0.0, soft=.7):
     L(m, M(m, 'MULTIPLY', gt, base), sock)
     ksock(fr.outputs[0], FRONTS[cat])
 
+TREE_DIM, SMALL_DIM = .55, .7
+def dim_mat(m, keys):
+    """Scale a light's glow (after its lights-out gate) by a keyed 'Dim' value."""
+    nt = m.node_tree
+    if 'Emission' in nt.nodes and nt.nodes['Emission'].type == 'EMISSION': sock = nt.nodes['Emission'].inputs['Strength']
+    else: sock = P(m).inputs['Emission Strength']
+    src = sock.links[0].from_socket
+    v = N(m, 'ShaderNodeValue'); v.name = 'Dim'; v.outputs[0].default_value = 1.0
+    L(m, M(m, 'MULTIPLY', src, v.outputs[0]), sock)
+    ksock(v.outputs[0], keys)
+
 def copy_mats(objs, cat):
     cache = {}
     for o in objs:
@@ -1077,6 +1104,11 @@ def lights_out():
     for m in great: gate_mat(m, 'great')
     for m in small_a: gate_mat(m, 'small_a')
     for m in small_b: gate_mat(m, 'small_b')
+    # the trees' fairy lights sit behind the instruments: as we come down the aisle they settle a little lower, so the
+    # instruments stand out against them (frame 1 unchanged; the stars stay bright)
+    for ms, k in ((great, TREE_DIM), (small_a + small_b, SMALL_DIM)):
+        for m in ms:
+            if not m.name.startswith(MAT['star'].name): dim_mat(m, [(1, 1.0), (120, k)])
     for m in wreath: gate_mat(m, 'wreath')
     for m in (MAT['bulb'], MAT['bulb_gold'], MAT['star'], MAT['candle_flame'], MAT['flame']): gate_mat(m, 'hall')
     gate_mat(MAT['ember'], 'hall', floor=.18)
@@ -1270,15 +1302,16 @@ def camera_path(cam, flame_center):
     L0 = Vector(CAM_END[0]); pitch = math.radians(CAM_END[1])
     T0 = L0 + Vector((0, 10, 10 * math.tan(pitch)))
     V = Vector
-    locs = [(1, L0, True), (270, V((0, 10.4, 2.85))), (330, V((-.45, 16.3, 4.1))), (365, V((-1.5, 20.4, 10.4))),
-            (393, V((-1.1, 23.35, 16.9)), True), (440, V((-1.0, 23.4, 17.0)), True), (482, V((-1.5, 21.5, 14.6))),
+    # we reach the clock at 363 (30 frames sooner than at first) so the minute hand's climb to twelve is seen whole
+    locs = [(1, L0, True), (240, V((0, 10.4, 2.85))), (300, V((-.45, 16.3, 4.1))), (335, V((-1.5, 20.4, 10.4))),
+            (363, V((-1.1, 23.35, 16.9)), True), (440, V((-.95, 23.55, 17.1)), True), (482, V((-1.5, 21.5, 14.6))),
             (535, V((-.6, 16.0, 10.0))), (600, V((0, 10.3, 6.7))), (650, V((0, 9.7, 6.45))), (694, V((0, 9.5, 6.4)), True),
             (714, V((0, 13.4, 7.4))), (760, V((0, 14.4, 7.9))), (858, V((-.3, 18.3, 11.9))), (CHASE, V((-.45, 18.7, 11.85))), (890, V((-1.25, 20.9, 11.4))),
             (905, V((-1.05, 23.1, 11.25))), (918, V((-.35, 25.5, 11.15))), (932, V((0, 29.6, 11.9))), (960, V((0, 40.5, 15.4)))]
-    tgts = [(1, T0, True), (270, V((0, 21.0, 4.9))), (330, V((0, 21.0, 5.4))), (365, V((0, 22.8, 12.6))),
-            (393, CLOCK, True), (440, CLOCK + V((0, 0, -.1)), True), (482, V((0, 26, 13.5))), (535, V((0, 25, 9.5))),
+    tgts = [(1, T0, True), (240, V((0, 21.0, 4.9))), (300, V((0, 21.0, 5.4))), (335, V((0, 22.8, 12.6))),
+            (363, CLOCK, True), (440, CLOCK + V((0, 0, -.1)), True), (482, V((0, 26, 13.5))), (535, V((0, 25, 9.5))),
             (600, V((0, 24.5, 8.2))), (650, V((0, 24.5, 8.4))), (694, V((0, 24.5, 8.4)), True), (714, V((0, 24.5, 9.0))), (760, V((0, 23.4, 11.4)))]
-    lens = [(1, 20.0, True), (270, 22.0), (365, 21.0), (393, 22.0, True), (440, 22.0, True), (650, 20.0), (694, 20.0, True), (716, 24.0), (760, 23.0),
+    lens = [(1, 20.0, True), (240, 22.0), (335, 21.0), (363, 22.0, True), (440, 22.0, True), (650, 20.0), (694, 20.0, True), (716, 24.0), (760, 23.0),
             (858, 28.0), (CHASE, 27.0), (905, 22.0), (960, 20.0)]
     frames = list(range(1, END + 1))
     rots, ls, lv = [], [], []

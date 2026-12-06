@@ -18,6 +18,23 @@ export const LINES = {
   'name-hearthwell': 'Hearthwell!',
   'name-duskthorn': 'Duskthorn!',
   feast: 'Welcome to your house. Now, take your seat, and let the feast begin!',
+
+  // ---- the Longest Night: thawed out of the ice in the dark hall (finale.js, longnight)
+  'ln-thanks': 'Ah… warmth. Thank you. I was beginning to think I would stand in that ice until spring.',
+  'ln-storm': 'At the twelfth stroke the storm broke in, tore the Lantern’s flame into four, one for each house, and flung them out into the night.',
+  'ln-night': 'Until all four burn together again, this night will not end. No dawn will come. Only the dark, and the cold, growing deeper.',
+  'ln-flame': 'There is one hope. Deep in the frozen passages beneath the castle burns the Eternal Flame. Only it can call the four flames home and light the Lantern again.',
+  'ln-send': 'The way down is dark, and the storm has set guards in it. Go carefully, and go with my blessing.',
+  'ln-luck': 'And you carry the Goldenhour Elixir, I see. Good. Tonight, luck will walk beside you.',
+
+  // ---- dawn: the flames come home, and the graduation (finale.js, dawn)
+  'dawn-home': 'Look! They are coming home!',
+  'dawn-over': 'The Longest Night is over, and the morning has come at last. Because of you.',
+  'dawn-bravery': 'For bravery, going down alone into the dark: fifty points.',
+  'dawn-courage': 'For courage, standing your ground against the storm’s own knights: fifty points.',
+  'dawn-skill': 'And for skill, with a wand that would make every professor in this school proud: fifty points more.',
+  'dawn-graduate': 'And so, by the light of the Lantern of Four Flames, I declare you, officially, a graduate of Emberwyck Academy.',
+  'dawn-end': 'Now, the hall is warm, the music is playing, and I am told there is breakfast. Well done.',
 };
 
 // A line for ctx.say: one key, or several keys read one after another as one line.

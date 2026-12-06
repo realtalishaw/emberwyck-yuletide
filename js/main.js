@@ -15,8 +15,9 @@ import { scenes as extra } from './scenes-extra.js';
 import { scenes as live } from './versus.js';
 import { scenes as grounds } from './grounds.js';
 import { scenes as finale } from './finale.js';
+import { scenes as mazeScenes } from './maze.js';
 
-const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale };
+const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale, ...mazeScenes };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 
@@ -27,7 +28,8 @@ async function go(name, p = {}) {
   await new Promise(r => setTimeout(r, 360));
   fx.stroke = null; fx.parts.length = 0; fx.showCursor = true;
   document.body.classList.remove('is-dark');
-  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus'].includes(name);
+  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'dawn'].includes(name);
+  $('#btn-leave').textContent = ['longnight', 'maze', 'dawn'].includes(name) ? 'Leave for now' : 'Leave class';
   ctx = makeCtx(go);
   document.body.dataset.scene = name;
   fade.classList.remove('on');

@@ -1,5 +1,5 @@
-// The sound effects are synthesised here, with no audio files. The music and the spoken lines are files
-// (media/*.mp3) played by the scenes; 'sound' turns all of it on or off together.
+// The sound effects are synthesised here, all but a few recorded ones ('recorded', below). The music and the
+// spoken lines are files (media/*.mp3) played by the scenes; 'sound' turns all of it on or off together.
 let ac = null, master = null;
 const VOL = .55, KEY = 'emberwyck.sound';
 
@@ -54,6 +54,33 @@ function noise(dur = .4, { vol = .12, from = 800, to = 3000, q = 1, at = 0, type
     s.connect(f); f.connect(g); out(a, g, pan); s.start(t);
   } catch { /* audio not available */ }
 }
+
+// A few sound effects are recordings (media/*.mp3): fetched and decoded once, then played through the same
+// switch and level as the synthesised ones, as many at once as wanted.
+const clips = new Map();
+export const recorded = {
+  load(url) {
+    if (!clips.has(url)) {
+      const c = { buf: null };
+      c.ready = fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+        .then(b => audio().decodeAudioData(b)).then(buf => { c.buf = buf; return true; }).catch(() => false);
+      clips.set(url, c);
+    }
+    return clips.get(url).ready;
+  },
+  // play it now, from 'from' seconds in, for 'dur' seconds (then a short fade), or to its end; false if not loaded
+  play(url, { vol = 1, pan = 0, from = 0, dur = 0, fade = .4 } = {}) {
+    const c = clips.get(url);
+    if (!c || !c.buf) return false;
+    try {
+      const a = audio(), t = a.currentTime, s = a.createBufferSource(), g = a.createGain();
+      s.buffer = c.buf; g.gain.setValueAtTime(vol, t);
+      s.connect(g); out(a, g, pan); s.start(t, from);
+      if (dur) { g.gain.setValueAtTime(vol, t + dur); g.gain.exponentialRampToValueAtTime(.0001, t + dur + fade); s.stop(t + dur + fade + .02); }
+      return true;
+    } catch { return false; }
+  },
+};
 
 export const sfx = {
   unlock() { audio(); },
@@ -114,10 +141,11 @@ export const sfx = {
     for (let i = 0; i < n; i++) noise(.14, { vol: .035, from: 900, to: 220, q: .6, type: 'lowpass', at: i * .05 + Math.random() * .04, pan: Math.random() * 1.6 - .8 });
   },
   // the great window bursts in: a boom, glass and ice shattering everywhere, and a roar of wind
-  burst() {
+  // (glass = false leaves the shattering out, for when a recording of it plays over the top)
+  burst(glass = true) {
     noise(1.2, { vol: .32, from: 260, to: 35, q: .5, type: 'lowpass' });
     tone(70, .9, { vol: .14, to: 30 });
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; glass && i < 46; i++) {
       const at = Math.pow(Math.random(), 1.8) * 1.6, p = Math.random() * 2 - 1;
       noise(.03 + Math.random() * .08, { vol: .09 * (1 - at / 2), from: 4000 + Math.random() * 4000, to: 2500, q: 2.2, at, pan: p });
       if (Math.random() < .4) tone(2600 + Math.random() * 3000, .18, { vol: .02, at, pan: p });

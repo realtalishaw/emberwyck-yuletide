@@ -50,6 +50,13 @@ function places(d) {
   const missing = CORE.filter(([id]) => !d.done[id]).map(([, n]) => n);
   const list = missing.length > 1 ? missing.slice(0, -1).join(', ') + ' and ' + missing.at(-1) : missing[0];
   const live = d.club || {};
+  // the finale goes on where it was left: the ball's films, the dark hall, the frozen passages, the dawn
+  const fin = d.finale && typeof d.finale === 'object' ? d.finale : {};
+  const ball = !d.done.ball ? { go: 'yuleball', btn: 'Go to the ball' }
+    : fin.done ? { go: 'dawn', params: { scoreOnly: true }, btn: 'See your graduation', stat: 'Graduated · the night is over' }
+    : fin.maze ? { go: 'dawn', btn: 'Back to the hall', stat: 'The flames are home: the dawn is waiting' }
+    : fin.hall ? { go: 'maze', btn: 'Down to the passages', stat: 'The frozen passages wait beneath the castle' }
+    : { go: 'longnight', btn: 'Back to the hall', stat: 'The hall lies dark, and the Headmaster needs you' };
   return [
     { id: 'charms', where: 'The Charms Tower', title: 'Charms', prof: 'Professor Quillby', desc: 'Your first lesson. Learn five charms by the shape your wand draws and the word you say: light, lift, untangle, warm and thaw.', open: true, core: true },
     { id: 'potions', where: 'The Dungeons', title: 'Potions', prof: 'Professor Nettlewort', desc: 'Down by the loch, brew three winter potions, then keep them in your satchel for the duels to come.', open: d.done.charms, core: true, lock: 'Finish Charms to open it.' },
@@ -62,7 +69,7 @@ function places(d) {
     { id: 'versus', where: 'The Duelling Hall', title: 'Live Duel', prof: 'Open to all', desc: 'Duel another player, live, from wherever they are. Share a room code and bow.', open: true, live: true, stat: live.live ? `${live.liveWins} won of ${live.live}` : null },
     { id: 'duelclub', where: 'The Courtyard', title: 'Duelling Club', prof: 'After lessons', desc: 'Practise duelling against a partner you choose, as often as you like.', open: d.done.dada, lock: 'Finish Defence to open it.', stat: live.duels ? `${live.wins} won of ${live.duels}` : null },
     { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'See which house is winning the cup, live.', open: true, cup: true },
-    { id: 'hall', where: 'The Great Hall', go: 'yuleball', done: 'ball', title: 'The Yuletide Ball', prof: 'The last night of term', desc: 'The hall is dressed for the ball, the great tree is lit and the instruments play themselves. Finish every class and you are invited, to the longest night of the year.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.`, stat: d.done.ball ? 'The four flames are still out there' : null },
+    { id: 'hall', where: 'The Great Hall', ...ball, done: 'ball', title: 'The Yuletide Ball', prof: 'The last night of term', desc: 'The hall is dressed for the ball, the great tree is lit and the instruments play themselves. Finish every class and you are invited, to the longest night of the year.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.` },
     { id: 'gate', where: 'The Gatehouse', go: 'pass', title: 'Records Office', prof: 'Student passes', desc: 'Make a student pass: eight letters that pick up your game on another computer.', open: true, stat: d.pass ? 'You have a pass' : null },
   ];
 }
@@ -149,7 +156,7 @@ async function hub(ctx) {
     const passed = d.done[p.done || p.id] || (d.grades[p.id] || 0) > 0;
     const grade = d.grades[p.id] || 0;
     const status = p.stat || (!p.open ? 'Locked' : passed ? `Passed · ${gradeOf(grade || 60)}` : p === next ? (p.id === 'hall' ? 'You are invited' : 'Your next lesson') : p.core || p.adv ? 'Open' : '');
-    const go = () => { sfx.click(); ctx.go(p.go || p.id); };
+    const go = () => { sfx.click(); ctx.go(p.go || p.id, p.params); };
     card = el('div', { class: 'place-card' + (p.open ? '' : ' locked'), role: 'dialog', 'aria-label': p.title, onclick: e => e.stopPropagation() },
       el('button', { class: 'pc-x', 'aria-label': 'Close', 'data-wand': true, text: '×', onclick: close }),
       el('div', { class: 'pc-top' },
@@ -158,7 +165,7 @@ async function hub(ctx) {
       el('p', { class: 'pc-desc', text: p.desc }),
       status ? el('p', { class: 'pc-status' + (passed ? ' passed' : '') + (p.open ? '' : ' locked'), text: status }) : null,
       p.open
-        ? el('button', { class: 'btn pc-go', 'data-wand': true, text: p.id === 'gate' ? 'Go in' : p.go === 'yuleball' ? (d.done.ball ? 'Back to the ball' : 'Go to the ball') : p.cup ? 'Open the trophy room' : passed && (p.core || p.adv) ? 'Take it again' : 'Go in', onclick: go })
+        ? el('button', { class: 'btn pc-go', 'data-wand': true, text: p.id === 'gate' ? 'Go in' : p.btn ? p.btn : p.cup ? 'Open the trophy room' : passed && (p.core || p.adv) ? 'Take it again' : 'Go in', onclick: go })
         : el('p', { class: 'pc-locknote', html: `${LOCK}<span>${esc(p.lock || 'Not open yet.')}</span>` }));
     stage.append(card);
     cardFor = p; b.classList.add('chosen');

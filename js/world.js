@@ -6,6 +6,8 @@ import { dress } from './winter.js';
 import { buildCastle } from './castle3d.js';
 import { charmsRoom } from './plate.js';
 import { potionsRoom } from './potions-plate.js';
+import { duelHall, DUMMY_POSES } from './duelhall-plate.js';
+import { maze } from './maze-stage.js';
 
 const canvas = document.getElementById('world');
 let renderer = null;
@@ -565,76 +567,203 @@ function dungeon({ ingredients = [] } = {}) {
 }
 
 // ====================================================================
-// Duelling hall
+// Duelling hall: rendered in Blender (duelhall-plate.js lays the picture, its fire and the wand's light behind the 3D),
+// so this stage draws only what moves: the practice dummy (cut-outs rendered from this very camera, stood on planes
+// that face it, swapped between poses and rocked on the dummy's spring), the wand in its fist, the spells, the shield,
+// the stagger stars and the falling stone. If the pictures cannot be had, the old room built here from simple shapes
+// is shown instead, with the wand floating alone (st.plated is false).
 // ====================================================================
+const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function hall() {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b0810); scene.fog = new THREE.Fog(0x0b0810, 12, 36);
   const camera = new THREE.PerspectiveCamera(60, 1, .05, 90);
   const camBase = V(0, 1.6, .6);
   camera.position.copy(camBase); camera.lookAt(0, 1.6, -10); scene.add(camera);
-  scene.add(new THREE.HemisphereLight(0x9d93d6, 0x2a1a14, 1.15));
-  room(scene, { w: 9, h: 7.5, d: 24, zc: -9, wall: [80, 72, 84], floor: stoneTex(4, 10, [62, 58, 66]) });
-  add(scene, new THREE.PlaneGeometry(2.6, 22), std(0xffffff, { map: carpetTex(), roughness: .95 }), [0, .012, -9], [-Math.PI / 2, 0, 0]);
+  const plate = renderer ? duelHall() : null;
+  const live = new WeakSet([camera]);                     // what is drawn over the picture; everything else is the old room
+  const keep = o => { live.add(o); return o; };
 
+  // ---------- the old room (shown only if the pictures are missing) ----------
+  const old = new THREE.Group(); scene.add(old);
+  old.add(new THREE.HemisphereLight(0x9d93d6, 0x2a1a14, 1.15));
+  room(old, { w: 9, h: 7.5, d: 24, zc: -9, wall: [80, 72, 84], floor: stoneTex(4, 10, [62, 58, 66]) });
+  add(old, new THREE.PlaneGeometry(2.6, 22), std(0xffffff, { map: carpetTex(), roughness: .95 }), [0, .012, -9], [-Math.PI / 2, 0, 0]);
   const torches = [];
   const pillarM = std(0xffffff, { map: stoneTex(1, 4, [96, 88, 100]) });
   for (const z of [-2, -6.5, -11, -15.5]) for (const x of [-3.95, 3.95]) {
-    add(scene, new THREE.BoxGeometry(.75, 7.5, .75), pillarM, [x, 3.75, z]);
-    const f = glow(0xffa652, .9); f.position.set(x - Math.sign(x) * .55, 3.0, z); scene.add(f); torches.push(f);
-    add(scene, new THREE.PlaneGeometry(1.1, 3.4), std(z % 2 ? 0x5a1119 : 0x24305e, { roughness: .9, side: THREE.DoubleSide }), [x - Math.sign(x) * .02, 4.6, z + 2.2], [0, Math.sign(x) * -Math.PI / 2, 0]);
+    add(old, new THREE.BoxGeometry(.75, 7.5, .75), pillarM, [x, 3.75, z]);
+    const f = glow(0xffa652, .9); f.position.set(x - Math.sign(x) * .55, 3.0, z); old.add(f); torches.push(f);
+    add(old, new THREE.PlaneGeometry(1.1, 3.4), std(z % 2 ? 0x5a1119 : 0x24305e, { roughness: .9, side: THREE.DoubleSide }), [x - Math.sign(x) * .02, 4.6, z + 2.2], [0, Math.sign(x) * -Math.PI / 2, 0]);
   }
-  for (const p of [[-3, 3.2, -4], [3, 3.2, -9], [-3, 3.2, -14]]) { const l = new THREE.PointLight(0xffa860, 34, 17); l.position.set(p[0], p[1], p[2]); scene.add(l); }
-  // rose window at the far end
-  add(scene, new THREE.CircleGeometry(2.3, 40), new THREE.MeshBasicMaterial({ color: 0x8fa2ee }), [0, 4.6, -20.95]);
-  add(scene, new THREE.RingGeometry(2.3, 2.55, 40), std(0x17131a), [0, 4.6, -20.9]);
-  for (let i = 0; i < 6; i++) add(scene, new THREE.BoxGeometry(4.7, .09, .05), std(0x17131a), [0, 4.6, -20.9], [0, 0, i * Math.PI / 6]);
-  const moon = new THREE.DirectionalLight(0x9fb0ff, 1.0); moon.position.set(0, 6, -20); scene.add(moon);
+  for (const p of [[-3, 3.2, -4], [3, 3.2, -9], [-3, 3.2, -14]]) { const l = new THREE.PointLight(0xffa860, 34, 17); l.position.set(p[0], p[1], p[2]); old.add(l); }
+  add(old, new THREE.CircleGeometry(2.3, 40), new THREE.MeshBasicMaterial({ color: 0x8fa2ee }), [0, 4.6, -20.95]);
+  add(old, new THREE.RingGeometry(2.3, 2.55, 40), std(0x17131a), [0, 4.6, -20.9]);
+  for (let i = 0; i < 6; i++) add(old, new THREE.BoxGeometry(4.7, .09, .05), std(0x17131a), [0, 4.6, -20.9], [0, 0, i * Math.PI / 6]);
+  const moon = new THREE.DirectionalLight(0x9fb0ff, 1.0); moon.position.set(0, 6, -20); old.add(moon);
 
-  // the opponent: just a wand, floating
+  // ---------- light for the live things over the picture: the braziers either side, the moon from the far window ----------
+  const lit = keep(new THREE.Group()); scene.add(lit); lit.visible = false;
+  lit.add(new THREE.HemisphereLight(0x8fa0d8, 0x2a1a10, .7));
+  const keyL = new THREE.DirectionalLight(0xffa860, 1.3); keyL.position.set(-3, 2.5, -2); lit.add(keyL);
+  const keyR = new THREE.DirectionalLight(0xffa860, 1.1); keyR.position.set(3, 2.5, -2); lit.add(keyR);
+  const rimM = new THREE.DirectionalLight(0x9db6ff, 1.6); rimM.position.set(0, 6, -20); lit.add(rimM);
+
+  // ---------- the opponent's wand (held by the dummy, or floating alone in the old room) ----------
   const base = V(0, 1.7, -4.3);
-  const group = new THREE.Group(); group.position.copy(base); scene.add(group);
+  const group = keep(new THREE.Group()); group.position.copy(base); scene.add(group);
+  const hold = new THREE.Group(); group.add(hold);        // the wand's own frame: moved so the wand sits in the dummy's fist
   const len = 1.25;
-  const wandMesh = makeWandMesh(len, 0xd9cfbd, 0xffffff, 1.9); wandMesh.position.z = len / 2; group.add(wandMesh);
-  const halo = glow(0x8a6aff, 2.4, .32); group.add(halo);                 // so the wand reads against the dark hall
-  const oppLight = new THREE.PointLight(0xcfc0ff, 5, 5); oppLight.position.set(0, .3, 1); group.add(oppLight);
+  const wandMesh = makeWandMesh(len, 0xd9cfbd, 0xffffff, 1.9); wandMesh.position.z = len / 2; hold.add(wandMesh);
+  const halo = glow(0x8a6aff, 2.4, .32); hold.add(halo);                  // so the wand reads against the dark hall
+  const oppLight = new THREE.PointLight(0xcfc0ff, 5, 5); oppLight.position.set(0, .3, 1); hold.add(oppLight);
   group.rotation.x = Math.PI * .62;
-  const tip = new THREE.Object3D(); tip.position.set(0, 0, -len / 2); group.add(tip);
+  const tip = new THREE.Object3D(); tip.position.set(0, 0, -len / 2); hold.add(tip);
   const aura = glow(0xff4a5a, .01); tip.add(aura);
   const auraLight = new THREE.PointLight(0xff4a5a, 0, 7); tip.add(auraLight);
-  const shield = add(scene, new THREE.SphereGeometry(1.0, 24, 16), new THREE.MeshBasicMaterial({ color: 0x6fb8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, wireframe: true }), [base.x, base.y, base.z]);
-  const stars = new THREE.Group(); scene.add(stars);
+  const shield = keep(add(scene, new THREE.SphereGeometry(1.0, 24, 16), new THREE.MeshBasicMaterial({ color: 0x6fb8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, wireframe: true }), [base.x, base.y, base.z]));
+  const stars = keep(new THREE.Group()); scene.add(stars);
   for (let i = 0; i < 5; i++) { const s = glow(0xfff0a0, .22); s.position.set(Math.cos(i * 1.257) * .55, 0, Math.sin(i * 1.257) * .55); stars.add(s); }
   stars.visible = false;
-  const rock = add(scene, new THREE.IcosahedronGeometry(.75, 1), std(0x7a7078, { flatShading: true, roughness: 1 }), [0, 5.2, -2.6]);
+  const rock = keep(add(scene, new THREE.IcosahedronGeometry(.75, 1), std(0x7a7078, { flatShading: true, roughness: 1 }), [0, 5.2, -2.6]));
   rock.visible = false;
 
+  // ---------- the dummy: one plane per pose, all hung from a pivot at the foot of its spring ----------
+  const pivot = keep(new THREE.Group()); scene.add(pivot); pivot.visible = false;
+  const D = { poses: {}, w: { idle: 1, windup: 0, stagger: 0 }, target: 'idle', lean: 0, frozen: false, ice: 0, wrack: 0, hand: V(0, 0, 0), chest: V(0, 0, 0), head: V(0, 0, 0), rest: V(0, 0, 0) };
+  function buildDummy(N) {
+    const d = N.dummy, depth = d.depth, tv = Math.tan(Math.PI / 6), th = tv * 16 / 9;
+    const X = u => (u - .5) * 2 * th * depth, Y = v => camBase.y - (v - .5) * 2 * tv * depth, Z = camBase.z - depth;
+    const [ru, rv] = d.root;
+    pivot.position.set(X(ru), Y(rv), Z);
+    const local = (u, v) => V(X(u) - X(ru), Y(v) - Y(rv), 0);
+    for (const p of DUMMY_POSES) {
+      const P = d.poses[p], [x0, y0, x1, y1] = P.crop;
+      const tex = new THREE.Texture(plate.poses[p]); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+      const w = X(x1 / 1920) - X(x0 / 1920), h = Y(y0 / 1080) - Y(y1 / 1080);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 });
+      const geo = new THREE.PlaneGeometry(w, h);
+      const m = new THREE.Mesh(geo, mat);
+      m.position.copy(local((x0 + x1) / 3840, (y0 + y1) / 2160)); m.renderOrder = -2; pivot.add(m);
+      // frost: the same cut-out again, added on top in pale blue when the dummy is frozen
+      const frost = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0, color: 0x9fe6ff, blending: THREE.AdditiveBlending }));
+      frost.position.copy(m.position); frost.renderOrder = -1; pivot.add(frost);
+      D.poses[p] = { mesh: m, frost, hand: local(...P.hand), head: local(...P.head) };
+    }
+    D.chest.copy(local(...d.chest)); D.head.copy(local(...d.head));
+    D.rest.copy(D.poses.idle.hand).add(pivot.position);   // the fist at rest, where the wand is held
+  }
+
+  // ---------- which room shows: the picture (with the live things over it), or the old one ----------
+  let mode = plate ? 'wait' : 'old', swept = false;
+  function show() {
+    for (const o of scene.children) if (!live.has(o)) o.visible = mode === 'old';
+    scene.background = mode === 'old' ? new THREE.Color(0x0b0810) : null;
+    scene.fog = mode === 'old' ? new THREE.Fog(0x0b0810, 12, 36) : null;
+    lit.visible = mode === 'plate'; pivot.visible = mode === 'plate';
+  }
+  const fit = (w = innerWidth, h = innerHeight) => {
+    if (mode !== 'plate') camera.fov = 60;
+    else { const k = Math.max(w / 1920, h / 1080); camera.fov = 2 * Math.atan(Math.tan(Math.PI / 6) * (h / k) / 1080) * 180 / Math.PI; }
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  };
+  show();
+  if (plate) plate.ready.then(ok => {
+    if (ok) {
+      buildDummy(plate.N);
+      // the wand as the dummy holds it: shorter, its butt in the fist, the wand's own light gentler
+      const s = .5;
+      wandMesh.scale.setScalar(s); wandMesh.position.z = .07; tip.position.set(0, 0, -(len * s - .07));
+      halo.position.copy(tip.position); halo.scale.setScalar(.7); halo.material.opacity = .22;
+      oppLight.intensity = 2.5;
+      base.copy(D.rest); group.position.copy(base);
+    }
+    mode = ok ? 'plate' : 'old'; show(); fit();
+  });
+
+  const q = new THREE.Quaternion(), v = V(0, 0, 0), hw = V(0, 0, 0);
   const st = {
-    scene, camera, shake: 0,
-    opp: { group, tip, aura, auraLight, shield, stars, base, auto: true, wandMesh },
+    scene, camera, shake: 0, room: plate,
+    get plated() { return mode === 'plate'; },
+    ready: plate ? plate.ready : Promise.resolve(false),
+    opp: { group, tip, aura, auraLight, shield, stars, base, auto: true, wandMesh, dummy: pivot },
     rock,
     tipWorld() { return tip.getWorldPosition(V(0, 0, 0)); },
     makeBolt(color, size = .7) {
-      const g = new THREE.Group();
+      const g = keep(new THREE.Group());
       g.add(glow(color, size)); g.add(glow(0xffffff, size * .35));
       const l = new THREE.PointLight(color, 10, 6); g.add(l);
       scene.add(g);
       return g;
     },
+    resize(w, h) { fit(w, h); plate?.place(); },
     update(dt, t) {
+      if (!swept) { swept = true; show(); }                // (the Yuletide dressing is added after the stage is built)
       torches.forEach((f, i) => f.scale.setScalar(.85 + Math.sin(t * 10 + i * 1.3) * .1));
-      if (st.opp.auto) {
+      const O = st.opp;
+      if (O.auto) {
         group.position.set(base.x + Math.sin(t * .7) * .25, base.y + Math.sin(t * 1.6) * .08, base.z);
         group.rotation.x = lerp(group.rotation.x, Math.PI * .62, .05);
         group.rotation.z = lerp(group.rotation.z, Math.sin(t * .9) * .12, .05);
         aura.scale.setScalar(lerp(aura.scale.x, .01, .1)); auraLight.intensity = 0;
         shield.material.opacity = lerp(shield.material.opacity, 0, .1); stars.visible = false; rock.visible = false;
       }
-      shield.position.copy(group.position); shield.rotation.y = t * .8;
-      stars.position.copy(group.position).add(V(0, .75, 0)); stars.rotation.y = t * 4;
+      const dy = group.position.y - base.y;
+      if (mode === 'plate') {
+        // the pose: what the duel says the opponent is doing (outside a duel, at rest)
+        const look = O.look || null, state = O.state || 'idle';
+        const ice = look === 'ice', wrack = look === 'wrack';
+        if (!ice) D.target = state === 'windup' ? 'windup' : state === 'stagger' || state === 'away' ? 'stagger' : 'idle';
+        const rate = ice ? 0 : Math.min(1, dt * 12);
+        let sum = 0;
+        for (const p of DUMMY_POSES) { D.w[p] += ((p === D.target ? 1 : 0) - D.w[p]) * rate; sum += D.w[p]; }
+        D.ice += ((ice ? 1 : 0) - D.ice) * Math.min(1, dt * 5); D.wrack += ((wrack ? 1 : 0) - D.wrack) * Math.min(1, dt * 6);
+        // rocking on its spring: with the wand's drift and wobble, harder when knocked back, a shudder under a curse; still when frozen
+        if (!ice) {
+          // (once the wand has been knocked out of its fist, its spinning no longer moves the dummy)
+          let lean = state === 'away' ? 0 : -(group.position.x - base.x) * .16 + clamp(group.rotation.z, -.7, .7) * .14;
+          if (D.target === 'stagger') lean += Math.sin(t * 5.2) * .035 - .07;
+          pivot.scale.y = 1 - D.w.stagger / Math.max(sum, .001) * .07;   // knocked back: foreshortened, as if tipped away on its spring
+          D.lean += (clamp(lean, -.2, .2) - D.lean) * Math.min(1, dt * 9);
+          pivot.rotation.z = D.lean + D.wrack * (Math.random() - .5) * .16;    // under Wrackthorn it shudders hard, frame by frame
+          pivot.position.x = base.x - D.poses.idle.hand.x + D.wrack * (Math.random() - .5) * .08;
+          pivot.position.y = base.y - D.poses.idle.hand.y + clamp(dy, -.1, .1) * .2;
+        }
+        const tint = new THREE.Color(1, 1, 1).lerp(new THREE.Color(.78, .9, 1), D.ice).lerp(new THREE.Color(1, .5, .46), D.wrack);
+        for (const p of DUMMY_POSES) {
+          const P = D.poses[p];
+          P.mesh.material.opacity = D.w[p] / Math.max(sum, .001) * Math.min(1, sum);
+          P.mesh.material.color.copy(tint);
+          P.frost.material.opacity = D.w[p] / Math.max(sum, .001) * D.ice * .45;
+        }
+        // the fist, wherever the poses put it, and the wand in it (unless it has been knocked out of it)
+        hw.set(0, 0, 0);
+        for (const p of DUMMY_POSES) hw.addScaledVector(D.poses[p].hand, D.w[p] / Math.max(sum, .001));
+        pivot.updateMatrixWorld(); hw.applyMatrix4(pivot.matrixWorld);
+        const loose = Math.max(smoothstep(.5, .9, Math.abs(dy)), state === 'away' ? smoothstep(.2, .6, dy) : 0);
+        v.copy(hw).lerp(group.position, loose).sub(group.position).applyQuaternion(q.copy(group.quaternion).invert());
+        hold.position.copy(v);
+        D.hand.copy(hw);
+        // the shield round its body, the stars over its head
+        shield.position.copy(D.chest).applyMatrix4(pivot.matrixWorld).add(V(0, .05, .2)); shield.scale.setScalar(1.15);
+        stars.position.copy(D.poses[D.target].head).applyMatrix4(pivot.matrixWorld).add(V(0, .35, 0));
+        // the wand's light on the piste: the spell's colour as it builds, or its own soft violet
+        const I = auraLight.intensity, k = clamp(I / 9, 0, 1);
+        plate.setAura(k > .03 ? aura.material.color : new THREE.Color(0xcfc0ff), (.14 + k * .8) * (1 - loose));
+        plate.update(dt);
+      } else {
+        shield.position.copy(group.position);
+        stars.position.copy(group.position).add(V(0, .75, 0));
+      }
+      shield.rotation.y = t * .8; stars.rotation.y = t * 4;
       st.shake = Math.max(0, st.shake - dt * 1.6);
-      camera.position.set(camBase.x + (Math.random() - .5) * st.shake * .12, camBase.y + (Math.random() - .5) * st.shake * .12, camBase.z);
+      const sx = (Math.random() - .5) * st.shake * .12, sy = (Math.random() - .5) * st.shake * .12;
+      camera.position.set(camBase.x + sx, camBase.y + sy, camBase.z);
+      if (mode === 'plate') {                              // the picture shakes as a point by the dummy would
+        const ppm = innerHeight / (2 * Math.tan(camera.fov * Math.PI / 360) * 5);
+        plate.shake(-sx * ppm, sy * ppm);
+      }
     },
+    dispose() { plate?.dispose(); },
   };
   return st;
 }
@@ -657,7 +786,7 @@ function makeRider(color, hat = 0x241a2e) {
 }
 
 const SKY_TURN = Math.PI / 2;   // turns the painted sky so its castle sits straight ahead, down -Z
-function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
+function pitch({ color = 0xb5332e, rival = 0x3a5bbd, stands = false } = {}) {
   const scene = new THREE.Scene();
   const SKY = 0x0b1736, HAZE = 0x243c72;                  // a clear, frosty night
   scene.background = new THREE.Color(SKY); scene.fog = new THREE.Fog(HAZE, 60, 230);
@@ -668,6 +797,9 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   // so pointing at a spot on the screen always means the same place in the lane.
   const aim = camera.clone(); aim.updateMatrixWorld();
   let roll = 0;
+  const view = { x: 0, y: 4, roll: 0, pitch: 0 };          // the first-person eyes, smoothed (see update)
+  const standP = V(0, 1.7, 2), standQ = new THREE.Quaternion(), baseP = V(), baseQ = new THREE.Quaternion(), tmpQ = new THREE.Quaternion();
+  { const o = new THREE.PerspectiveCamera(); o.position.copy(standP); o.lookAt(0, .2, -16); standQ.copy(o.quaternion); }   // a camera, which looks down its -Z
   const chaseQ = camera.quaternion.clone(), eye = V(), lookQ = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
   scene.add(new THREE.HemisphereLight(0xc9d8ff, 0x8ea2d2, 1.55));
   const sun = new THREE.DirectionalLight(0xe4ecff, 1.35); sun.position.set(18, 40, -12); scene.add(sun);   // moonlight
@@ -689,15 +821,51 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   for (const [x, hgt] of [[-19, 40], [0, 50], [17, 34], [28, 24]]) { add(castle, new THREE.CylinderGeometry(4, 4.4, hgt, 10), stone, [x, hgt / 2 + 4, 0]); add(castle, new THREE.ConeGeometry(5.2, 12, 10), std(0xdfe8f8, { roughness: 1 }), [x, hgt + 10, 0]); }
   for (const [x, y] of [[-19, 30], [-19, 18], [0, 40], [0, 26], [17, 26], [28, 18], [-8, 16], [8, 12], [-2, 9]]) { const w = glow(0xffc76a, 8, 1); w.material.fog = false; w.position.set(x, y, 7.6); castle.add(w); }   // lit windows
 
-  // things that go past: banner poles along both sides, and clouds
+  // things that go past: banner poles along both sides, and clouds. Plain shapes to begin with; the pole rendered
+  // in Blender (media/fly-pole.glb: base at the origin, crossbar out along +X) and each house's embroidered banner
+  // (media/fly-banner-<house>.webp, hung from the crossbar's rings and rippling in the wind) take over when they load.
   const movers = [];
   const SPAN = 240;
+  const banU = { uTime: { value: 0 } };
+  const poles = [];
   for (let i = 0; i < 8; i++) for (const side of [-1, 1]) {
-    const g = new THREE.Group();
-    add(g, new THREE.CylinderGeometry(.18, .26, 13, 8), std(0x8a6a48, { roughness: .9 }), [0, 6.5, 0]);
-    add(g, new THREE.PlaneGeometry(2.6, 4.2), std((i + (side > 0 ? 1 : 0)) % 2 ? color : rival, { roughness: .9, side: THREE.DoubleSide }), [-side * 1.4, 10.2, 0]);
-    add(g, new THREE.SphereGeometry(.34, 10, 8), std(0xe8c36a, { metalness: .5, roughness: .4 }), [0, 13.2, 0]);
-    g.position.set(side * 13.5, 0, -i * (SPAN / 8)); scene.add(g); movers.push(g);
+    const g = new THREE.Group(), made = new THREE.Group(); g.add(made);
+    const col = (i + (side > 0 ? 1 : 0)) % 2 ? color : rival;
+    add(made, new THREE.CylinderGeometry(.18, .26, 13, 8), std(0x8a6a48, { roughness: .9 }), [0, 6.5, 0]);
+    add(made, new THREE.PlaneGeometry(2.6, 4.2), std(col, { roughness: .9, side: THREE.DoubleSide }), [-side * 1.4, 10.2, 0]);
+    add(made, new THREE.SphereGeometry(.34, 10, 8), std(0xe8c36a, { metalness: .5, roughness: .4 }), [0, 13.2, 0]);
+    g.position.set(side * 13.5, 0, -i * (SPAN / 8)); scene.add(g); movers.push(g); poles.push({ g, made, side, col, phase: i * 1.3 + (side > 0 ? .7 : 0) });
+  }
+  {
+    const HOUSE_OF = { 0xe2553f: 'emberhart', 0x5b93f0: 'quillmoor', 0xe8b93e: 'hearthwell', 0xa56be0: 'duskthorn' };
+    const texL = new THREE.TextureLoader(), texs = {};
+    const tex = (f, srgb) => texs[f] || (texs[f] = texL.loadAsync('media/' + f).then(t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }));
+    // the cloth hangs from its top edge, so it swings more the further down it goes; a travelling wave along it
+    const cloth = (map, normalMap, phase) => {
+      const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: .78, side: THREE.DoubleSide, alphaTest: .5 });
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uTime = banU.uTime;
+        sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          float hang = 1.0 - uv.y;
+          float wave = sin(uv.x * 5.0 - uTime * 3.1 + ${phase.toFixed(2)} + hang * 2.0) * .16 + sin(uv.x * 11.0 - uTime * 5.3 + hang * 3.0) * .05;
+          transformed.z += wave * (.25 + hang * .9);
+          transformed.x += sin(uTime * 1.7 + ${phase.toFixed(2)}) * .08 * hang;`);
+      };
+      return m;
+    };
+    import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync('media/fly-pole.glb')).then(async gl => {
+      const normal = await tex('fly-banner-normal.webp', false).catch(() => null);
+      const geo = new THREE.PlaneGeometry(2.6, 4.2, 10, 16);
+      for (const P of poles) {
+        const house = HOUSE_OF[P.col] || 'neutral';
+        const map = await tex(`fly-banner-${house}.webp`, true).catch(() => null);
+        P.g.remove(P.made);
+        const pole = gl.scene.clone(); if (P.side > 0) pole.rotation.y = Math.PI;   // the crossbar reaches in over the pitch
+        const flag = new THREE.Mesh(geo, map ? cloth(map, normal, P.phase) : std(P.col, { roughness: .9, side: THREE.DoubleSide }));
+        flag.position.set(1.5, 12.05 - 2.1, 0); pole.add(flag);
+        P.g.add(pole);
+      }
+    }).catch(() => {});
   }
   // snow-laden pines behind the poles (shapes for now; pictures rendered in Blender replace them when they load)
   const pines = [];
@@ -706,7 +874,32 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
     const g = new THREE.Group(), hgt = rand(7, 13);
     add(g, new THREE.CylinderGeometry(.3, .4, hgt * .2, 6), std(0x4a3320, { roughness: 1 }), [0, hgt * .1, 0]);
     for (let k = 0; k < 4; k++) { const r = hgt * .3 * (1 - k * .2), y = hgt * (.28 + k * .2); add(g, new THREE.ConeGeometry(r, hgt * .36, 8), pineM[0], [0, y, 0]); add(g, new THREE.ConeGeometry(r * .7, hgt * .2, 8), pineM[1], [0, y + hgt * .1, 0]); }
-    g.position.set(side * rand(20, 34), 0, -i * (SPAN / 12) - rand(0, 12)); scene.add(g); movers.push(g); pines.push([g, hgt]);
+    g.position.set(side * rand(20, stands ? 27 : 34), 0, -i * (SPAN / 12) - rand(0, 12)); scene.add(g); movers.push(g); pines.push([g, hgt]);
+  }
+  // for a match: stands down both sides, yours on the left and theirs on the right, each under a striped canopy,
+  // lanterns along the rail and a crowd that jumps up when its side scores (st.cheer)
+  const crowds = { left: [], right: [] };
+  if (stands) for (const side of [-1, 1]) {
+    const col = side < 0 ? color : rival, tint = new THREE.Color(col);
+    const wood = std(0x3a2618, { roughness: .85 }), skirt = std(col, { roughness: .8, emissive: col, emissiveIntensity: .12 });
+    const stripes = canvasTex(64, 8, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#f3ead6' : tint.getStyle(); g.fillRect(i * w / 8, 0, w / 8, h); } }, 4, 1);
+    for (let k = 0; k < 4; k++) {
+      const seg = new THREE.Group(), LEN = 24;
+      for (let r = 0; r < 3; r++) add(seg, new THREE.BoxGeometry(2.2, 1.6 + r * 1.5, LEN), wood, [side * (r * 2.2), (1.6 + r * 1.5) / 2, 0]);
+      add(seg, new THREE.PlaneGeometry(LEN, 1.5), skirt, [-side * 1.12, .8, 0], [0, side * Math.PI / 2, 0]);
+      add(seg, new THREE.PlaneGeometry(LEN, 4.2), new THREE.MeshStandardMaterial({ map: stripes, roughness: .9, side: THREE.DoubleSide }), [side * 2.8, 7.6, 0], [-Math.PI / 2 + .35 * -side, side * Math.PI / 2, 0]).rotation.order = 'YXZ';
+      for (let j = 0; j < 9; j++) { const l = glow(0xffd08a, 1.3, .85); l.position.set(-side * 1.1, 1.75, -LEN / 2 + 1.5 + j * 2.6); seg.add(l); }
+      // the crowd: little figures in the house's colour, in rows on the tiers
+      const N = 3 * 18, body = new THREE.CapsuleGeometry(.22, .45, 3, 8), crowd = new THREE.InstancedMesh(body, std(0xffffff, { roughness: .9 }), N), m4 = new THREE.Matrix4(), c = new THREE.Color();
+      const seats = [];
+      for (let r = 0; r < 3; r++) for (let j = 0; j < 18; j++) {
+        const p = V(side * (r * 2.2) + rand(-.3, .3), 1.6 + r * 1.5 + .45, -LEN / 2 + .8 + j * 1.3 + rand(-.2, .2));
+        seats.push(p); m4.makeTranslation(p.x, p.y, p.z); crowd.setMatrixAt(seats.length - 1, m4);
+        crowd.setColorAt(seats.length - 1, Math.random() < .7 ? c.copy(tint).offsetHSL(0, 0, rand(-.08, .12)) : c.setHSL(.08, .2, rand(.55, .8)));
+      }
+      seg.add(crowd); crowds[side < 0 ? 'left' : 'right'].push({ crowd, seats, jump: 0 });
+      seg.position.set(side * 31, 0, -k * (SPAN / 4) - 10); scene.add(seg); movers.push(seg);
+    }
   }
   const clouds = [];
   for (let i = 0; i < 10; i++) {
@@ -716,13 +909,56 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
 
   // the painted sky: a night panorama all the way round (castle, mountains, aurora), rendered in Blender
   const loader = new THREE.TextureLoader();
-  loader.load('media/fly-sky.webp', tex => {
+  // The northern lights move: they are drawn in the sky's own shader, over the painted panorama, as slow curtains
+  // that ripple and drift. The panorama without lights (fly-sky-clear) is used when it is there; over the older
+  // one, which has lights painted in, these are kept fainter. They show only where the picture is open sky, so
+  // they never lie over a mountain.
+  const skyU = { map: { value: null }, uTime: { value: 0 }, uStrength: { value: 1 } };
+  const skyM = new THREE.ShaderMaterial({
+    uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D map; uniform float uTime, uStrength; varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; } return v; }
+      // one curtain: its lower hem snakes along the sky; bright at the hem, fading upward, combed into rays
+      float curtain(float x, float e, float t, float seed, float hem) {
+        float edge = hem + 0.09 * fbm(vec2(x * 1.3 + t * 0.6 + seed, seed)) + 0.035 * sin(x * 4.0 + t * 1.7 + seed);
+        float d = e - edge;
+        float body = smoothstep(0.0, 0.025, d) * exp(-d * 5.5);
+        float rays = fbm(vec2(x * 22.0 + t * 2.0 + seed, e * 2.2 - t * 0.8));
+        rays = 0.25 + 1.6 * rays * rays;
+        float pulse = 0.65 + 0.35 * sin(x * 9.0 - t * 2.3 + seed * 3.0 + fbm(vec2(x * 3.0, t * 0.5)) * 5.0);
+        return body * rays * pulse;
+      }
+      void main() {
+        vec2 uv = vec2(1.0 - vUv.x, vUv.y);                  // the picture, the right way round (see SKY_TURN)
+        vec4 base = texture2D(map, uv);
+        float e = (vUv.y - 0.5) * 3.14159;                   // elevation, radians
+        float lum = dot(base.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float open = 1.0 - smoothstep(0.05, 0.22, lum);      // open night sky, not snow or rock or the moon
+        float front = 0.25 + 0.75 * smoothstep(0.36, 0.1, abs(uv.x - 0.5));   // strongest over the castle
+        float t = uTime * 0.06, x = uv.x * 6.2832;
+        float a1 = curtain(x, e, t, 0.0, 0.2), a2 = curtain(x * 1.3, e, t * 1.4, 5.3, 0.32);
+        float fade = smoothstep(0.08, 0.2, e) * (1.0 - smoothstep(0.9, 1.25, e));
+        vec3 green = vec3(0.12, 1.0, 0.5), teal = vec3(0.1, 0.75, 0.85), violet = vec3(0.6, 0.25, 1.0);
+        vec3 c1 = mix(green, violet, smoothstep(0.25, 0.7, e - 0.2)), c2 = mix(teal, violet, smoothstep(0.3, 0.8, e - 0.3));
+        vec3 aur = (c1 * a1 + c2 * a2 * 0.7) * open * front * fade * uStrength * 0.55;
+        gl_FragColor = vec4(base.rgb + aur, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const skyIn = (tex, strength) => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1;      // seen from inside, a sphere shows its picture mirrored: flip it back
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 64, 32), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
+    skyU.map.value = tex; skyU.uStrength.value = strength;
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 64, 32), skyM);
     sky.rotation.y = SKY_TURN; sky.renderOrder = -1; scene.add(sky);
     far.visible = false; for (const c of clouds) c.visible = false;
-  }, undefined, () => {});
+  };
+  loader.loadAsync('media/fly-sky-clear.webp').then(t => skyIn(t, 1), () => loader.loadAsync('media/fly-sky.webp').then(t => skyIn(t, .45))).catch(() => {});
   Promise.all([1, 2, 3, 4].map(n => loader.loadAsync(`media/fly-pine-${n}.webp`))).then(texs => {
     const mats = texs.map(t => { t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, alphaTest: .45, transparent: false }); });
     pines.forEach(([g, hgt], i) => {
@@ -743,7 +979,8 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
 
   const free = o => { scene.remove(o); o.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material && m.material.dispose) m.material.dispose(); }); };
   const st = {
-    scene, camera, aim, noWand: true, speed: 0, rider, PLANE: -3, shake: 0,
+    scene, camera, aim, noWand: true, speed: 0, rider, PLANE: -3, shake: 0, view, wobble: 0,
+    cheer(side = 'left', secs = 2) { for (const c of crowds[side]) c.jump = secs; },
     // the view: fp is 0 for the old view from just behind the broom, 1 for first person (your eyes, on the broom);
     // tumble runs 0 to 1 while you fall off
     fp: 0, tumble: 0,
@@ -773,6 +1010,49 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
         const tail = glow(0xffc23a, 2.6, .35); g.add(tail);
         g.userData = { tail }; scene.add(g); return g;
       },
+      // a broom on its own, tip towards -Z: the one rendered in Blender (media/fly-broom.glb) once it loads, and
+      // until then (or if it cannot) one made here, a turned shaft and a bundle of birch twigs bound in brass
+      broom() {
+        const g = new THREE.Group(), made = new THREE.Group(); g.add(made);
+        const oak = std(0x6a4426, { roughness: .55 }), brass = std(0xc9a256, { metalness: .8, roughness: .35 });
+        const shaft = add(made, new THREE.CylinderGeometry(.018, .026, 1.5, 12), oak, [0, 0, -.2], [Math.PI / 2, 0, 0]);
+        add(made, new THREE.SphereGeometry(.024, 10, 8), oak, [0, 0, -.95]);
+        for (const z of [.5, .58, .66]) add(made, new THREE.TorusGeometry(.05 - (z - .5) * .1, .009, 6, 18), brass, [0, 0, z]);
+        const N = 220, twig = new THREE.CylinderGeometry(.0035, .005, .62, 4); twig.translate(0, .31, 0);
+        const twigs = new THREE.InstancedMesh(twig, std(0xffffff, { roughness: .9 }), N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
+        for (let i = 0; i < N; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * .045, spread = r / .045;
+          e.set(Math.PI / 2 + Math.sin(a) * spread * .2, 0, -Math.cos(a) * spread * .2);
+          m.compose(V(Math.cos(a) * r, Math.sin(a) * r, .46 + Math.random() * .04), q.setFromEuler(e), V(1, .9 + Math.random() * .2, 1));
+          twigs.setMatrixAt(i, m); twigs.setColorAt(i, c.setHSL(.08 + Math.random() * .03, .45, .28 + Math.random() * .18));
+        }
+        made.add(twigs); shaft.castShadow = false;
+        import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync('media/fly-broom.glb')).then(gl => {
+          g.remove(made); made.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+          gl.scene.position.z = .32;                         // its origin is its balance point; put the tip where the made one's was
+          g.add(gl.scene);
+        }).catch(() => {});
+        scene.add(g); return g;
+      },
+      // another student on a broom, flying away from you (Galehoop's rival): the one rendered in Blender
+      // (media/fly-rider.glb, its robe and scarf dyed the house's colour) once it loads; until then the figure
+      // the old chase view used
+      flyer(color = 0x3a5bbd) {
+        const g = new THREE.Group(), stand = makeRider(color); g.add(stand);
+        import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync('media/fly-rider.glb')).then(gl => {
+          if (!g.parent) return;
+          gl.scene.traverse(o => { if (o.material && /^(Robe|Scarf)/.test(o.material.name)) { o.material = o.material.clone(); o.material.color.set(color); if (/^Scarf/.test(o.material.name)) o.material.color.offsetHSL(0, .05, .08); } });
+          gl.scene.scale.setScalar(.85); gl.scene.position.y = -.28;   // its origin is the broom's balance point; the old figure sat above its broom
+          g.remove(stand); g.add(gl.scene);
+        }).catch(() => {});
+        scene.add(g); return g;
+      },
+      // a soft shadow lying on the snow, w by h metres
+      shadow(w = 1, h = 1) {
+        const tex = canvasTex(64, 64, (g, W, H) => { const r = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W / 2); r.addColorStop(0, 'rgba(20,28,60,1)'); r.addColorStop(1, 'rgba(20,28,60,0)'); g.fillStyle = r; g.fillRect(0, 0, W, H); });
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: .55, depthWrite: false }));
+        m.rotation.x = -Math.PI / 2; m.rotation.order = 'XZY'; scene.add(m); return m;
+      },
       // three hoops on poles, and the other side's keeper flying across them
       gate(xs, y, r = 1.1) {
         const g = new THREE.Group(), gold = new THREE.MeshBasicMaterial({ color: 0xffd76a });
@@ -788,6 +1068,14 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
     },
     update(dt, t) {
       grassTex.offset.y += st.speed * dt / STRIDE;
+      skyU.uTime.value = t; banU.uTime.value = t;
+      for (const side in crowds) for (const c of crowds[side]) {
+        if (c.jump <= 0 && !c.was) continue;
+        c.jump = Math.max(0, c.jump - dt); c.was = c.jump > 0;
+        const m4 = new THREE.Matrix4();
+        c.seats.forEach((p, i) => { m4.makeTranslation(p.x, p.y + Math.max(0, Math.sin(t * 9 + i * 1.7)) * .35 * Math.min(1, c.jump), p.z); c.crowd.setMatrixAt(i, m4); });
+        c.crowd.instanceMatrix.needsUpdate = true;
+      }
       for (const m of movers) { m.position.z += st.speed * dt; if (m.position.z > 12) m.position.z -= SPAN; }
       for (const c of clouds) { c.position.z += st.speed * dt * .25; if (c.position.z > 10) { c.position.z -= 240; c.position.x = rand(-90, 90); } }
       rider.userData.cloak.rotation.z = Math.sin(t * 9) * .06;
@@ -804,21 +1092,37 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
       const lean = clamp(rider.position.x * .012, -.06, .06);
       // behind the broom
       const cx = camBase.x + rider.position.x * .12 + jx, cy = camBase.y + (rider.position.y - 4) * .1 + jy;
-      rider.visible = st.fp < .5;
+      rider.visible = st.fp < .5 && !st.riderless;
+      // where the view starts from: behind the broom, or (st.stand = 1) standing on the snow, looking down at the
+      // broom lying there before you call it up
+      roll = lerp(roll, -lean, .1);
+      const s = st.stand || 0, sk = s * s * (3 - 2 * s);
+      baseP.set(lerp(cx, standP.x, sk), lerp(cy, standP.y, sk), lerp(camBase.z, standP.z, sk));
+      baseQ.copy(chaseQ).slerp(standQ, sk);
+      if (sk < 1) { eul.set(0, 0, roll * (1 - sk)); baseQ.multiply(tmpQ.setFromEuler(eul)); }
       if (st.fp <= 0) {
-        camera.position.set(cx, cy, camBase.z);
-        roll = lerp(roll, -lean, .1); camera.quaternion.copy(chaseQ); camera.rotation.z += roll;
+        camera.position.copy(baseP); camera.quaternion.copy(baseQ);
+        if (Math.abs(camera.fov - 60) > .05) { camera.fov = 60; camera.updateProjectionMatrix(); }
+        Object.assign(view, { x: rider.position.x, y: rider.position.y, roll: 0, pitch: 0 });
         return;
       }
-      // first person: your eyes, a little above the shaft; the view banks and pitches with the broom
-      const r = rider.rotation, T = st.tumble;
-      eye.set(rider.position.x + jx, rider.position.y + .42 + jy - T * T * 3.2, st.PLANE + .55);
-      eul.set(-.1 + r.x * .7 - T * 1.1 + Math.sin(t * 2.1) * .006, -r.z * .25, r.z * 1.15 + T * 2.4 + Math.sin(t * 1.3) * .008);
+      // first person: your eyes, a little above the shaft. The hand tracker jitters a little, and from the broom
+      // itself the whole view would jitter with it, so the eyes follow the broom on a soft spring, and the bank and
+      // pitch come from that smoothed motion rather than from the broom's own quick turns.
+      const T = st.tumble, a = 1 - Math.exp(-dt / .16), b = 1 - Math.exp(-dt / .28);
+      const px = view.x, py = view.y;
+      view.x += (rider.position.x - view.x) * a; view.y += (rider.position.y - view.y) * a;
+      const vx = (view.x - px) / Math.max(dt, 1e-3), vy = (view.y - py) / Math.max(dt, 1e-3);
+      view.roll += (clamp(-vx * .045, -.42, .42) - view.roll) * b;
+      view.pitch += (clamp(vy * .03, -.22, .22) - view.pitch) * b;
+      const bank = view.roll + (st.wobble || 0);
+      eye.set(view.x + jx, view.y + .42 + jy - T * T * 3.2, st.PLANE + .55);
+      eul.set(-.1 + view.pitch * .7 - T * 1.1 + Math.sin(t * 2.1) * .004, -bank * .25, bank * .95 + T * 2.4 + Math.sin(t * 1.3) * .005);
       lookQ.setFromEuler(eul);
       const k = st.fp * st.fp * (3 - 2 * st.fp);
-      camera.position.set(lerp(cx, eye.x, k), lerp(cy, eye.y, k), lerp(camBase.z, eye.z, k));
-      camera.quaternion.copy(chaseQ).slerp(lookQ, k);
-      const fov = lerp(60, 70 + clamp(st.speed / 20, 0, 1) * 6, k);
+      camera.position.lerpVectors(baseP, eye, k);
+      camera.quaternion.copy(baseQ).slerp(lookQ, k);
+      const fov = lerp(60, 70 + clamp(st.speed / 20, 0, 1) * 6 + ((st.boostK || 1) - 1) * 14, k);   // a boost widens the view
       if (Math.abs(camera.fov - fov) > .05) { camera.fov = fov; camera.updateProjectionMatrix(); }
     },
   };
@@ -839,7 +1143,7 @@ function hand() {
   return { scene, camera, update() {} };
 }
 
-const STAGES = { classroom, dungeon, hall, pitch, hand };
+const STAGES = { classroom, dungeon, hall, pitch, hand, maze };
 
 // How the wand in your hand is moving, on top of following the pointer: a flick when you test it, and
 // held straight up, glowing, when it is the one.

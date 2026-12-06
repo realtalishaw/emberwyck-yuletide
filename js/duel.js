@@ -571,7 +571,7 @@ export function runDuel(ctx, cfg) {
       offU(); root.remove();
       g.position.copy(O3.base); g.rotation.set(Math.PI * .62, 0, 0);
       O3.auto = true;
-      resolve({ won, hp: Math.max(0, Math.round(P.hp)), time: T, stats });
+      resolve({ won, hp: Math.max(0, Math.round(P.hp)), time: T, stats, stock });   // stock: the potions left
     }
   });
 }

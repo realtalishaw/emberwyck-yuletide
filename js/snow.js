@@ -49,7 +49,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const on = document.getElementById('backdrop').classList.contains('night');
   const dt = Math.min(.05, (now - last) / 1000); last = now;
-  if (!on) { if (cv.dataset.on) { g.clearRect(0, 0, W, H); delete cv.dataset.on; } return; }
+  if (!on) { if (cv.dataset.on) { g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); delete cv.dataset.on; } return; }   // unturned first, or the last flake drawn keeps its corner
   cv.dataset.on = '1';
   const want = Math.round(Math.min(260, W * H / 6200));
   while (flakes.length < want) flakes.push(flake(true));

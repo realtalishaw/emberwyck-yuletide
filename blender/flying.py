@@ -26,7 +26,7 @@ Built and rendered in the cloud (see cloud.py), one piece at a time:
 Everything is made in code. The runes are drawn into a small image (made-up runes, no real alphabet) that both
 carves the wood (bump) and lights the glow pass.
 """
-import os, sys, random, json, tempfile
+import os, sys, random, json, tempfile, base64
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
 from mathutils import noise
@@ -328,7 +328,7 @@ def glyph(rr):
         elif p == 'twin': S_ = [[(-.55, 0), (-.55, 1)], [(.55, 0), (.55, 1)]] + S_[1:]
     return S_
 
-def rune_image():
+def rune_heights():
     """The carving's depth (1 at the bottom of a V-cut groove), round the shaft (u) by along the band (v)."""
     band = R1 - R0; circ = 2 * math.pi * RS
     am = ((np.arange(IMG_U) + .5) / IMG_U - .5) * circ        # metres round the shaft from its top line
@@ -358,6 +358,10 @@ def rune_image():
     side = GW / 2 + .0029
     for sg in (-1, 1): seg((sg * side, .0045), (sg * side, band - .0045), hw * .8)
     for b in (.0012, .0040, band - .0040, band - .0012): seg((-circ / 2 - .001, b), (circ / 2 + .001, b), hw * .8)
+    return Hh
+
+def rune_image():
+    Hh = rune_heights()
     rgba = np.ones((IMG_V, IMG_U, 4), np.float32); rgba[..., 0] = rgba[..., 1] = rgba[..., 2] = Hh
     img = bpy.data.images.new('Rune carving tmp', IMG_U, IMG_V, alpha=False)
     img.colorspace_settings.name = 'Non-Color'
@@ -831,6 +835,14 @@ def sky_world(T):
     """train.py's night sky (gradient, stars, aurora), turned so the aurora hangs over the castle, plus a moon."""
     T.sky()
     w = T.s.world; nt = w.node_tree
+    if A.get('clear'):                         # no aurora: the game draws a moving one over this sky
+        hit = 0
+        for n in list(nt.nodes):
+            if n.type == 'VECT_MATH' and n.operation == 'ADD' and n.inputs[0].is_linked and n.inputs[1].is_linked \
+               and n.inputs[0].links[0].from_node.type == 'VALTORGB' and n.inputs[1].links[0].from_node.type == 'VECT_MATH':
+                nt.links.remove(n.inputs[1].links[0]); n.inputs[1].default_value = (0, 0, 0); hit += 1
+        assert hit == 1, hit
+        print('AURORA removed')
     tc = next(n for n in nt.nodes if n.type == 'TEX_COORD')
     rot = nt.nodes.new('ShaderNodeVectorRotate'); rot.rotation_type = 'Z_AXIS'; rot.inputs['Angle'].default_value = math.pi * .95
     for lk in list(tc.outputs['Generated'].links):
@@ -1268,12 +1280,684 @@ def pines_scene():
     cam.clip_start = 1; cam.clip_end = 200
 
 # =====================================================================================================
+# GAME PROPS (glTF): the banner pole and the broom
+# =====================================================================================================
+# Built here, exported as .glb (plain PBR materials, textures painted with numpy), then imported back so the
+# preview frames show exactly what the game will load. cloud.py only brings media/*.json home, so each .glb
+# travels as base64 inside media/<name>.glb.json; unpack it on the Mac (see the docstring).
+
+def srgb(c):
+    c = np.clip(c, 0, None)
+    return np.where(c <= .0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - .055)
+
+def vnoise(H, W, gh, gw, rng):
+    """Smooth value noise that tiles in both directions (H rows by W columns, a gh by gw lattice)."""
+    g = rng.random((gh, gw))
+    def axis(n, k):
+        x = np.arange(n) / n * k; i0 = np.floor(x).astype(int); f = x - i0
+        return i0 % k, (i0 + 1) % k, f * f * (3 - 2 * f)
+    y0, y1, fy = axis(H, gh); x0, x1, fx = axis(W, gw)
+    a = g[y0][:, x0]; b = g[y0][:, x1]; c = g[y1][:, x0]; d = g[y1][:, x1]
+    top = a + (b - a) * fx; bot = c + (d - c) * fx
+    return top + (bot - top) * fy[:, None]
+
+def fbm2(H, W, gh, gw, rng, octaves=4, gain=.5):
+    out, amp, tot = np.zeros((H, W)), 1.0, 0.0
+    for o in range(octaves):
+        out += amp * vnoise(H, W, gh * 2 ** o, gw * 2 ** o, rng); tot += amp; amp *= gain
+    return out / tot
+
+def normal_from(h, k):
+    """A tangent-space normal map (0..1) from a height field that tiles; k scales the slopes."""
+    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * .5 * k
+    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * .5 * k
+    n = np.stack([-dx, -dy, np.ones_like(h)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    return n * .5 + .5
+
+def np_image(name, arr, noncolor=False):
+    """An image from an array (rows from the bottom, values as stored: sRGB for colour, raw for data), packed."""
+    h, w = arr.shape[:2]
+    rgba = np.ones((h, w, 4), np.float32); rgba[..., :3] = arr[..., :3]
+    img = bpy.data.images.new(name + ' tmp', w, h, alpha=False)
+    img.pixels.foreach_set(np.clip(rgba, 0, 1).ravel()); img.update()
+    path = os.path.join(tempfile.gettempdir(), name.replace(' ', '_') + '.png')
+    img.filepath_raw = path; img.file_format = 'PNG'; img.save(); bpy.data.images.remove(img)
+    img = bpy.data.images.load(path); img.name = name
+    if noncolor: img.colorspace_settings.name = 'Non-Color'
+    img.pack()
+    return img
+
+def gltf_mat(name, col=(.5, .5, .5), rough=.5, metal=0.0, base=None, orm=None, nrm=None, nrm_k=1.0, emit=None):
+    """A Principled material laid out the way the glTF exporter reads it."""
+    m = mat(name, col, rough, metal); nt = m.node_tree; p = P(m)
+    def tex(img):
+        t = nt.nodes.new('ShaderNodeTexImage'); t.image = img; return t
+    if base: L(m, tex(base).outputs['Color'], p.inputs['Base Color'])
+    if orm:
+        sp = nt.nodes.new('ShaderNodeSeparateColor'); L(m, tex(orm).outputs['Color'], sp.inputs['Color'])
+        L(m, sp.outputs['Green'], p.inputs['Roughness']); L(m, sp.outputs['Blue'], p.inputs['Metallic'])
+    if nrm:
+        nm = nt.nodes.new('ShaderNodeNormalMap'); nm.inputs['Strength'].default_value = nrm_k
+        L(m, tex(nrm).outputs['Color'], nm.inputs['Color']); L(m, nm.outputs['Normal'], p.inputs['Normal'])
+    if emit:
+        L(m, tex(emit).outputs['Color'], p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = 1.0
+    return m
+
+def sharpen(o, deg=40):
+    """Hard edges where faces meet at a steep angle (bands, steps), smooth everywhere else."""
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    for e in bm.edges:
+        if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(deg): e.smooth = False
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+
+def lathe(profile, n, axis='z', phase=0.0, rfun=None, uv=None, mi=None, cap0=False, cap1=False):
+    """A turned part: profile [(h, r)] round an axis (z, or y for the broom). uv(i/n, h) gives a vertex's UV;
+    mi(h_mid) a face's material; rfun(h, phi) can replace r (fluting)."""
+    V, UV, F, MI = [], [], [], []
+    for (h, r) in profile:
+        for i in range(n + 1):
+            phi = 2 * math.pi * i / n + phase
+            rr = rfun(h, phi) if rfun else r
+            a, b = rr * math.sin(phi), rr * math.cos(phi)
+            V.append(Vector((a, b, h)) if axis == 'z' else Vector((a, h, b)))
+            UV.append(uv(i / n, h) if uv else (i / n, h))
+    for j in range(len(profile) - 1):
+        hm = (profile[j][0] + profile[j + 1][0]) / 2
+        for i in range(n):
+            a_ = j * (n + 1) + i; b_ = a_ + n + 1
+            F.append((a_, a_ + 1, b_ + 1, b_) if axis == 'z' else (a_, b_, b_ + 1, a_ + 1)); MI.append(mi(hm) if mi else 0)
+    for cap, j, flip in ((cap0, 0, True), (cap1, len(profile) - 1, False)):
+        if not cap: continue
+        h = profile[j][0]; c = len(V)
+        V.append(Vector((0, 0, h)) if axis == 'z' else Vector((0, h, 0))); UV.append(uv(.5, h) if uv else (.5, h))
+        for i in range(n):
+            a_ = j * (n + 1) + i
+            f = (a_, a_ + 1, c) if (axis == 'z') != flip else (a_ + 1, a_, c)
+            F.append(f); MI.append(mi(h) if mi else 0)
+    return V, UV, F, MI
+
+class Parts:
+    """Mesh parts with per-vertex UVs and per-face material indices, merged into one object."""
+    def __init__(self): self.V, self.UV, self.F, self.MI = [], [], [], []
+    def add(self, V, UV, F, MI):
+        b = len(self.V); self.V += list(V); self.UV += list(UV); self.F += [tuple(i + b for i in f) for f in F]; self.MI += list(MI)
+    def obj(self, name, mats, recalc=False):
+        return mesh_obj(name, self.V, self.F, mats, self.MI, True, 0, self.UV, recalc)
+
+def tris(o):
+    o.data.calc_loop_triangles(); return len(o.data.loop_triangles)
+
+def export_glb(name, objs):
+    """Export objs as media/<name>.glb (carried home as base64 JSON), then swap them for the imported copy."""
+    for o in bpy.context.scene.objects: o.select_set(False)
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    path = os.path.join(tempfile.gettempdir(), name + '.glb')
+    want = dict(filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_yup=True,
+                export_image_format='JPEG', export_image_quality=90, export_jpeg_quality=90, export_animations=False,
+                export_cameras=False, export_lights=False, export_extras=False, export_texcoords=True, export_normals=True,
+                export_tangents=False, export_materials='EXPORT')
+    ok = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
+    bpy.ops.export_scene.gltf(**{k: v for k, v in want.items() if k in ok})
+    data = open(path, 'rb').read()
+    md = os.path.join(HERE, '..', 'media'); os.makedirs(md, exist_ok=True)
+    with open(os.path.join(md, name + '.glb.json'), 'w') as f: json.dump({'file': name + '.glb', 'b64': base64.b64encode(data).decode()}, f)
+    print('GLB', name, len(data), 'bytes', 'triangles', sum(tris(o) for o in objs))
+    for o in objs: bpy.data.objects.remove(o)
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    got = [o for o in bpy.data.objects if o not in before]
+    print('REIMPORTED', [(o.name, o.type, tris(o) if o.type == 'MESH' else 0) for o in got])
+    return got
+
+def preview_rig(shots, size=(1280, 720), world=(.05, .07, .13), moon=3.0):
+    """A camera that jumps between shots (one a frame), moonlight, a night-blue sky and snow underfoot."""
+    s = bpy.context.scene
+    s.render.film_transparent = False; s.render.use_motion_blur = False
+    s.world.node_tree.nodes['Background'].inputs[0].default_value = (*world, 1)
+    s.world.node_tree.nodes['Background'].inputs[1].default_value = 1.6
+    sun('Moonlight', (-.45, -.6, .66), moon)
+    sun('Back light', (.5, .8, .35), moon * .35, (.75, .8, 1.0))
+    snow = mat('Preview snow', (.72, .78, .9), .8)
+    me = bpy.data.meshes.new('Snow'); me.from_pydata([(-60, -60, 0), (60, -60, 0), (60, 60, 0), (-60, 60, 0)], [], [(0, 1, 2, 3)])
+    link(bpy.data.objects.new('Snow', me)).data.materials.append(snow)
+    cam = bpy.data.cameras.new('Preview'); co = link(bpy.data.objects.new('Preview', cam)); s.camera = co
+    frames = list(range(1, len(shots) + 1)); locs, rots, lens = [], [], []
+    for (loc, tgt, ln) in shots:
+        d = Vector(tgt) - Vector(loc)
+        locs.append(tuple(loc)); rots.append(tuple(d.to_track_quat('-Z', 'Y').to_euler())); lens.append((ln,))
+    keys(co, 'location', frames, locs); keys(co, 'rotation_euler', frames, rots); keys(cam, 'lens', frames, lens)
+    s.cycles.samples = 64
+    return len(shots), size
+
+# ---------- the banner pole ----------
+POLE_TOP, ARM_Z, ARM_X = 12.25, 12.0, 2.85
+RING_XS = [.2 + 2.6 * (k + .5) / 6 for k in range(6)]          # six rings; the banner's six grommets line up with them
+RING_R, RING_T = .06, .011
+RING_ZC = ARM_Z - .02
+ATTACH_Z = RING_ZC - RING_R - RING_T * .2                       # where the banner's hem hangs (bottom of the rings)
+
+def pole_textures():
+    rng = np.random.default_rng(7)
+    H, W = 1024, 256                                            # along the pole (13 m) by round it
+    grain = fbm2(H, W, 3, 14, rng, 5) * .6 + fbm2(H, W, 24, 96, rng, 3) * .4
+    rings = .5 + .5 * np.sin((grain * 9 + np.linspace(0, 1, W)[None, :] * 0) * 2 * math.pi)
+    cracks = np.clip(1 - np.abs(fbm2(H, W, 2, 22, rng, 3) - .5) / .012, 0, 1) * (fbm2(H, W, 5, 4, rng, 2) > .55)
+    z = np.linspace(0, 1, H)[:, None]
+    lo, hi = np.array((.030, .016, .008)), np.array((.085, .048, .026))
+    t = np.clip(.35 * grain + .45 * rings * grain + .2, 0, 1)[..., None]
+    col = lo + (hi - lo) * t
+    col *= (.75 + .25 * np.clip(z * 6, 0, 1))[..., None]        # darker near the foot (wet snow)
+    col *= (1 - .7 * cracks)[..., None]
+    col *= (.85 + .3 * fbm2(H, W, 40, 60, rng, 2))[..., None]
+    base = srgb(col)
+    orm = np.stack([np.ones((H, W)), .62 + .2 * grain + .15 * cracks, np.zeros((H, W))], -1)
+    nrm = normal_from(rings * .4 + grain * .6 - cracks * 1.2, 6.0)
+    # forged iron: near-black with a little rust bloom and hammer marks
+    Hi = Wi = 256
+    hm = fbm2(Hi, Wi, 8, 8, rng, 4); rust = np.clip((fbm2(Hi, Wi, 6, 6, rng, 4) - .64) * 5, 0, 1) * .6
+    icol = np.array((.035, .036, .04)) * (.7 + .6 * hm[..., None])
+    icol = icol * (1 - rust[..., None]) + np.array((.09, .04, .02)) * rust[..., None]
+    iorm = np.stack([np.ones((Hi, Wi)), .45 + .25 * hm + .3 * rust, .85 * (1 - rust)], -1)
+    inrm = normal_from(vnoise(Hi, Wi, 24, 24, rng) * .6 + hm * .4, 3.0)
+    return dict(base=np_image('Pole wood colour', base), orm=np_image('Pole wood orm', orm, True), nrm=np_image('Pole wood normal', nrm, True),
+                ibase=np_image('Iron colour', srgb(icol)), iorm=np_image('Iron orm', iorm, True), inrm=np_image('Iron normal', inrm, True))
+
+def pole():
+    tx = pole_textures()
+    wood = gltf_mat('Pole wood', base=tx['base'], orm=tx['orm'], nrm=tx['nrm'], nrm_k=.6)
+    iron = gltf_mat('Forged iron', base=tx['ibase'], orm=tx['iorm'], nrm=tx['inrm'], nrm_k=.5)
+    bronze = gltf_mat('Bronze', (.62, .42, .2), .34, 1.0)
+    mats = [wood, iron, bronze]
+    P_ = Parts()
+    n = 16
+    # the pole: iron socket and base plate, the wooden shaft with forged bands, the iron head collar
+    prof = [(0.0, .33), (.05, .33), (.05, .205), (.62, .182), (.68, .195), (.72, .195), (.72, .136)]
+    bands = (2.6, 5.0, 7.4, 9.8)
+    def r_w(z): return .136 + (.104 - .136) * (z - .72) / (POLE_TOP - .72)
+    zz = .72
+    for bz in bands:
+        prof += [(bz - .07, r_w(bz - .07)), (bz - .07, r_w(bz) + .016), (bz + .07, r_w(bz) + .016), (bz + .07, r_w(bz + .07))]
+    prof += [(11.72, r_w(11.72)), (11.72, .122), (11.78, .13), (12.18, .124), (POLE_TOP, .118), (POLE_TOP, .07)]
+    def mi_pole(h):
+        if h < .72 or h > 11.72: return 1
+        return 1 if any(abs(h - bz) < .07 for bz in bands) else 0
+    V, UV, F, MI = lathe(prof, n, 'z', uv=lambda u, h: (u, h / 13.0) if .72 <= h <= 11.72 else (u * 2, h * 1.5), mi=mi_pole)
+    P_.add(V, UV, F, MI)
+    # the bronze finial: a collar, a round knop, a waist, and a flame-shaped point
+    fprof = [(POLE_TOP, .07), (POLE_TOP + .01, .135), (POLE_TOP + .07, .135), (POLE_TOP + .09, .07), (12.42, .058),
+             (12.47, .095), (12.55, .113), (12.63, .095), (12.68, .05), (12.72, .036), (12.75, .064), (12.78, .036),
+             (12.82, .058), (12.88, .072), (12.94, .06), (13.0, .035), (13.05, .012), (13.08, 0.0)]
+    V, UV, F, MI = lathe(fprof, n, 'z', uv=lambda u, h: (u, h), mi=lambda h: 2)
+    P_.add(V, UV, F, MI)
+    # four iron gussets bracing the socket to the base plate
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2; d = Vector((math.cos(a), math.sin(a), 0)); sd = Vector((-d.y, d.x, 0))
+        pts = [d * .19 + Vector((0, 0, .05)), d * .31 + Vector((0, 0, .05)), d * .186 + Vector((0, 0, .45))]
+        V = [p + sd * o for o in (-.018, .018) for p in pts]
+        F = [(0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)]
+        P_.add(V, [(v.x, v.z) for v in V], F, [1] * len(F))
+    # the crossbar: a square iron bar out to +x, a curled tip, a diagonal brace and a scroll ring under it
+    def bar(p0, p1, hw, hh, m=1):
+        d = (p1 - p0).normalized(); up = Vector((0, 0, 1)); sd = d.cross(up).normalized(); up = sd.cross(d).normalized()
+        V = [p + sd * x + up * y for p in (p0, p1) for (x, y) in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+        F = [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (0, 3, 2, 1), (4, 5, 6, 7)]
+        P_.add(V, [(v.x * 2, v.y * 2 + v.z * 2) for v in V], F, [m] * 6)
+    bar(Vector((.08, 0, ARM_Z)), Vector((ARM_X, 0, ARM_Z)), .028, .032)
+    bar(Vector((.09, 0, 11.05)), Vector((1.35, 0, ARM_Z - .03)), .022, .022)
+    # the curl at the bar's end: a short iron scroll (a loop of tube)
+    def torus(c, axis_u, axis_v, R, r, nu, nv, a0=0.0, a1=2 * math.pi, m=1):
+        V, UV, F = [], [], []
+        closed = abs(a1 - a0 - 2 * math.pi) < 1e-6
+        nuu = nu if closed else nu + 1
+        nrm = axis_u.cross(axis_v).normalized()
+        for i in range(nuu):
+            a = a0 + (a1 - a0) * i / nu
+            cc = c + (axis_u * math.cos(a) + axis_v * math.sin(a)) * R
+            out = (cc - c).normalized()
+            for j in range(nv):
+                b = 2 * math.pi * j / nv
+                V.append(cc + out * (r * math.cos(b)) + nrm * (r * math.sin(b))); UV.append((i / nu * 3, j / nv))
+        for i in range(nu if closed else nu):
+            i2 = (i + 1) % nuu
+            for j in range(nv):
+                j2 = (j + 1) % nv
+                F.append((i * nv + j, i2 * nv + j, i2 * nv + j2, i * nv + j2))
+        P_.add(V, UV, F, [m] * len(F))
+    X_ = Vector((1, 0, 0)); Y_ = Vector((0, 1, 0)); Z_ = Vector((0, 0, 1))
+    torus(Vector((ARM_X, 0, ARM_Z - .07)), Z_, X_, .07, .02, 14, 6, -.5 * math.pi, 1.3 * math.pi)
+    torus(Vector((.52, 0, 11.62)), X_, Z_, .2, .016, 18, 6)
+    # the six rings the banner hangs from
+    for x in RING_XS:
+        torus(Vector((x, 0, RING_ZC)), Y_, Z_, RING_R, RING_T, 12, 6)
+    o = P_.obj('Banner pole', mats)
+    sharpen(o, 38)
+    return [o]
+
+def pole_scene():
+    reset()
+    objs = pole()
+    got = export_glb('fly-pole', objs)
+    # a stand-in banner on the attach line, to check the fit (not exported)
+    cloth = mat('Stand-in banner', (.55, .08, .05), .8)
+    V = [(.2, 0, ATTACH_Z), (2.8, 0, ATTACH_Z), (2.8, 0, ATTACH_Z - 3.6), (1.5, 0, ATTACH_Z - 4.2), (.2, 0, ATTACH_Z - 3.6)]
+    me = bpy.data.meshes.new('Banner'); me.from_pydata(V, [], [(0, 4, 3, 2, 1)]); me.materials.append(cloth)
+    link(bpy.data.objects.new('Banner', me))
+    print('ATTACH (gltf metres) x', RING_XS[0] - RING_R, '..', RING_XS[-1] + RING_R, 'y', round(ATTACH_Z, 4), 'z 0',
+          'ring centres x', [round(x, 3) for x in RING_XS])
+    return preview_rig([((-9.0, -17.0, 4.6), (1.0, 0, 7.0), 30), ((-2.2, -4.6, 12.6), (1.3, 0, 12.0), 35),
+                        ((-1.6, -2.6, 1.3), (0, 0, .5), 30), ((5.5, -9.0, 9.0), (1.2, 0, 11.6), 50)])
+
+# ---------- the broom ----------
+TIPY, THROAT, LB = 1.55, .30, .74              # tip, where the bristles start, how long they are (y, metres)
+BAND0, BAND1 = TIPY - (LEN - R0), TIPY - (LEN - R1)   # the rune band, as far from the tip as in the hands render
+
+def broom_r(y, phi):
+    d = TIPY - y
+    if d <= .136: return shaft_r(LEN - d, phi)
+    t = min(1.0, max(0.0, y / (TIPY - .136)))
+    return .0246 + (.0198 - .0246) * t
+
+def bristle_r(t):
+    if t < .16: return .031 + .008 * sstep(0, .16, t)
+    return .039 + (.108 - .039) * sstep(.16, .92, t) + .004 * max(0.0, t - .9) / .1
+
+def bristle_c(t):
+    return Vector((0, THROAT - t * LB, .03 * t * t))
+
+def broom_textures():
+    rng = np.random.default_rng(11)
+    S = 1024; base = np.zeros((S, S, 3)); orm = np.zeros((S, S, 3)); hgt = np.zeros((S, S)); emit = np.zeros((S, S, 3))
+    orm[..., 0] = 1
+    def wood(H, W, stretch):
+        g = fbm2(H, W, max(2, int(3 * stretch)), 18, rng, 5) * .65 + fbm2(H, W, int(30 * stretch), 120, rng, 3) * .35
+        rings = .5 + .5 * np.sin(g * 11 * 2 * math.pi)
+        t = np.clip(.3 + .7 * (rings * .55 + g * .45) - .15, 0, 1)
+        col = np.array((.022, .008, .0035)) + (np.array((.105, .046, .018)) - np.array((.022, .008, .0035))) * t[..., None] ** 1.3
+        col *= (.85 + .3 * fbm2(H, W, 6, 6, rng, 2))[..., None]
+        return col, rings * .3 + g * .7
+    # A: the whole shaft (u round, v from the tail to the tip)
+    col, h = wood(S, S // 2, 1.0)
+    base[:, :S // 2] = col; hgt[:, :S // 2] = h * .5; orm[:, :S // 2, 1] = .3 + .06 * h; orm[:, :S // 2, 2] = 0
+    # B: the rune band, larger
+    col, h = wood(S // 2, S // 2, .25)
+    Hh = rune_heights(); Hh = Hh.reshape(S // 2, 2, S // 2, 2).mean((1, 3))
+    groove = np.clip((Hh - .1) / .45, 0, 1)
+    gold = np.array((.36, .23, .075))
+    col = col * (1 - .85 * groove[..., None]) + gold * (.85 * groove[..., None])
+    base[S // 2:, S // 2:] = col; hgt[S // 2:, S // 2:] = h * .3 - Hh * 2.0
+    orm[S // 2:, S // 2:, 1] = .3 + .14 * groove; orm[S // 2:, S // 2:, 2] = .55 * groove
+    emit[S // 2:, S // 2:] = np.array((1.0, .9, .63)) * np.clip((Hh - .22) / .38, 0, 1)[..., None] * .55
+    # C: birch twigs for the bristles (u round, v along)
+    H2 = W2 = S // 2
+    streak = fbm2(H2, W2, 3, 160, rng, 3); shade = fbm2(H2, W2, 2, 60, rng, 3); kind = vnoise(H2, W2, 2, 90, rng)
+    tan, brown, grey = np.array((.46, .31, .15)), np.array((.2, .11, .05)), np.array((.3, .26, .2))
+    col = tan + (brown - tan) * np.clip((shade - .35) * 2.5, 0, 1)[..., None]
+    col = col + (grey - col) * np.clip((kind - .62) * 5, 0, 1)[..., None]
+    col *= (.65 + .5 * streak)[..., None]
+    vv = np.linspace(0, .5, H2)[:, None, None]
+    col *= 1 - .7 * np.clip((vv - .465) / .03, 0, 1)            # the deep, shadowed heart of the bundle's end
+    base[:S // 2, S // 2:] = col; hgt[:S // 2, S // 2:] = streak; orm[:S // 2, S // 2:, 1] = .72; orm[:S // 2, S // 2:, 2] = 0
+    nrm = normal_from(hgt, 5.0)
+    return (np_image('Broom colour', srgb(base)), np_image('Broom orm', orm, True), np_image('Broom normal', nrm, True),
+            np_image('Broom runes glow', srgb(emit)))
+
+def broom_prop(lite=False):
+    b, o_, n_, e_ = broom_textures()
+    wood = gltf_mat('Broom', base=b, orm=o_, nrm=n_, nrm_k=1.0, emit=e_)
+    brs = gltf_mat('Broom brass', (.86, .62, .32), .3, 1.0)
+    cord = gltf_mat('Broom binding', (.06, .035, .022), .65, 0.0)
+    twig = gltf_mat('Broom twigs', base=b, rough=.75)
+    mats = [wood, brs, cord, twig]
+    P_ = Parts(); n = 24 if lite else 40
+    st = 2 if lite else 1
+    def uvA(u, y): return (.5 * u, max(0.0, min(1.0, y / TIPY)))
+    def uvB(u, y): return (.5 + .5 * u, .5 + .5 * (y - BAND0) / (BAND1 - BAND0))
+    # the shaft in three runs: tail to the rune band, the band (its own patch of texture), the band to the tip
+    tail = [(0.0, 0), (.4, 0), (.8, 0), (BAND0, 0)]
+    band = [(BAND0, 0), (BAND0 + (BAND1 - BAND0) / 3, 0), (BAND0 + 2 * (BAND1 - BAND0) / 3, 0), (BAND1, 0)]
+    head = [BAND1, TIPY - .3, TIPY - .2]
+    d = .136
+    while d > .104: head.append(TIPY - d); d -= .002 * st
+    while d > .074: head.append(TIPY - d); d -= .005 * st
+    while d > .03: head.append(TIPY - d); d -= .0045 * st
+    head += [TIPY - .03 + .03 * math.sin(math.pi / 2 * k / (12 // st)) for k in range(12 // st + 1)]
+    head = [(y, 0) for y in head]
+    rf = lambda y, phi: broom_r(y, phi)
+    for prof, uv, c0, c1 in ((tail, uvA, True, False), (band, uvB, False, False), (head, uvA, False, False)):
+        V, UV, F, MI = lathe(prof, n, 'y', rfun=rf, uv=uv, mi=lambda y: 1 if .104 < TIPY - y < .136 else 0, cap0=c0)
+        P_.add(V, UV, F, MI)
+    # the brass ferrule where the shaft meets the bristles, and two leather bindings round the bundle
+    fer = [(.40, .0236), (.385, .026), (.37, .0262), (.36, .029), (.35, .029), (.34, .0262), (.30, .034), (.285, .036), (.275, .034), (.27, .02)]
+    V, UV, F, MI = lathe(fer, 24, 'y', uv=lambda u, y: (u, y), mi=lambda y: 1)
+    P_.add(V, UV, F, MI)
+    def band_at(t, w, m):
+        r = bristle_r(t) + .0045; c = bristle_c(t)
+        prof = [(c.y + w / 2, r - .004), (c.y + w / 2, r), (c.y - w / 2, r), (c.y - w / 2, r - .004)]
+        V, UV, F, MI = lathe(prof, 28, 'y', uv=lambda u, y: (u, y), mi=lambda y: m)
+        V = [Vector((v.x, v.y, v.z + c.z)) for v in V]
+        P_.add(V, UV, F, MI)
+    band_at(.05, .02, 2); band_at(.115, .026, 1); band_at(.18, .016, 2)
+    # the bristle bundle: an uneven, slightly upturned body...
+    nb, T = (18 if lite else 26), [k / 17 for k in range(18)] + [1.03, 1.06, 1.08]
+    DOME = {1.03: .82, 1.06: .55, 1.08: .25}
+    V, UV, F, MI = [], [], [], []
+    for t in T:
+        c = bristle_c(min(t, 1.0)) + Vector((0, -max(0.0, t - 1.0) * LB, 0)); r = bristle_r(min(t, 1.0)) * DOME.get(t, 1.0)
+        for i in range(nb + 1):
+            a = 2 * math.pi * i / nb
+            k = 1 + .07 * noise.noise((math.cos(a) * 2.2, math.sin(a) * 2.2, t * 5)) * min(1, t * 4)
+            V.append(c + Vector((math.sin(a) * r * 1.06 * k, 0, math.cos(a) * r * .94 * k))); UV.append((.5 + .5 * i / nb, .465 * t if t <= 1 else .48 + .2 * (t - 1)))
+    for j in range(len(T) - 1):
+        for i in range(nb):
+            a_ = j * (nb + 1) + i; b_ = a_ + nb + 1
+            F.append((a_, b_, b_ + 1, a_ + 1)); MI.append(3)
+    c_end = len(V); V.append(bristle_c(1.0) + Vector((0, -.095 * LB, 0))); UV.append((.75, .499))
+    last = (len(T) - 1) * (nb + 1)
+    for i in range(nb): F.append((last + i, c_end, last + i + 1)); MI.append(3)
+    P_.add(V, UV, F, MI)
+    # ...and loose twigs over it, splaying out past its end
+    rr = random.Random(5)
+    for k in range(190 if lite else 520):
+        a = rr.uniform(0, 2 * math.pi); a1 = a + rr.uniform(-.18, .18)
+        if k % 3 == 0:    # out through the end of the bundle, spread over it
+            t1 = rr.uniform(1.02, 1.2); f1 = math.sqrt(rr.random()) * 1.05; t0 = rr.uniform(.55, .85); f0 = f1 * .92
+        else:             # along the outside, splaying a little past the end
+            t0 = rr.uniform(.2, .6); t1 = rr.uniform(.92, 1.14) if k % 7 else rr.uniform(.65, .92)
+            f0 = rr.uniform(.88, .99); f1 = rr.uniform(.97, 1.13)
+        def at(t, aa, f):
+            c = bristle_c(min(t, 1.0)) + Vector((0, -(max(0.0, t - 1.0)) * LB, 0)); r = bristle_r(min(t, 1.0))
+            return c + Vector((math.sin(aa) * r * 1.06 * f, 0, math.cos(aa) * r * .94 * f))
+        pts = [at(t0, a, f0), at((t0 + t1) / 2, (a + a1) / 2, (f0 + f1) / 2 + .03), at(t1, a1, f1)]
+        rads = [.0034, .0026, .0013]
+        V, UV, F = [], [], []
+        for j, (p, rad) in enumerate(zip(pts, rads)):
+            tg = (pts[min(j + 1, 2)] - pts[max(j - 1, 0)]).normalized()
+            s1 = tg.cross(Vector((0, 0, 1))).normalized(); s2 = tg.cross(s1).normalized()
+            for q in range(3):
+                b = 2 * math.pi * q / 3 + k
+                V.append(p + (s1 * math.cos(b) + s2 * math.sin(b)) * rad); UV.append((.5 + .5 * ((a / (2 * math.pi) + q * .004) % 1), .455 * min(1, t0 + (t1 - t0) * j / 2)))
+        for j in range(2):
+            for q in range(3):
+                F.append((j * 3 + q, j * 3 + (q + 1) % 3, (j + 1) * 3 + (q + 1) % 3, (j + 1) * 3 + q))
+        F.append((6, 7, 8))
+        P_.add(V, UV, F, [3] * len(F))
+    o = P_.obj('Broom', mats, recalc=True)
+    sharpen(o, 50)
+    # the balance point: the shaft's wood (650 kg/m3) against the packed twigs (about 160 kg/m3)
+    m_, my, mz = 0.0, 0.0, 0.0
+    y = 0.0
+    while y < TIPY:
+        dm = math.pi * broom_r(y, 0) ** 2 * .01 * 650; m_ += dm; my += dm * y; y += .01
+    for i in range(200):
+        t = (i + .5) / 200; c = bristle_c(t); dm = math.pi * bristle_r(t) ** 2 * (LB / 200) * 140 * (.6 if t > .9 else 1)
+        m_ += dm; my += dm * c.y; mz += dm * c.z
+    yb, zb = my / m_, mz / m_
+    o.data.transform(Matrix.Translation((0, -yb, 0)))
+    print('BROOM mass about', round(m_, 2), 'kg; balance point', round(TIPY - yb, 3), 'm behind the tip; length tip to twig ends',
+          round(TIPY - (THROAT - 1.2 * LB), 3), 'm; triangles', tris(o))
+    return [o], yb
+
+def broom_scene():
+    reset()
+    objs, yb = broom_prop()
+    got = export_glb('fly-broom', objs)
+    rig = bpy.data.objects.new('Lying', None); link(rig)
+    for o in got:
+        if o.parent is None: o.parent = rig
+    rig.location = (0, 0, .125); rig.rotation_euler = (-.07, 0, 0)
+    return preview_rig([((2.6, -1.6, 1.7), (0, .2, .1), 35), ((6.4, -5.2, 1.7), (0, .1, .1), 45),
+                        ((.45, 2.0, .45), (0, 1.25, .1), 50), ((.9, -1.6, .55), (0, -.55, .12), 45),
+                        ((0, 0, 3.2), (0, .15, 0), 26)])
+
+# ---------- a rival rider on the broom ----------
+# Built in the broom's own frame: origin at its balance point, the tip toward +y (the glTF file's -Z), z up.
+# Robe and Scarf stay plain mid-grey (#9a9a9a) so the game can tint them to a house; everything else is painted
+# into one small atlas ('Rider').
+ATLAS = {'skin': (0, 0), 'hair': (1, 0), 'glove': (2, 0), 'boot': (3, 0), 'trouser': (0, 1), 'belt': (1, 1), 'brass': (2, 1), 'lining': (3, 1)}
+
+def rider_textures():
+    rng = np.random.default_rng(21)
+    S = 512; q = S // 4
+    base = np.zeros((S, S, 3)); orm = np.zeros((S, S, 3)); orm[..., 0] = 1
+    cols = {'skin': ((.62, .38, .26), .5, 0), 'hair': ((.1, .055, .03), .55, 0), 'glove': ((.03, .024, .02), .45, 0),
+            'boot': ((.035, .022, .014), .42, 0), 'trouser': ((.03, .032, .038), .85, 0), 'belt': ((.07, .035, .018), .5, 0),
+            'brass': ((.62, .42, .17), .32, 1), 'lining': ((.025, .025, .032), .8, 0)}
+    for name, (i, j) in ATLAS.items():
+        c, r, mt = cols[name]
+        nz = fbm2(q, q, 4, 4, rng, 4)
+        streak = fbm2(q, q, 2, 24, rng, 2) if name == 'hair' else np.full((q, q), .5)
+        base[j * q:(j + 1) * q, i * q:(i + 1) * q] = np.array(c) * (.8 + .4 * nz[..., None]) * (.7 + .6 * streak[..., None])
+        orm[j * q:(j + 1) * q, i * q:(i + 1) * q, 1] = r + .1 * (nz - .5); orm[j * q:(j + 1) * q, i * q:(i + 1) * q, 2] = mt
+    # wool (robe) and knit (scarf) relief, both tiling
+    T_ = 256
+    yy, xx = np.mgrid[0:T_, 0:T_]
+    twill = ((xx + yy) % 8 < 4).astype(float) * .5 + fbm2(T_, T_, 16, 16, rng, 3) * .5
+    rib = .5 + .5 * np.cos(xx / T_ * 2 * math.pi * 24) + .25 * np.cos(yy / T_ * 2 * math.pi * 48)
+    return (np_image('Rider colour', srgb(base)), np_image('Rider orm', orm, True),
+            np_image('Wool normal', normal_from(twill, 2.0), True), np_image('Knit normal', normal_from(rib, 1.5), True))
+
+def ring_tube(rings, n, uvf, cap0=False, cap1=False):
+    """A tube through rings (centre, side, up, rx, ry). uvf(i/n, j) gives each vertex's UV."""
+    V, UV, F = [], [], []
+    for j, (c, sd, up, rx, ry) in enumerate(rings):
+        for i in range(n + 1):
+            a = 2 * math.pi * i / n
+            V.append(c + sd * (rx * math.cos(a)) + up * (ry * math.sin(a))); UV.append(uvf(i / n, j))
+    for j in range(len(rings) - 1):
+        for i in range(n):
+            a_ = j * (n + 1) + i; b_ = a_ + n + 1
+            F.append((a_, a_ + 1, b_ + 1, b_))
+    for cap, j, sgn in ((cap0, 0, -1), (cap1, len(rings) - 1, 1)):
+        if not cap: continue
+        c, sd, up, rx, ry = rings[j]
+        t = sd.cross(up).normalized() * sgn
+        ci = len(V); V.append(c + t * min(rx, ry) * .55); UV.append(uvf(.5, j))
+        for i in range(n):
+            a_ = j * (n + 1) + i
+            F.append((a_, a_ + 1, ci) if sgn > 0 else (a_ + 1, a_, ci))
+    return V, UV, F
+
+def frames_along(pts, ref=Vector((0, 0, 1))):
+    """Side and up vectors square to a path at each point."""
+    out = []
+    for k, p in enumerate(pts):
+        t = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
+        sd = t.cross(ref)
+        if sd.length < 1e-4: sd = t.cross(Vector((1, 0, 0)))
+        sd.normalize(); up = sd.cross(t).normalized()
+        out.append((t, sd, up))
+    return out
+
+def limb(pts, radii, n, uvf, cap0=True, cap1=True, ref=Vector((0, 0, 1)), flat=1.0):
+    fr = frames_along(pts, ref)
+    rings = [(p, sd, up, r, r * flat) for p, (t, sd, up), r in zip(pts, fr, radii)]
+    return ring_tube(rings, n, uvf, cap0, cap1)
+
+def catmull(ctrl, k):
+    """k points along a Catmull-Rom curve through ctrl."""
+    c = [ctrl[0]] + list(ctrl) + [ctrl[-1]]; out = []
+    for s_ in range(k):
+        u = s_ / (k - 1) * (len(ctrl) - 1); i = min(int(u), len(ctrl) - 2); t = u - i
+        p0, p1, p2, p3 = c[i], c[i + 1], c[i + 2], c[i + 3]
+        out.append(.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    return out
+
+def rider():
+    cb, co, wn, kn = rider_textures()
+    grey = (.323, .323, .323)                                   # #9a9a9a, in linear light
+    robe = gltf_mat('Robe', grey, .85, 0.0, nrm=wn, nrm_k=.5)
+    scarf = gltf_mat('Scarf', grey, .9, 0.0, nrm=kn, nrm_k=.7)
+    body = gltf_mat('Rider', base=cb, orm=co)
+    mats = [robe, scarf, body]
+    def at(name, jitter=.6):
+        i, j = ATLAS[name]
+        return lambda u, v: ((i + .5 + (u - .5) * jitter * .9) / 4, (j + .5 + ((v * .37) % 1 - .5) * jitter * .9) / 4)
+    P_ = Parts()
+    X_, Y_, Z_ = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
+    # the pose: sitting just ahead of the bristles, leaning well forward, hands near the head of the broom
+    pelvis = Vector((0, .24, .12))
+    lean = math.radians(60); spine = Vector((0, math.sin(lean), math.cos(lean)))
+    neck = pelvis + spine * .5
+    back = Vector((0, -math.cos(lean), math.sin(lean)))         # square to the spine, toward the sky and behind
+    head_c = neck + Vector((0, .075, .125))
+    # torso (robe): elliptical rings up the spine
+    tr = []
+    for k, (t, rx, ry) in enumerate(((-.06, .17, .13), (0, .18, .135), (.2, .175, .125), (.45, .185, .13), (.7, .195, .13), (.88, .175, .11), (1.0, .11, .08))):
+        tr.append((pelvis + spine * (.5 * t), X_, back, rx, ry))
+    V, UV, F = ring_tube(tr, 22, lambda u, j: (u * 3, j * .5), cap0=False, cap1=True)
+    P_.add(V, UV, F, [0] * len(F))
+    # the robe's skirt: open underneath for the broom and legs, streaming back off the seat, rippling at the hem
+    K, A = 9, math.radians(128)
+    rows = []
+    for k in range(K):
+        t = k / (K - 1)
+        c = pelvis + Vector((0, -.04 - .6 * t, -.02 - .12 * t - .06 * t * t))
+        row = []
+        for i in range(21):
+            th = -A + 2 * A * i / 20
+            wob = .025 * t * math.sin(th * 3.2 + t * 5.0)
+            rx, rz = .185 + .13 * t + wob, .14 + .03 * t + wob * .6
+            row.append(c + Vector((rx * math.sin(th), 0, rz * math.cos(th))))
+        rows.append(row)
+    base_i = len(P_.V)
+    V = [p for row in rows for p in row]; UV = [(i / 20 * 3, k * .5) for k in range(K) for i in range(21)]
+    F = [(k * 21 + i, k * 21 + i + 1, (k + 1) * 21 + i + 1, (k + 1) * 21 + i) for k in range(K - 1) for i in range(20)]
+    P_.add(V, UV, F, [0] * len(F))
+    # belt with a brass buckle at the back
+    bl = [(pelvis + spine * .03 + spine * dz, X_, back, .184 + .006, .138 + .006) for dz in (-.02, .02)]
+    V, UV, F = ring_tube(bl, 22, at('belt')); P_.add(V, UV, F, [2] * len(F))
+    bk = pelvis + spine * .03 + back * .145
+    V, F = pillow(bk, X_, spine, back, .03, .024, .008, .4, 8, 4); P_.add(V, [at('brass')(.5, .5)] * len(V), F, [2] * len(F))
+    # arms: sleeves from the shoulders, gloved hands on the shaft
+    grips = {-1: Vector((-.034, .86, .04)), 1: Vector((.034, 1.0, .04))}
+    for sx in (-1, 1):
+        sh = neck - spine * .07 + X_ * (.19 * sx) + back * .01
+        w = grips[sx] + Vector((0, -.06, .02))
+        el = elbow_ik(sh, w, .27, .26, Vector((sx * 1.0, -.2, -.6)))
+        pts = catmull([sh, el, w], 9)
+        rad = [.068, .066, .062, .058, .055, .054, .056, .066, .072]
+        V, UV, F = limb(pts, rad, 14, lambda u, j: (u * 2, j * .3), cap0=True, cap1=False)
+        P_.add(V, UV, F, [0] * len(F))
+        # the lining showing inside the cuff
+        fr = frames_along(pts)[-1]
+        V, UV, F = ring_tube([(w - fr[0] * .004, fr[1], fr[2], .066, .066), (w - fr[0] * .03, fr[1], fr[2], .05, .05)], 14, at('lining'), cap1=True)
+        P_.add(V, UV, F, [2] * len(F))
+        # the glove: a fist round the shaft, a thumb over it
+        g = grips[sx]
+        V, F = pillow(g + Vector((sx * .006, -.004, .004)), Y_, X_, Z_, .052, .042, .036, .75, 12, 8); P_.add(V, [at('glove')(.5, .5)] * len(V), F, [2] * len(F))
+        V, F = pillow(g + Vector((-sx * .03, .02, .03)), Y_.lerp(Z_, .3).normalized(), X_, Z_, .03, .014, .013, .9, 8, 6)
+        P_.add(V, [at('glove')(.4, .6)] * len(V), F, [2] * len(F))
+        V, UV, F = limb(catmull([w - (w - el).normalized() * .03, g + Vector((0, -.045, .005))], 4), [.04, .042, .044, .046], 12, at('glove'), True, True)
+        P_.add(V, UV, F, [2] * len(F))
+    # legs: tucked like a jockey's, knees beside the shaft, boots back under the seat
+    for sx in (-1, 1):
+        hip = pelvis + Vector((.1 * sx, -.02, -.05))
+        knee = Vector((.16 * sx, .58, -.1)); ankle = Vector((.15 * sx, .22, -.29))
+        thigh = catmull([hip, hip.lerp(knee, .5) + Vector((.012 * sx, 0, .02)), knee], 7)
+        V, UV, F = limb(thigh, [.085, .082, .077, .071, .065, .06, .058], 14, at('trouser'), True, False)
+        P_.add(V, UV, F, [2] * len(F))
+        shin = catmull([knee, knee.lerp(ankle, .3), knee.lerp(ankle, .62), ankle], 8)
+        rad = [.058, .056, .055, .06, .058, .054, .05, .048]
+        V, UV, F = limb(shin, rad[:3] + [.06] * 0 + rad[3:], 14, lambda u, j: at('trouser' if j < 3 else 'boot')(u, j), True, True)
+        P_.add(V, UV, F, [2] * len(F))
+        V, UV, F = limb([knee.lerp(ankle, .3), knee.lerp(ankle, .34)], [.064, .064], 14, at('boot'), False, False)   # boot top
+        P_.add(V, UV, F, [2] * len(F))
+        fd = (Vector((.15 * sx, .02, -.33)) - ankle).normalized()
+        foot_c = ankle + fd * .085 + Vector((0, 0, -.015))
+        up_f = fd.cross(X_).normalized()
+        if up_f.z < 0: up_f = -up_f
+        V, F = pillow(foot_c, fd, X_, up_f, .12, .045, .05, .7, 12, 8); P_.add(V, [at('boot')(.5, .5)] * len(V), F, [2] * len(F))
+        V, F = pillow(foot_c - up_f * .045, fd, X_, up_f, .125, .048, .012, .5, 12, 4); P_.add(V, [at('belt')(.5, .5)] * len(V), F, [2] * len(F))   # the sole
+    # the head: skin in front, hair behind and over the top, a small knot of hair at the back
+    hf = (Vector((0, 1, .35))).normalized()                     # the face looks ahead and a little down the course
+    hup = X_.cross(hf).normalized() * -1
+    if hup.z < 0: hup = -hup
+    V, F = pillow(head_c, X_, hf, hup, .082, .1, .108, 1.0, 20, 14)
+    UV = []
+    for k, v in enumerate(V):
+        d = (v - head_c).normalized()
+        face = d.dot(hf) > .35 and d.dot(hup) < .55
+        if not face: V[k] = v + d * (.006 + .006 * max(0.0, d.dot(hup)))
+        UV.append(at('skin' if face else 'hair')(.5 + .3 * d.x, .5 + .3 * d.z))
+    P_.add(V, UV, F, [2] * len(F))
+    V, F = pillow(head_c - hf * .1 + hup * .02, X_, hf, hup, .04, .035, .04, 1.0, 10, 8); P_.add(V, [at('hair')(.5, .5)] * len(V), F, [2] * len(F))
+    V, UV, F = limb([neck - spine * .02, head_c - hup * .06], [.05, .048], 12, at('skin'), False, False); P_.add(V, UV, F, [2] * len(F))
+    # the hood, down: a soft fold of robe lying on the upper back
+    V, F = pillow(neck - spine * .07 + back * .1, X_, spine, back, .15, .1, .055, .75, 16, 10, .12, 3.0)
+    P_.add(V, [((v.x + 1) * 2, v.y * 2) for v in V], F, [0] * len(F))
+    # the scarf: wound round the neck, two ends streaming back in the wind
+    nk = neck + spine * .025
+    loop = []
+    for i in range(20):
+        a = 2 * math.pi * i / 20
+        loop.append(nk + X_ * (.1 * math.cos(a)) + back * (.085 * math.sin(a)) + spine * (.012 * math.sin(2 * a)))
+    V, F = loop_tube(loop, nk, .036, 8)
+    P_.add(V, [((i // 8) / 20 * 4, (i % 8) / 8) for i in range(len(V))], F, [1] * len(F))
+    for sx, ln, ph in ((1, 1.0, 0.0), (-1, .82, 1.7)):
+        start = nk + back * .09 + X_ * (.05 * sx)
+        ctrl = [start + Vector((0, 0, .02))]
+        for k in range(1, 7):
+            t = k / 6
+            ctrl.append(start + Vector((sx * (.06 * t + .05 * math.sin(t * 5 + ph)), -ln * t, .1 * t - .03 * t * t + .06 * math.sin(t * 6.5 + ph) * t)))
+        pts = catmull(ctrl, 26)
+        fr = frames_along(pts, Z_)
+        rings = []
+        for k, (p, (t_, sd, up)) in enumerate(zip(pts, fr)):
+            tw = .5 * math.sin(k / 25 * 4 + ph) * (k / 25)                 # the cloth twists as it flutters
+            s2 = sd * math.cos(tw) + up * math.sin(tw); u2 = up * math.cos(tw) - sd * math.sin(tw)
+            rings.append((p, s2, u2, .065, .011))
+        V, UV, F = ring_tube(rings, 6, lambda u, j: (u * .6, j * .25), False, True)
+        P_.add(V, UV, F, [1] * len(F))
+        # a short fringe at the end
+        p_end, s_end, u_end = rings[-1][0], rings[-1][1], rings[-1][2]
+        for q in range(7):
+            o = p_end + s_end * (-.055 + .11 * q / 6)
+            V = [o + u_end * .004, o - u_end * .004, o + (pts[-1] - pts[-2]).normalized() * .05]
+            P_.add(V, [(0, 0)] * 3, [(0, 1, 2)], [1])
+    o = P_.obj('Rider', mats, recalc=True)
+    sharpen(o, 60)
+    zs = [v.z for v in P_.V]
+    print('RIDER triangles', tris(o), 'head top z', round(max(zs), 3))
+    return o, max(zs)
+
+def rider_scene():
+    reset()
+    brm, yb = broom_prop(lite=True)
+    rd, ztop = rider()
+    objs = brm + [rd]
+    print('RIDER total triangles', sum(tris(o) for o in objs), 'head top above origin', round(ztop, 3))
+    md = os.path.join(HERE, '..', 'media')
+    got = export_glb('fly-rider', objs)
+    with open(os.path.join(md, 'fly-rider-info.json'), 'w') as f:
+        json.dump({'head_top_z': round(ztop, 3), 'tris': sum(tris(o) for o in got if o.type == 'MESH')}, f)
+    # preview: tinted like a Quillmoor rival, in the air over the snow
+    for m in bpy.data.materials:
+        if m.name.startswith('Robe'): P(m).inputs['Base Color'].default_value = (.06, .16, .55, 1)
+        if m.name.startswith('Scarf'): P(m).inputs['Base Color'].default_value = (.1, .28, .85, 1)
+    rig = bpy.data.objects.new('Flying', None); link(rig)
+    for o in got:
+        if o.parent is None: o.parent = rig
+    rig.location = (0, 0, 2.2)
+    return preview_rig([((0, -5.0, 3.0), (0, .3, 2.4), 40), ((4.5, -7.5, 4.0), (0, .3, 2.4), 45), ((6.0, .4, 2.6), (0, .4, 2.5), 40),
+                        ((.6, -2.6, 2.9), (0, .4, 2.5), 35), ((-2.2, 3.2, 2.8), (0, .5, 2.5), 35), ((0, -14.0, 4.0), (0, .3, 2.4), 50)])
+
+# =====================================================================================================
 if PIECE in ('hands', 'runes'):
     n = hands_scene(runes=(PIECE == 'runes'))
     finish('fly-' + PIECE, (1, n), (W_, H_))
 elif PIECE == 'sky':
     sky_scene()
-    finish('fly-sky', (1, 1), (6144, 3072))
+    finish('fly-sky-clear' if A.get('clear') else 'fly-sky', (1, 1), (6144, 3072))
+elif PIECE == 'pole':
+    n, size = pole_scene()
+    finish('fly-pole', (1, n), size)
+elif PIECE == 'broom':
+    n, size = broom_scene()
+    finish('fly-broom', (1, n), size)
+elif PIECE == 'rider':
+    n, size = rider_scene()
+    finish('fly-rider', (1, n), size)
 elif PIECE == 'pines':
     pines_scene()
     finish('fly-pines', (1, len(PINES)), (512, 1024))
