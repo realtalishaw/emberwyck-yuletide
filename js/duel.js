@@ -8,6 +8,7 @@ import { sfx } from './sfx.js';
 import { SPELLS, medallion } from './gestures.js';
 import { makeCaster, floatText, reach, flashVignette } from './ui.js';
 import { loadout, openBook, book as bookBus, bookOpen } from './spellbook.js';
+import { flaskImg } from './flasks.js';
 
 const V = world.V;
 
@@ -154,7 +155,7 @@ export function runDuel(ctx, cfg) {
       if (!stock[id]) continue;
       const p = POTIONS[id], count = el('em', { text: '×' + stock[id] });
       const b = el('button', { class: 'potion', 'data-wand': true, title: p.does, style: `--c:${p.color}`, onclick: () => drink(id) },
-        el('span', { class: 'flask' }), el('span', { class: 'potion-name', text: p.name }), count, el('kbd', { text: p.key }));
+        el('span', { class: 'flask flask-pic', html: flaskImg(id, 34) }), el('span', { class: 'potion-name', text: p.name }), count, el('kbd', { text: p.key }));
       potionBtns[id] = { b, count }; belt.append(b);
     }
     const root = el('div', { class: 'duel' }, oppBar.e, sayEl, tele, msgEl, statusEl, meBar.e, belt, book, keys);

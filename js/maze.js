@@ -9,8 +9,9 @@
 // door (Ribbonundo), fallen beams (Driftaloft), a passage hidden in the stones (Lanternsight, or Candelume held
 // close), and snow-knights: let one see you and you duel it, but under Glassveil you can slip past (all but the
 // Rime Warden, who sees through it). Past the hidden passage a chasm: the cold rising out of it will freeze you in
-// the air unless something warm is in you (Peppermint Cocoa, from your satchel, or brewed from memory at the old
-// cauldron), and your broom waits on the far ledge: call it, and fly across between the icicles. At the end, the
+// the air unless something warm is in you (Peppermint Cocoa, brewed hot at the old cauldron: the cocoa in your
+// satchel has gone cold down here, and the recipe is in your book), and your broom waits on the far ledge: call it,
+// and fly across between the icicles. At the end, the
 // Eternal Flame hides among six decoys: catch it with a single guess, carry it to the Great Lantern, and every
 // flame in the castle comes back. Lose a duel, fall into the chasm or miss the Flame, and the passages start over.
 //
@@ -27,6 +28,8 @@ import { SPELLS, CHARMS } from './gestures.js';
 import { runDuel, POTIONS } from './duel.js';
 import { satchel, knownSpells, brew, RECIPES, SHELF, ING } from './scenes-class.js';
 import { givePoints } from './school.js';
+import { openBook, holdWhileReading, brewsKnown } from './spellbook.js';
+import { flaskImg } from './flasks.js';
 import { broomView } from './flight.js';
 import { CELL, EYE, DIRS, yawOf, key, flame, glow } from './maze-stage.js';
 
@@ -71,8 +74,8 @@ async function maze(ctx) {
   const isDone = k => run.solved.includes(k);
   const potionKeys = Object.keys(T).filter(k => T[k].c === 'P').sort();
   potionKeys.forEach((k, i) => {
-    const id = ['healing', 'thunder', 'focus'][i % 3], c = new THREE.Color(POTIONS[id].color);
-    T[k].potion = id; T[k].liquid.material.color.copy(c); T[k].liquid.material.emissive.copy(c); T[k].halo.material.color.copy(c);
+    const id = ['thunder', 'focus', 'healing'][i % 3];          // the cocoa that matters down here, you brew yourself
+    T[k].potion = id; T[k].setPotion(id, POTIONS[id].color);
   });
   for (const k of run.solved) settle(T[k], true);
   for (const k of run.braziers) st.kindle(T[k].brazier);
@@ -124,7 +127,12 @@ async function maze(ctx) {
     for (const d of ds) { const p = at(d), t = T[key(p.x, p.y)]; if (t && want(t)) out.push({ t, d }); }
     return out;
   }
-  const want = t => t.c === 'R' ? !t.brazier.lit : t.c === 'C' ? !run.brewed : 'PLQ'.includes(t.c) ? false : !isDone(key(t.x, t.y));
+  const want = t => t.c === 'R' ? !t.brazier.lit : t.c === 'C' ? cauldronOpen() : 'PLQ'.includes(t.c) ? false : !isDone(key(t.x, t.y));
+  // Peppermint Cocoa brewed hot at the cauldron (run.hot) is the only kind that keeps the cold off: the cocoa from
+  // your satchel went cold on the stair. In a duel any cocoa mends you, the cold ones drunk first.
+  const hotCocoa = () => Math.min(run.hot || 0, run.potions.healing || 0);
+  // the cauldron can be used until you are across the chasm, so long as you are not already carrying hot cocoa
+  const cauldronOpen = () => !run.crossed && !hotCocoa();
 
   // ---------- the screen ----------
   const lightBar = el('b');
@@ -147,7 +155,7 @@ async function maze(ctx) {
   for (const id of ['healing', 'focus', 'thunder']) {
     const p = POTIONS[id], n = el('em');
     const b = el('button', { class: 'potion', 'data-wand': true, title: p.name, style: `--c:${p.color}`, onclick: () => drink(id) },
-      el('span', { class: 'flask' }), el('span', { class: 'potion-name', text: p.name }), n, el('kbd', { text: p.key }));
+      el('span', { class: 'flask flask-pic', html: flaskImg(id, 30) }), el('span', { class: 'potion-name', text: p.name }), n, el('kbd', { text: p.key }));
     b.addEventListener('mousedown', e => e.stopPropagation());
     beltBtns[id] = { b, n }; belt.append(b);
   }
@@ -160,6 +168,9 @@ async function maze(ctx) {
     knightsEl.textContent = `${run.knights + run.sneak.length}/3`;
     brazEl.textContent = `${run.braziers.length}/${Object.values(T).filter(t => t.c === 'R').length}`;
     for (const id in beltBtns) { const n = run.potions[id] || 0; beltBtns[id].n.textContent = '×' + n; beltBtns[id].b.disabled = !n; }
+    const hot = hotCocoa(), cocoa = beltBtns.healing;
+    cocoa.b.classList.toggle('hot', hot > 0);
+    cocoa.b.title = hot ? `Peppermint Cocoa: ${hot} hot, brewed at the cauldron` : run.potions.healing ? 'Peppermint Cocoa: gone cold in your satchel' : 'Peppermint Cocoa';
   };
   showHud();
 
@@ -186,7 +197,7 @@ async function maze(ctx) {
       return { title: 'A snow-knight', text: 'If it sees you, you must duel it, and a lost duel ends the night. ' + (can('glassveil') ? 'A clever witch or wizard would not be seen at all: cast Glassveil before you come near, and walk past it.' : 'Keep your light high and your shield ready.') };
     }
     if (ledge && c.x === ledge.x && c.y === ledge.y && !run.crossed) {
-      return { title: 'The chasm', text: 'Too wide to cross on foot, but your broom lies on the far ledge. Call it as you learned in Flying: hold your wand on it' + (can('hithercall') ? ', or cast Hithercall.' : '.') + ' The cold rising out of the dark will freeze you in the air: drink something warm first, Peppermint Cocoa from your satchel (key 1).' + (!(run.potions.healing > 0) && !run.brewed ? ' You have none left: the old cauldron back along the passages could brew one.' : '') };
+      return { title: 'The chasm', text: 'Too wide to cross on foot, but your broom lies on the far ledge. Call it as you learned in Flying: hold your wand on it' + (can('hithercall') ? ', or cast Hithercall.' : '.') + ' The cold rising out of the dark will freeze you in the air: drink something hot first.' + (hotCocoa() ? ' Your Peppermint Cocoa from the cauldron is still hot (key 1).' : ' The cocoa in your satchel has gone cold down here. Brew Peppermint Cocoa hot at the old cauldron back along the passages: the recipe is in your book (B).') };
     }
     const n = nearby();
     const ob = n.find(o => 'IDB'.includes(o.t.c));
@@ -195,7 +206,7 @@ async function maze(ctx) {
     if (h) return { title: 'A dead end?', text: 'There are faint marks in these stones. ' + (can('lanternsight') ? 'Lanternsight shows what is hidden.' : 'Hold your light up to them: Candelume.') + ' Look about you (point left or right, or ← / →).' };
     const r = n.find(o => o.t.c === 'R');
     if (r) return { title: 'A cold brazier', text: 'Light it with Hearthflare, and your wand will drink its light.' };
-    if (n.find(o => o.t.c === 'C')) return { title: 'An old cauldron', text: 'Light a fire under it with Hearthflare, and you can brew a potion here from memory.' };
+    if (n.find(o => o.t.c === 'C')) return { title: 'An old cauldron', text: 'Light a fire under it with Hearthflare, and you can brew a potion you learned in class. Your book (B) has the recipes, under Potions. Hot Peppermint Cocoa would keep out the chasm’s cold.' };
     if (st.light < .32) return { title: 'Your light is failing', text: 'Cast Candelume, or find a brazier and light it.' };
     return { title: 'The frozen passages', text: 'Find the Eternal Flame. You walk on by yourself: at a fork, point to the left or right of the view (or hold ← / →) to take that way. ↓ turns you back; the space bar stops and starts you.' };
   }
@@ -523,21 +534,32 @@ async function maze(ctx) {
     banner(`Found: ${POTIONS[t.potion].name}.`, 2200);
     showHud(); save.store();
   }
-  // the old cauldron: a fire under it, and a potion brewed from memory (in the next room of the game)
+  // the old cauldron: a fire under it, and a potion you learned in class, brewed from your book or from memory (in
+  // the next room of the game). It brews until you are across the chasm, while you carry no hot cocoa.
   async function lightCauldron() {
-    if (run.brewed) { floatText('The cauldron is spent', innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
+    if (!cauldronOpen()) { floatText(run.crossed ? 'The cauldron has gone cold' : 'Your cocoa is still hot', innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
     busy = true; leg = null; auto = false;
     st.kindle(cauldron.cauldron); sfx.flare();
     await ctx.wait(.8);
-    const i = await choice(ctx, {
-      title: 'An old cauldron', cls: 'small',
-      html: '<p>The fire catches under it. There are a few dusty jars on the shelf: enough for one brew, from memory.</p>',
-      options: [...RECIPES.map(r => r.name), 'Not now'],
-    });
-    if (!ctx.alive) return;
-    if (i >= RECIPES.length) { st.kindle(cauldron.cauldron, false); busy = false; return; }
+    const mine = RECIPES.filter(r => brewsKnown().includes(r.id));
+    let i;
+    for (;;) {
+      const cold = run.potions.healing > 0 ? ' The cocoa in your satchel has gone cold; this would brew it hot.' : '';
+      i = await choice(ctx, {
+        title: 'An old cauldron', cls: 'small',
+        html: mine.length
+          ? `<p>The fire catches under it. There are a few dusty jars on the shelf, enough for a brew.</p><div class="mz-brewlist">${mine.map(r => `<span>${flaskImg(r.id, 54)}<b>${r.name}</b></span>`).join('')}</div><p class="fine">What will you brew? Your book has the recipes.${cold}</p>`
+          : '<p>The fire catches under it, and there are dusty jars on the shelf. But you never learned a potion in class, and the book has no recipe for you.</p>',
+        options: [...mine.map(r => r.name), 'Read my book', 'Not now'],
+      });
+      if (!ctx.alive) return;
+      if (i !== mine.length) break;
+      await openBook({ tab: 'potions' });
+      if (!ctx.alive) return;
+    }
+    if (i > mine.length) { st.kindle(cauldron.cauldron, false); busy = false; return; }
     run.x = here.x; run.y = here.y; run.d = dir; run.light = st.light;
-    F.brew = RECIPES[i].id; save.store();
+    F.brew = mine[i].id; save.store();
     ctx.go('mazebrew');
   }
   // a knight you slipped past stands aside, puzzled, looking at the wall
@@ -563,7 +585,8 @@ async function maze(ctx) {
     if (busy && !flying || inChamber || document.body.classList.contains('mz-duelling')) return;
     if (!(run.potions[id] > 0)) { sfx.fizz(); return; }
     if (id !== 'healing') { floatText(`${POTIONS[id].name}: no use for it here`, innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
-    run.potions[id]--; run.drank = (run.drank || 0) + 1;
+    if (!hotCocoa()) { sfx.fizz(); floatText('Cold as stone. Brew it hot at the old cauldron', innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
+    run.potions[id]--; run.hot--; run.drank = (run.drank || 0) + 1;
     sfx.bubble(); setTimeout(() => sfx.sparkle(), 300);
     warmT = WARM; const c0 = cold; tween(1.2, k => { cold = lerp(c0, 0, k); });
     brighten(Math.min(1, st.light + .15));
@@ -1036,6 +1059,7 @@ async function maze(ctx) {
     busy = true; leg = null; auto = false;
     flashVignette('hurt'); sfx.freeze?.();
     floatText('The cold drives you back', innerWidth / 2, innerHeight * .4, '#bfe3ff', 24);
+    if (!hotCocoa()) banner('Too cold to cross. Brew Peppermint Cocoa hot at the old cauldron: the recipe is in your book (B).', 5200);
     const back = (ledge.toGap + 2) % 4, n = at(back, ledge), c = st.centre(n.x, n.y), a = { x: view.x, z: view.z };
     await turnTo(back);
     await tween(1.2, k => { view.x = lerp(a.x, c.x, k); view.z = lerp(a.z, c.z, k); view.bob += .05; });
@@ -1060,6 +1084,13 @@ async function maze(ctx) {
   };
   addEventListener('keydown', onKey); addEventListener('keyup', onKeyUp);
   ctx.cleanups.push(() => { removeEventListener('keydown', onKey); removeEventListener('keyup', onKeyUp); }, () => { run.light = st.light; save.write(); });
+  // the book: the passages stand still while it is read (a duel pauses itself); not on a broom, nor in the chamber
+  holdWhileReading(ctx, () => !document.body.classList.contains('mz-duelling'));
+  {
+    const btn = document.getElementById('btn-book');
+    ctx.onUpdate(() => { if (btn) btn.disabled = flying || inChamber; });
+    ctx.cleanups.push(() => { if (btn) btn.disabled = false; });
+  }
   // for testing on this computer
   ctx.mz = {
     st, run, here, cast, go, turnBack, drink, duel,
@@ -1085,32 +1116,38 @@ async function maze(ctx) {
   go();
 }
 
-// ---------- the old cauldron: one brew, from memory ----------
+// ---------- the old cauldron: one brew, from your book or from memory ----------
 async function mazebrew(ctx) {
   setBackdrop(''); hudTitle('The Longest Night · An Old Cauldron');
   const F = save.data.finale = save.data.finale || {}, run = F.run;
   const rec = RECIPES.find(r => r.id === F.brew) || RECIPES[0];
-  const st = world.set('dungeon', { ingredients: SHELF.map(id => ({ id, color: ING[id].color })) });
+  // pulled back from the bench, so the cauldron, the fire under it and the jars on the shelf all show
+  const st = world.set('dungeon', { ingredients: SHELF.map(id => ({ id, color: ING[id].color })), zoom: .8 });
   // not the warm classroom: a cold corner far under the school, lit only by the fire under the pot
   ctx.ui.prepend(el('div', { class: 'mz-cellar' }, el('i')));
   helpButton(ctx, {
-    ask: () => ({ title: rec.name, text: rec.steps.map(stepText).join(', then ') + '.' }),
+    ask: () => ({ title: rec.name, text: rec.steps.map(stepText).join(', then ') + '. (Your book has it too: B.)' }),
     onUse: () => { F.help = (F.help || 0) + 1; save.store(); },
   });
+  holdWhileReading(ctx);
   const q = await brew(ctx, st, rec, { blind: true, strict: true });
   if (!ctx.alive) return;
   delete F.brew;
   const good = q >= 60;
   if (run && !run.over) {
-    run.brewed = rec.id;                                     // one brew: the jars are used up either way
-    if (good) { run.potions[rec.id] = (run.potions[rec.id] || 0) + 1; givePoints(5, 'a potion brewed from memory'); run.points = (run.points || 0) + 5; }
+    if (good || !run.brewed) run.brewed = rec.id;              // what was brewed, for the night's record
+    if (good) {
+      run.potions[rec.id] = (run.potions[rec.id] || 0) + 1;
+      if (rec.id === 'healing') run.hot = Math.min(run.potions.healing, (run.hot || 0) + 1);   // straight off the fire
+      if (!run.brewPts) { run.brewPts = true; givePoints(5, 'a potion brewed from memory'); run.points = (run.points || 0) + 5; }
+    }
   }
   save.store();
   if (good) sfx.success(); else sfx.fizz();
   await choice(ctx, {
     title: good ? `${rec.name}, bottled` : 'Spoiled', cls: 'small',
-    html: good ? `<div class="vial" style="--c:#${rec.color.toString(16).padStart(6, '0')}"></div><p>Quality <b>${q}%</b>. One dose, into your satchel.</p>`
-      : `<p>Quality <b>${Math.max(0, q)}%</b>. It curdles into a grey sludge, and the jars are empty.</p>`,
+    html: good ? `<div class="flask-show">${flaskImg(rec.id, 120)}</div><p>Quality <b>${q}%</b>. One dose, into your satchel${rec.id === 'healing' ? ', and hot: drink it at the chasm (key 1)' : ''}.</p>`
+      : `<p>Quality <b>${Math.max(0, q)}%</b>. It curdles into a grey sludge.${run && Math.min(run.hot || 0, run.potions.healing || 0) ? '' : ' Light the fire again for another go: your book has the recipe.'}</p>`,
     options: ['Back to the passages'],
   });
   if (ctx.alive) ctx.go('maze');

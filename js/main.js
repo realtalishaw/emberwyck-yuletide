@@ -34,8 +34,9 @@ async function go(name, p = {}) {
   $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : ['versus', 'duelclub'].includes(name) ? 'Leave' : 'Leave class';
   ctx = makeCtx(go);
   document.body.dataset.scene = name;
-  // the spellbook is to hand on the grounds and in every duel, once there is a spell in it
-  $('#btn-book').hidden = !(save.data.spells || []).length || !['hub', 'dada', 'exam', 'advDada', 'duelclub', 'versus'].includes(name);
+  // the spellbook is to hand on the grounds, in every duel and down in the frozen passages, once there is a spell in it
+  $('#btn-book').hidden = !(save.data.spells || []).length || !['hub', 'dada', 'exam', 'advDada', 'duelclub', 'versus', 'maze', 'mazebrew'].includes(name);
+  $('#btn-book').disabled = false;
   fade.classList.remove('on');
   Promise.resolve().then(() => scenes[name](ctx, p)).catch(e => console.error(e));
 }
@@ -46,7 +47,7 @@ function frame(now) {
   tracker.tick(now);
   voice.tick(now);
   dwellTick(dt);
-  if (ctx) for (const f of [...ctx.updaters]) f(dt, now / 1000);
+  if (ctx && !ctx.paused) for (const f of [...ctx.updaters]) f(dt, now / 1000);      // paused: the book is open (spellbook.js)
   world.render(dt, now / 1000, wand);
   fx.frame(dt, wand, ctx ? ctx.drawers : []);
   // the little camera picture is only there while the camera is on
@@ -111,7 +112,15 @@ async function boot() {
   $('#btn-leave').onclick = () => go('hub');
   $('#btn-recal').onclick = () => go('wandshop', { recal: true });
   $('#btn-pass').onclick = () => go('pass');
-  $('#btn-book').onclick = () => openBook();
+  const bookAt = () => document.body.dataset.scene === 'mazebrew' ? { tab: 'potions' } : undefined;   // at the cauldron: the recipes
+  $('#btn-book').onclick = () => openBook(bookAt());
+  // B opens it wherever the button is to hand (a duel listens for B itself, and the book closes on B)
+  addEventListener('keydown', e => {
+    if (e.key !== 'b' && e.key !== 'B' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const b = $('#btn-book');
+    if (b.hidden || b.disabled || document.body.classList.contains('mz-duelling') || e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+    e.preventDefault(); openBook(bookAt());
+  });
   // a game with a student pass may have been played on another computer since this tab was last
   // looked at: between lessons, fetch the newer copy
   document.addEventListener('visibilitychange', async () => {
