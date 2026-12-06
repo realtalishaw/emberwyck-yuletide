@@ -20,14 +20,15 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 export const CELL = 4, HIGH = 4.5, EYE = 1.62;
 // The way through: S the stair down from the hall; then a locked door (D), a snow-knight (K), a wall of ice (I),
-// a dead end whose far wall is not a wall (H); beyond it a ledge (L) over a chasm (~), the broom waiting on the
-// far ledge (Q); then fallen beams (B) with a knight behind them, the great knight (G) and the chamber's arch (E).
-// Braziers (R), a potion (P) and an old cauldron (C) wait down the side passages.
+// a dead end whose far wall is not a wall (H); beyond it a ledge (L) over a chasm (~), your broom frozen to a spur of
+// rock just out from it, and the far ledge (Q); then fallen beams (B) with a knight behind them, the great knight (G)
+// and the chamber's arch (E). Braziers (R), a potion (P) and an old cauldron (C) wait down the side passages, and
+// two finds: Turnback Draughts (T), a second chance at whatever goes wrong, and an old map scroll (M).
 export const MAP = [
   '###E#########',
   '###G#########',
   '###.KB.....##',
-  '#######Q##.##',
+  '#######Q##T##',
   '######~~~#R##',
   '######~~~####',
   '######~~~####',
@@ -37,14 +38,14 @@ export const MAP = [
   '######~~~####',
   '######~~~####',
   '#P#####L#####',
-  '#.#####H#####',
+  '#T#####H#####',
   '#.......#####',
   '####I######C#',
   '####.######.#',
   '#......K....#',
   '#.########.##',
   '#R########.##',
-  '##R......D.##',
+  '##RM.....D.##',
   '######.######',
   '######S######',
 ];
@@ -61,7 +62,7 @@ export function parseMap(rows = MAP) {
     const c = at(x, y);
     if (c === 'S') start = { x, y };
     else if (c === 'E') goal = { x, y };
-    else if ('IDBHKGRPCLQ'.includes(c)) things.push({ x, y, c });
+    else if ('IDBHKGRPCLQTM'.includes(c)) things.push({ x, y, c });
   }
   // how many cells each is from the stair (through everything but solid wall): what faces you, faces that way
   const dist = {};
@@ -322,6 +323,27 @@ export function maze({ map = MAP } = {}) {
       const liquid = add(flask, new THREE.SphereGeometry(.13, 12, 8), std(0xff4060, { emissive: 0xff4060, emissiveIntensity: .8 }), [0, -.02, 0]);
       const halo = glow(0xff6080, 1.1, .5); flask.add(halo);
       t.flask = flask; t.liquid = liquid; t.halo = halo;
+    } else if (c === 'T' || c === 'M') {
+      // the finds: a Turnback Draught (a slim flask of silver-violet, swirling the wrong way round) or an old map,
+      // rolled and tied. Each bobs and glows like the potions (t.flask), and goes when you walk over it.
+      const flask = new THREE.Group(); flask.position.y = .9; g.add(flask);
+      const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .05, transmission: .6, thickness: .2, transparent: true, opacity: .7 });
+      let col;
+      if (c === 'T') {
+        col = 0xc4a8ff;
+        add(flask, new THREE.CylinderGeometry(.09, .13, .34, 14), glass, [0, 0, 0]);
+        add(flask, new THREE.CylinderGeometry(.04, .05, .14, 10), glass, [0, .23, 0]);
+        add(flask, new THREE.CylinderGeometry(.075, .115, .28, 12), std(col, { emissive: col, emissiveIntensity: .9 }), [0, -.02, 0]);
+        add(flask, new THREE.CylinderGeometry(.045, .045, .05, 8), std(0x6a4528), [0, .31, 0]);
+      } else {
+        col = 0xffe2a0;
+        const paper = std(0xe9dcb8, { roughness: .9, emissive: 0x3a2c10, emissiveIntensity: .4 });
+        add(flask, new THREE.CylinderGeometry(.09, .09, .5, 14), paper, [0, 0, 0], [0, 0, Math.PI / 2]);
+        for (const sx of [-.28, .28]) add(flask, new THREE.CylinderGeometry(.03, .03, .08, 8), oak, [sx, 0, 0], [0, 0, Math.PI / 2]);
+        add(flask, new THREE.TorusGeometry(.095, .014, 6, 16), std(0xa8302a), [0, 0, 0], [0, Math.PI / 2, 0]);
+      }
+      const halo = glow(col, 1.1, .5); flask.add(halo);
+      t.flask = flask; t.halo = halo;
     } else if (c === 'C') {
       // an old iron cauldron on three legs over a dead hearth, a dusty shelf of jars beside it
       const pot = new THREE.Group(); g.add(pot);
@@ -432,20 +454,57 @@ export function maze({ map = MAP } = {}) {
     cavern = { X0, X1, Z0, Z1, TOP, DEEP, obstacles, g, motes, W };
   }
 
-  // the broom, on the far ledge: the flying broom's own model when it loads, a plainer one made here until then
-  let broom = null;
+  // the broom: frozen to a spur of rock just out from the near ledge, under a crust of ice and snow (Thawsplash melts
+  // it, then you can call the broom to you). The flying broom's own model when it loads, a plainer one made here
+  // until then. The lamp burns on the far ledge, the one light across the dark.
+  let broom = null, crust = null;
   {
-    const Q = M.things.find(t => t.c === 'Q');
-    if (Q) {
-      const T = things[key(Q.x, Q.y)];
+    const Q = M.things.find(t => t.c === 'Q'), L = M.things.find(t => t.c === 'L');
+    if (Q && L) {
+      const T = things[key(Q.x, Q.y)], gd = things[key(L.x, L.y)].toGap;
+      const [gx, gz] = DIRS[gd], [sx, sz] = DIRS[(gd + 1) % 4];             // out over the drop, and to the right
+      const lip = centre(L.x, L.y).add(V(gx * CELL / 2, 0, gz * CELL / 2));
+      const at = lip.clone().add(V(gx * 3.4 + sx * 1.8, 0, gz * 3.4 + sz * 1.8));
+      // the spur: craggy stone from the cavern wall out into the dark, its top rimed with old ice
+      const rockM = std(0x434a5e, { roughness: .95, flatShading: true }), rime = std(0xd6ecff, { roughness: .35, emissive: 0x1d3a58, emissiveIntensity: .5, flatShading: true });
+      for (let k = -.7, i = 0; k < 6; k += .85, i++) {
+        const r = .8 + (i % 3) * .12;
+        const s = add(root, new THREE.DodecahedronGeometry(r, 0), rockM, [at.x + sx * k, -.62 - (i % 2) * .15, at.z + sz * k], [i * 1.3, i * .7, 0]);
+        s.scale.set(1, .7, 1.1);
+        if (i % 2 === 0) add(root, new THREE.ConeGeometry(.12, .7 + (i % 3) * .3, 7), rime, [at.x + sx * k + gx * .5, -1.3, at.z + sz * k + gz * .5], [Math.PI, 0, 0]);
+      }
       broom = new THREE.Group();
       const made = new THREE.Group(); broom.add(made);
       add(made, new THREE.CylinderGeometry(.035, .045, 1.9, 8), std(0x6a4528, { roughness: .7 }), [0, 0, 0], [Math.PI / 2, 0, 0]);
       add(made, new THREE.ConeGeometry(.2, .75, 12, 1, true), std(0xb08a4a, { roughness: .95, side: THREE.DoubleSide }), [0, 0, 1.2], [-Math.PI / 2, 0, 0]);
-      const home = centre(Q.x, Q.y).add(V(DIRS[T.toGap][0] * 1.3, .9, DIRS[T.toGap][1] * 1.3));
-      broom.position.copy(home); broom.rotation.y = .6;
+      const home = at.clone().add(V(sx * .7, .3, sz * .7));
+      broom.position.copy(home); broom.rotation.set(0, Math.atan2(sx, sz), .08);
       root.add(broom);
-      broom.userData = { home: home.clone(), made };
+      broom.userData = { home: home.clone(), made, frozen: true };
+      // the crust: drifts of snow over the middle of it, and a shell of ice over that, the two ends sticking out
+      const cg = new THREE.Group(); cg.position.copy(home); cg.rotation.y = broom.rotation.y; root.add(cg);
+      const snowM = new THREE.MeshStandardMaterial({ color: 0xf2f7ff, roughness: 1, flatShading: true, transparent: true });
+      const iceM = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, roughness: .1, metalness: .1, emissive: 0x2a5a8a, emissiveIntensity: .55, transparent: true, opacity: .62, depthWrite: false });
+      const snow = [], ice = [];
+      [[-.38, .3, .06], [0, .36, .1], [.4, .3, .04]].forEach(([z, r, y], i) => {
+        const m = add(cg, new THREE.DodecahedronGeometry(r, 1), snowM, [(i % 2 ? .06 : -.05), y, z]); m.scale.set(1.15, .62, 1); snow.push(m);
+      });
+      [[-.24, .4], [.26, .44]].forEach(([z, r]) => { const m = add(cg, new THREE.IcosahedronGeometry(r, 1), iceM, [0, .02, z]); m.scale.set(1, .7, 1.25); ice.push(m); });
+      const shine = glow(0xcfeaff, 2.2, .35); shine.position.y = .3; cg.add(shine);
+      const coldL = new THREE.PointLight(0xcfe6ff, 7, 7, 1.5); coldL.position.set(lip.x + sx * .6, 2.2, lip.z + gz * 1.2); root.add(coldL);
+      crust = {
+        g: cg, home,
+        // q from 0 (frozen fast) to 1 (melted back to a skin of ice on the stone)
+        melt(q) {
+          for (const m of snow) { m.material.opacity = 1 - q; m.scale.y = .62 * (1 - q * .9); m.visible = q < .999; }
+          for (const m of ice) { m.material.opacity = .62 - q * .42; m.scale.set(1 - q * .45, .7 * (1 - q * .7), 1.25 * (1 - q * .3)); }
+          shine.material.opacity = .35 * (1 - q * .6);
+        },
+        // the ice holds: a shudder
+        shake(a) { cg.position.x = home.x + a * .04; broom.rotation.z = .08 + a * .06; },
+      };
+      // the spur is in the way of a broom flown too low
+      if (cavern && sz === 0) cavern.obstacles.push({ x: at.x + sx * 2.6, z: at.z, r: 1, w: 3.4, y0: -3, y1: .3 });
       glbOnce('fly-broom.glb').then(s => {
         if (!s) return;
         const b = s.clone(); const box = new THREE.Box3().setFromObject(b), size = box.getSize(V(0, 0, 0));
@@ -455,7 +514,7 @@ export function maze({ map = MAP } = {}) {
         const c2 = new THREE.Box3().setFromObject(b).getCenter(V(0, 0, 0)); b.position.sub(c2);
         made.visible = false; broom.add(b);
       });
-      // a lamp left burning beside it: the one light across the dark
+      // a lamp left burning on the far ledge: the one light across the dark
       const lamp = flame(0xffc070, 1.2); lamp.position.copy(centre(Q.x, Q.y)).add(V(-1.4, 1.1, DIRS[T.toGap][1] * .6)); root.add(lamp);
       const farL = new THREE.PointLight(0xffb468, 16, 22, 1.3); farL.position.copy(lamp.position).add(V(.6, .5, DIRS[T.toGap][1] * 1.2)); root.add(farL);
       const post = add(root, new THREE.CylinderGeometry(.05, .07, 1.1, 8), iron, [lamp.position.x, .55, lamp.position.z]);
@@ -543,7 +602,7 @@ export function maze({ map = MAP } = {}) {
   let duel = null;                                            // { t, knight, opp } while a duel is on
   const st = {
     scene, camera, root, map: M, things, flames, sconces, plinths, eternal: eternalS, chamber, chamberCentre: cc, lantern, lanternGlass,
-    cavern, broom,
+    cavern, broom, crust,
     view, light: 1, shake: 0, veil: 0, noWand: false,
     centre, CELL, rock,
     opp: null,
@@ -612,7 +671,7 @@ export function maze({ map = MAP } = {}) {
         }
         p.needsUpdate = true;
       }
-      if (broom && !broom.userData.held) { const h = broom.userData.home; if (!broom.userData.moving) broom.position.y = h.y + Math.sin(t * 1.6) * .06; }
+      if (broom && !broom.userData.held && !broom.userData.frozen) { const h = broom.userData.home; if (!broom.userData.moving) broom.position.y = h.y + Math.sin(t * 1.6) * .06; }
       // flames: flicker, and the pool of real lights goes to the nearest lit ones
       const eyeW = camera.position.clone();
       const lit = [];

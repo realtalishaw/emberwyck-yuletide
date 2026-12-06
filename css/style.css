@@ -1259,6 +1259,12 @@ body.mz-duelling .mz-ctls, body.mz-duelling .mz-lean, body.mz-duelling .mz-belt,
 .mz-lean.can { opacity: .85; animation: leanCan 1.6s ease-in-out infinite; }
 .mz-lean.can.on, .mz-lean.on { opacity: 1; animation: none; }
 @keyframes leanCan { 50% { opacity: .4; } }
+/* the finds: the Turnback Draught on the belt (drunk by itself, so not a button), and the old map under the light bar */
+.mz-belt .mz-turnback { cursor: default; background: rgba(22, 12, 40, .72); border-color: rgba(196, 168, 255, .6); }
+.mz-belt .mz-turnback.spent { filter: grayscale(1) brightness(.55); }
+.mz-map { display: block; margin-top: 4px; padding: 6px; border-radius: 6px; background: rgba(40, 30, 16, .62); border: 1px solid rgba(232, 195, 106, .45);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .45); box-sizing: content-box; }
+body.mz-flying .mz-map { display: none; }
 /* the maze's old cauldron reuses the Potions room, made cold and dark: no windows, no fairy lights, only the fire */
 .mz-cellar { position: fixed; inset: 0; pointer-events: none; z-index: 0; background: rgba(12, 20, 44, .42); }
 .mz-cellar i { position: absolute; inset: 0;
