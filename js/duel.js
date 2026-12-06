@@ -344,7 +344,9 @@ export function runDuel(ctx, cfg) {
     }
     // ----- a live rival's moves -----
     function begin(m) {
-      O.A = { type: m.type, t: 0, windup: m.open ? .35 : VERSUS.windup[m.type], launched: false, fly: 0, travel: VERSUS.travel[m.type], resolved: false, bolt: null, pow: m.pow, open: m.open };
+      // a computer opponent's spells come slower the easier it is (cfg.rivalPace): Easy gives as long a warning as class does
+      const rp = cfg.rivalPace || 1, wind = m.type === 'spark' ? .05 + .25 * (rp - 1) : VERSUS.windup[m.type] * rp;
+      O.A = { type: m.type, t: 0, windup: m.open ? .35 * rp : wind, launched: false, fly: 0, travel: VERSUS.travel[m.type] * (1 + (rp - 1) * .4), resolved: false, bolt: null, pow: m.pow, open: m.open };
       O.state = 'windup'; sfx.warn();
     }
     function heard(m) {

@@ -12,12 +12,15 @@ export const HOUSES = {
 export const HOUSE_IDS = Object.keys(HOUSES);
 export const houseOf = (d = save.data) => HOUSES[d.house] || null;
 
-// A little shield in the house's colours, with its initial.
+// The house's painted crest (media/art/crest-<house>.webp), `size` px wide.
 export function crestSVG(id, size = 54) {
   const h = HOUSES[id];
   if (!h) return '';
-  return `<svg class="crest-svg" viewBox="0 0 100 110" width="${size}" aria-label="${h.name}"><path d="M50 4 92 18v38c0 26-18 42-42 50C26 98 8 82 8 56V18Z" fill="${h.dark}" stroke="${h.color}" stroke-width="5"/><path d="M50 14 82 25v31c0 20-13 33-32 40Z" fill="${h.color}" opacity=".28"/><text x="50" y="72" text-anchor="middle" font-family="Cinzel Decorative, Cinzel, serif" font-weight="700" font-size="50" fill="${h.color}">${h.name[0]}</text></svg>`;
+  return `<img class="crest-svg crest-img" src="/media/art/crest-${id}.webp" width="${size}" height="${Math.round(size * 420 / 380)}" alt="${h.name} crest" decoding="async">`;
 }
+// The school's own crest, and its wax seal.
+export const academyCrest = (size = 54) => `<img class="crest-img" src="/media/art/crest-academy.webp" width="${size}" height="${Math.round(size * 420 / 376)}" alt="Emberwyck Academy crest" decoding="async">`;
+export const academySeal = (size = 60) => `<img class="seal-img" src="/media/art/seal-academy.webp" width="${size}" height="${size}" alt="" decoding="async">`;
 
 // Give (or, with a negative number, take away) house points, and say so.
 export function givePoints(n, why) {

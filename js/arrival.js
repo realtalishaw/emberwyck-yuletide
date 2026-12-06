@@ -12,6 +12,7 @@ import { world } from './world.js';
 import { wand } from './tracker.js';
 import { sfx, sound } from './sfx.js';
 import { hudTitle, setBackdrop } from './ui.js';
+import { academySeal } from './school.js';
 import { MEDIA, still, film, play, fade, score, SOFT, UNDER } from './films.js';
 
 const SCHOOL = 'Emberwyck Academy';
@@ -279,7 +280,7 @@ async function letter(ctx) {
   const signBox = el('div', { class: 'sign hidden' }, welcome, el('label', { class: 'sign-line' }, input), el('div', { class: 'row' }, accept));
   const paper = el('article', { class: 'scroll-letter', 'aria-live': 'polite' },
     el('header', {},
-      el('div', { class: 'scroll-crest', 'aria-hidden': 'true', text: 'E' }),
+      el('div', { class: 'scroll-crest art', 'aria-hidden': 'true', html: academySeal(64) }),
       el('h2', { class: 'ink ink-title', text: SCHOOL }),
       el('p', { class: 'ink ink-of', text: `of ${CRAFT}` }),
       el('p', { class: 'ink ink-sub', text: 'The Yuletide Ball' })),

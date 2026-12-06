@@ -17,10 +17,10 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 export const LEVELS = {
-  easy: { name: 'Tinwhistle', model: 'claude-haiku-5-5', react: .35, delay: [.6, 1.0], perfect: .05, dodge: .04, gap: [2.2, 3.2], think: 5.5, potions: {}, points: 3 },
-  medium: { name: 'Copperkettle', model: 'claude-haiku-5-5', react: .55, delay: [.42, .75], perfect: .15, dodge: .1, gap: [1.5, 2.4], think: 4.5, potions: { healing: 1 }, points: 6 },
-  hard: { name: 'Ironquill', model: 'claude-sonnet-5-5', react: .72, delay: [.3, .52], perfect: .3, dodge: .2, gap: [1.0, 1.7], think: 3.5, potions: { healing: 1, thunder: 1 }, points: 10 },
-  expert: { name: 'Grimfrost', model: 'claude-opus-5-5', react: .86, delay: [.22, .4], perfect: .45, dodge: .3, gap: [.7, 1.3], think: 3, potions: { healing: 2, thunder: 1, focus: 1 }, points: 15 },
+  easy: { name: 'Tinwhistle', model: 'claude-haiku-5-5', react: .35, delay: [.6, 1.0], perfect: .05, dodge: .04, gap: [3.4, 4.8], sparkGap: [1.6, 2.6], think: 5.5, potions: {}, points: 3 },
+  medium: { name: 'Copperkettle', model: 'claude-haiku-5-5', react: .55, delay: [.42, .75], perfect: .15, dodge: .1, gap: [2.4, 3.4], sparkGap: [1.0, 1.6], think: 4.5, potions: { healing: 1 }, points: 6 },
+  hard: { name: 'Ironquill', model: 'claude-sonnet-5-5', react: .72, delay: [.3, .52], perfect: .3, dodge: .2, gap: [1.4, 2.2], sparkGap: [.55, .95], think: 3.5, potions: { healing: 1, thunder: 1 }, points: 10 },
+  expert: { name: 'Grimfrost', model: 'claude-opus-5-5', react: .86, delay: [.22, .4], perfect: .45, dodge: .3, gap: [.8, 1.4], sparkGap: [.35, .7], think: 3, potions: { healing: 2, thunder: 1, focus: 1 }, points: 15 },
 };
 export const DAILY_USD = 16;                                     // the most the club's mind may spend in a day (UTC)
 const PRICE = { 'claude-haiku-5-5': [.10, .50], 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20] };   // $ per million tokens in, out
@@ -277,7 +277,7 @@ export class DuelBot {
     const pow = t < this.strong ? 2 : 1;
     if (s === 'driftaloft' && t < this.rivalStun) { this.send({ k: 'lift', dur: LIFT }); this.rivalStun = t + LIFT; this.note('you lifted the staggered student into the air'); }
     else { this.send({ k: 'atk', type: CASTS[s], pow }); this.note(`you cast ${s}`); }
-    this.nextAct = t + (s === 'spark' ? rand(.35, .7) : gap());
+    this.nextAct = t + (s === 'spark' ? rand(...this.L.sparkGap) : gap());
   }
 
   // The duellist's own instincts, for when its mind is elsewhere (or not to be had)

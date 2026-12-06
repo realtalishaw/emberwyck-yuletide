@@ -11,7 +11,7 @@ import { storefront, shopfloor, wandBox, boxTip, glint, mishap, blaze } from './
 import { LINES, line, WOOD_KEY, CORE_KEY } from './alderwick.js';
 import { playArt } from './play-art.js';
 import { picture, notes, cover } from './films.js';
-import { HOUSES, HOUSE_IDS, houseOf, crestSVG, classAward, CLASS_WORTH, ADVANCED_MARK } from './school.js';
+import { HOUSES, HOUSE_IDS, houseOf, crestSVG, academyCrest, classAward, CLASS_WORTH, ADVANCED_MARK } from './school.js';
 
 const SCHOOL = 'Emberwyck Academy';
 const MAKER = 'Mr. Alderwick';
@@ -44,6 +44,7 @@ function wandSVG(hex, w = 300) {
 <rect x="92" y="12" width="5" height="16" rx="2" fill="#d9b25c"/><rect x="40" y="13" width="4" height="14" rx="2" fill="#d9b25c" opacity=".8"/>
 <circle cx="8" cy="20" r="7" fill="${c}"/><circle cx="8" cy="20" r="7" fill="#000" opacity=".3"/></svg>`;
 }
+const WOOD_ART = { Hawthorn: 'hawthorn', 'Silver Birch': 'birch', Applewood: 'apple', Ebony: 'ebony' };   // media/art/wand-*.webp
 const wandLabel = w => `${w.wood} and ${w.core}, ${w.length} inches`;
 
 // ---------- getting ready to play ----------
@@ -304,7 +305,7 @@ async function fitting(ctx, tries, hooks = null) {
     said.textContent = '';
     const boxed = hooks ? await hooks.onTry(i, w, card) : false;      // its box opens on the counter
     if (!ctx.alive) return null;
-    wandArt.innerHTML = boxed ? '' : wandSVG(w.hex, 240);
+    wandArt.innerHTML = boxed ? '' : WOOD_ART[w.wood] ? `<img class="wand-art wand-img" src="/media/art/wand-${WOOD_ART[w.wood]}.webp" width="240" alt="">` : wandSVG(w.hex, 240);
     told = () => {
       body.innerHTML = `<b>${esc(w.wood)}</b> and ${esc(w.core)}.<br>Touch ${fingerOn() ? 'your <b>fingertip</b>' : cameraOn() ? 'the <b>tip of your wand</b>' : 'the <b>pointer</b>'} to the glowing star in the mirror, and hold it perfectly still until the ring closes.`;
       tip.textContent = fingerOn() ? 'Point with one finger, as if it were the wand, and keep your whole hand in the picture. The gold line is the finger the mirror is following.'
@@ -460,7 +461,7 @@ async function graduation(ctx) {
   const rows = [['Charms', d.grades.charms], ['Potions', d.grades.potions], ['Duelling and Defence', d.grades.dada]]
     .map(([n, g]) => `<tr><td>${n}</td><td>${gradeOf(g || 60)}</td></tr>`).join('');
   ctx.ui.append(el('article', { class: 'panel parchment diploma' },
-    el('div', { class: 'letter-crest', text: 'E' }),
+    el('div', { class: 'letter-crest art', html: academyCrest(58) }),
     el('p', { class: 'sub', text: `${SCHOOL} of Magical Arts` }),
     el('h1', { text: 'Certificate of Graduation' }),
     el('p', { class: 'dip-line', text: 'This is to certify that' }),
@@ -497,7 +498,9 @@ const CUP_SHAPES = [   // four simple trophies for the drawn case: loving cup, g
   '<path d="M26 4h12l-2 6h-8z"/><path d="M18 12h28c0 18-6 26-14 28-8-2-14-10-14-28z"/><path d="M18 16c-9 2-9 14 0 16M46 16c9 2 9 14 0 16" fill="none" stroke-width="3"/><path d="M29 40h6v12h-6z"/><path d="M19 52h26l3 10H16z"/>',
   '<path d="M10 18h44c-2 12-10 18-22 18S12 30 10 18z"/><path d="M29 36h6v16h-6z"/><path d="M21 52h22l3 10H18z"/>',
 ];
-const trophyArt = (i, gold) => `<svg viewBox="0 0 64 64" class="tc-art"><g fill="url(#tc-${gold ? 'gold' : 'silver'})" stroke="${gold ? '#7a5a1c' : '#6f7782'}">${CUP_SHAPES[i % 4]}</g></svg>`;
+const CUP_ART = ['cup', 'goblet', 'urn', 'bowl'];     // media/art/trophy-*.webp, in CUP_SHAPES' order; silver is the gold one, greyed
+const trophyArt = (i, gold) => `<img class="tc-art${gold ? '' : ' silver'}" src="/media/art/trophy-${CUP_ART[i % 4]}.webp" alt="">`;
+const trophyArtDrawn = (i, gold) => `<svg viewBox="0 0 64 64" class="tc-art"><g fill="url(#tc-${gold ? 'gold' : 'silver'})" stroke="${gold ? '#7a5a1c' : '#6f7782'}">${CUP_SHAPES[i % 4]}</g></svg>`;
 
 async function cup(ctx, params = {}) {
   setBackdrop('night'); hudTitle(`${SCHOOL} · Trophy Room`);

@@ -31,7 +31,7 @@ export function setBackdrop(name) {
   const b = $('#backdrop');
   b.className = name || '';
   // by night the castle is drawn in 3D (castle3d.js); the flat picture is only for a computer that cannot
-  b.innerHTML = name === 'night' && !document.body.dataset.gl ? CASTLE : '';
+  b.innerHTML = name === 'night' && !document.body.dataset.gl ? '<img class="scene castle-plate" src="/media/art/castle-night.webp" alt="">' : '';     // without WebGL: the painted castle (CASTLE is the old drawing)
 }
 
 let bannerT = 0;
@@ -218,13 +218,21 @@ export function reach(ctx, nx, ny, { label = '', hold = .45, r = .075, color = '
 // ---------- the mouse button (mouse play only) ----------
 // With the mouse, nothing is drawn until the player presses the button: otherwise every movement of
 // the pointer would count as wand-work. Presses on buttons and the like are left alone.
-const press = { downs: 0, ups: 0, held: false };
+// Every movement while the button is down is kept as it happens (`trail`, in 0..1 of the window), not
+// sampled once a frame: a quick stroke drawn while the scene is busy would otherwise lose its start.
+const press = { downs: 0, ups: 0, held: false, trail: [], base: 0, downAt: 0 };   // base: how many points have been dropped off the front
+const keep = (x, y) => { press.trail.push([x, y]); if (press.trail.length > 4000) { press.trail.splice(0, 2000); press.base += 2000; } };
 addEventListener('mousedown', e => {
   if (e.button !== 0 || wand.mode !== 'mouse') return;
   if (e.target.closest && e.target.closest('button, a, input, select, textarea, label, #hud-right, #dialogue')) return;
   press.held = true; press.downs++;
+  press.downAt = press.base + press.trail.length; keep(e.clientX / innerWidth, e.clientY / innerHeight);
   e.preventDefault();                       // no text selection or image-dragging while drawing a spell
 });
+addEventListener('mousemove', e => {
+  if (wand.mode !== 'mouse') return;
+  keep(e.clientX / innerWidth, e.clientY / innerHeight);
+}, { passive: true });
 const letGo = () => { if (press.held) { press.held = false; press.ups++; } };
 addEventListener('mouseup', e => { if (e.button === 0) letGo(); });
 addEventListener('blur', letGo);
@@ -238,7 +246,15 @@ export const castHelp = () => byMouse()
 // next click finishes it, for anyone who would rather not drag (a trackpad, say).
 class MouseStroke {
   constructor({ minLen = .16 } = {}) { this.minLen = minLen; this.reset(); }
-  reset() { this.drawing = false; this.pts = []; this.len = 0; this.t0 = 0; this.latched = false; this.time = 0; this.lost = 0; this.downs = press.downs; this.ups = press.ups; }
+  reset() { this.drawing = false; this.pts = []; this.len = 0; this.t0 = 0; this.latched = false; this.time = 0; this.lost = 0; this.downs = press.downs; this.ups = press.ups; this.read = press.base + press.trail.length; }
+  // take in every point the mouse passed through since the last frame
+  take() {
+    for (this.read = Math.max(this.read, press.base); this.read < press.base + press.trail.length; this.read++) {
+      const [u, v] = press.trail[this.read - press.base], x = u * fx.W, y = v * fx.H;
+      const last = this.pts[this.pts.length - 1], dd = last ? Math.hypot(x - last[0], y - last[1]) : 99;
+      if (!last) this.pts.push([x, y]); else if (dd > 3) { this.pts.push([x, y]); this.len += dd; }
+    }
+  }
   finish(H) {
     const out = { pts: this.pts, len: this.len, t0: this.t0, clicked: true };
     this.drawing = false; this.pts = []; this.latched = false;
@@ -248,15 +264,18 @@ class MouseStroke {
     const down = press.downs !== this.downs, up = press.ups !== this.ups;
     this.downs = press.downs; this.ups = press.ups;
     if (!this.drawing) {
-      if (down && visible) { this.drawing = true; this.pts = [[x, y]]; this.len = 0; this.time = 0; this.lost = 0; this.latched = false; this.t0 = performance.now(); if (up) this.latched = true; }
+      if (down && visible) {
+        this.drawing = true; this.pts = []; this.len = 0; this.time = 0; this.lost = 0; this.latched = false; this.t0 = performance.now();
+        this.read = press.downAt; this.take();                         // from where the button went down, every point since
+        if (!this.pts.length) this.pts = [[x, y]];
+        // a press and release within one frame is a click (latch) only if it did not move; a fast flick is a stroke
+        if (up) { if (this.len < .03 * H) this.latched = true; else return this.finish(H); }
+      } else this.read = press.base + press.trail.length;
       return null;
     }
     this.time += dt;
     this.lost = visible ? 0 : this.lost + dt;
-    if (visible) {
-      const last = this.pts[this.pts.length - 1], dd = Math.hypot(x - last[0], y - last[1]);
-      if (dd > 3) { this.pts.push([x, y]); this.len += dd; }
-    }
+    if (visible) this.take();
     if (this.latched) { if (down) return this.finish(H); }
     else if (up) {
       if (this.len < .03 * H && this.time < .4) this.latched = true;      // that was a click, not a drag: keep drawing until the next click

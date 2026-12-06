@@ -121,10 +121,10 @@ function meet(ctx, query) {
 
 // The four computer opponents: their names, and how hard they are.
 const LEVELS = [
-  { id: 'easy', name: 'Tinwhistle', label: 'Easy', text: 'Slow to answer, no potions.', points: 3 },
-  { id: 'medium', name: 'Copperkettle', label: 'Medium', text: 'Steady, with a cocoa in its satchel.', points: 6 },
-  { id: 'hard', name: 'Ironquill', label: 'Hard', text: 'Quick, punishes openings, two potions.', points: 10 },
-  { id: 'expert', name: 'Grimfrost', label: 'Expert', text: 'The club champion. A full satchel.', points: 15 },
+  { id: 'easy', pace: 2.3, name: 'Tinwhistle', label: 'Easy', text: 'Slow to answer, no potions.', points: 3 },
+  { id: 'medium', pace: 1.7, name: 'Copperkettle', label: 'Medium', text: 'Steady, with a cocoa in its satchel.', points: 6 },
+  { id: 'hard', pace: 1.25, name: 'Ironquill', label: 'Hard', text: 'Quick, punishes openings, two potions.', points: 10 },
+  { id: 'expert', pace: 1, name: 'Grimfrost', label: 'Expert', text: 'The club champion. A full satchel.', points: 15 },
 ];
 function pickLevel(ctx) {
   return new Promise(res => {
@@ -132,7 +132,7 @@ function pickLevel(ctx) {
       el('h2', { text: 'Practice' }),
       el('p', { class: 'fine', text: 'Duel a clockwork duellist that thinks for itself. Choose how hard, and you begin at once.' }),
       el('div', { class: 'level-grid' }, LEVELS.map(L => el('button', { class: `level-card lv-${L.id}`, 'data-wand': true, onclick: () => { sfx.click(); done(L); } },
-        el('span', { class: 'lv-tag', text: L.label }), el('b', { text: L.name }), el('span', { text: L.text }), el('small', { text: `Win: ${L.points} points` })))),
+        el('img', { class: 'lv-portrait', src: `/media/art/opponent-${L.id}.webp`, alt: '', decoding: 'async' }), el('span', { class: 'lv-tag', text: L.label }), el('b', { text: L.name }), el('span', { text: L.text }), el('small', { text: `Win: ${L.points} points` })))),
       el('div', { class: 'row' }, el('button', { class: 'btn ghost', 'data-wand': true, text: 'Back', onclick: () => { sfx.click(); done(null); } })));
     let over = false;
     function done(v) { if (over) return; over = true; panel.remove(); res(v); }
@@ -185,7 +185,7 @@ async function bouts(ctx, line) {
     }, { salute: !bot });
     if (!ctx.alive) return;
     if (!on) { banner(WHY.left, 3200); return; }
-    const r = await runDuel(ctx, { ...RULES, oppName: bot ? `${bot.name} · ${bot.label}` : house ? `${house.name} rival` : 'Your rival', spells: BOOK, potions: satchel(true), net: line });
+    const r = await runDuel(ctx, { ...RULES, oppName: bot ? `${bot.name} · ${bot.label}` : house ? `${house.name} rival` : 'Your rival', spells: BOOK, potions: satchel(true), net: line, rivalPace: bot ? bot.pace : 1 });
     if (!ctx.alive) return;
     if (r.won === null) return;                            // they left mid-duel, and the duel has said so
     if (bot) { d.club.bot = (d.club.bot || 0) + 1; if (r.won) d.club.botWins = (d.club.botWins || 0) + 1; }

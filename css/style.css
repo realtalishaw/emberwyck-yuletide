@@ -1289,3 +1289,22 @@ body.is-aloft #world, body.is-aloft .film-full { animation: aloftBob 1.1s ease-i
 .lv-tag { font-family: var(--display); font-size: 10px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; color: #fff8e6; }
 .lv-easy .lv-tag { background: #3f7a4a; } .lv-medium .lv-tag { background: #2f6a8a; } .lv-hard .lv-tag { background: #8a5a1a; } .lv-expert .lv-tag { background: #8a1a26; }
 @media (max-width: 760px) { .level-grid { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- painted art (media/art): crests, the seal, the computer duellists, potions, trophies ---------- */
+img.crest-img { display: block; height: auto; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .45)); }
+.dip-line img.crest-img { display: inline-block; vertical-align: middle; }
+.letter-crest.art, .scroll-crest.art { width: auto; height: auto; background: none; border: 0; box-shadow: none; border-radius: 0; }
+.letter-crest.art img { margin: 0 auto; }
+.scroll-crest.art img { display: block; margin: 0 auto; filter: drop-shadow(0 3px 5px rgba(60, 10, 10, .45)); }
+.lv-portrait { display: block; width: 100%; max-width: 132px; aspect-ratio: 1; object-fit: contain; margin: -6px auto 2px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .45)); transition: transform .2s; }
+.level-card:hover .lv-portrait, .level-card:focus-visible .lv-portrait { transform: translateY(-3px) scale(1.04); }
+.potion .flask { background-size: contain; background-repeat: no-repeat; background-position: center bottom; }
+.potion[style*="#e0344a"] .flask, .potion[style*="#36d6c8"] .flask, .potion[style*="#ffc23a"] .flask { width: 42px; height: 48px; border: 0; border-radius: 0; box-shadow: none; filter: drop-shadow(0 0 8px var(--c)); }
+.potion[style*="#e0344a"] .flask { background-image: url(/media/art/potion-healing.webp); }
+.potion[style*="#36d6c8"] .flask { background-image: url(/media/art/potion-focus.webp); }
+.potion[style*="#ffc23a"] .flask { background-image: url(/media/art/potion-thunder.webp); }
+.mz-belt .potion[style] .flask { width: 26px; height: 32px; }
+img.tc-art { display: block; width: 100%; height: auto; }
+img.tc-art.silver { filter: grayscale(1) brightness(1.15) contrast(1.05); }
+img.wand-img { display: block; height: auto; margin: 0 auto; transform: rotate(-38deg); filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .5)); }
+img.castle-plate { width: 100%; height: 100%; object-fit: cover; object-position: 70% 50%; }
