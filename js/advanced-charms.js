@@ -115,7 +115,9 @@ function fly(ctx, { from, to, size, grow = 2.6, dur = .9, arc = .22, spin = .5, 
   document.body.append(d);
   return new Promise(res => {
     let t = 0;
-    const [x0, y0] = from, [x1, y1] = to, lift = fx.H * arc;
+    const [x0, y0] = from, [x1, y1] = to;
+    // it rises on its way, but never off the top of the screen (things on a high shelf come more or less straight down)
+    const lift = Math.max(0, Math.min(fx.H * arc, Math.min(y0, y1) - size[1] * grow * .6 - fx.H * .04));
     const place = u => {
       const e = back ? 1 - smooth(1 - u) : smooth(u);
       const x = x0 + (x1 - x0) * e, y = y0 + (y1 - y0) * e - Math.sin(Math.PI * e) * lift * (back ? -.4 : 1);

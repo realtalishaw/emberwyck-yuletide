@@ -208,6 +208,10 @@ export async function advCharms(ctx) {
   setBackdrop(''); hudTitle('Advanced Charms · Professor Quillby');
   const st = world.set('classroom'), room = st.room, stats = { slips: 0 };
   await Promise.race([st.ready, ctx.wait(4)]);
+  // the shelf runs along the top of the room, so this class's panels sit just under it
+  const place = () => requestAnimationFrame(() => document.body.style.setProperty('--below-shelf', Math.round(room.oy + .128 * 1080 * room.k) + 'px'));
+  place(); addEventListener('resize', place); document.body.classList.add('adv-charms');
+  ctx.cleanups.push(() => { removeEventListener('resize', place); document.body.classList.remove('adv-charms'); });
 
   // what his own castings do (shown once each), and the little echo of each of the student's practice castings
   const shimmerTin = async () => {

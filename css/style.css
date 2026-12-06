@@ -283,9 +283,31 @@ body[data-scene="wandshop"] #world { z-index: 4; pointer-events: none; }
 .quality i { display: block; height: 100%; background: linear-gradient(90deg, #2f8a52, #8fe0a8); transition: width .3s; }
 .quality i.poor { background: linear-gradient(90deg, #8a2f2f, #e08f8f); }
 .ing-label { position: absolute; transform: translate(-50%, 0); font-family: var(--display); font-weight: 600; font-size: 12px; letter-spacing: .06em; padding: 3px 9px; background: rgba(241, 227, 192, .94); color: var(--ink); border-radius: 2px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); pointer-events: none; }
+.ing-label.tight { font-size: 11px; letter-spacing: .03em; padding: 2px 7px; white-space: normal; text-align: center; line-height: 1.15; width: max-content; }
 .brew-help { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 9px 22px; background: rgba(10, 16, 14, .82); border: 1px solid rgba(232, 195, 106, .45); font-style: italic; font-size: 17px; color: #e9dcc0; white-space: nowrap; }
 .vial { width: 54px; height: 86px; margin: 0 auto 14px; border-radius: 8px 8px 26px 26px; border: 3px solid rgba(74, 14, 20, .55); background: linear-gradient(180deg, transparent 22%, var(--c) 22%); box-shadow: 0 0 22px var(--c); position: relative; }
 .vial::before { content: ''; position: absolute; left: 11px; right: 11px; top: -15px; height: 14px; background: #8a6238; border-radius: 3px; }
+/* Advanced Potions: the recipe lives in a book, and the elixir runs against a glass of sand */
+.recipe.in-book .use { margin-bottom: 4px; }
+.step-no { margin: 6px 0 2px; font-family: var(--display); font-weight: 800; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: var(--wine); }
+.sand { margin: 10px 0 0; padding: 6px 10px; border-top: 1px solid rgba(74, 14, 20, .25); font-family: var(--display); font-weight: 700; font-size: 15px; letter-spacing: .08em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sand::before { content: '⧗ '; color: var(--gold-lo); }
+.sand.low { color: #a3121f; animation: sand-low 1s ease-in-out infinite; }
+@keyframes sand-low { 50% { opacity: .55; } }
+.book-btn { margin-top: 12px; width: 100%; }
+.potion-book { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(6, 10, 9, .45), rgba(6, 10, 9, .82)); animation: fin-in .3s ease-out both; }
+.potion-book[hidden] { display: none; }
+.pb-page.panel { position: relative; width: min(520px, 86vw); max-height: 84vh; overflow: auto; padding: 34px 44px 26px; border-radius: 4px 14px 14px 4px;
+  box-shadow: -14px 0 0 -4px #4a2a14, -16px 0 0 -3px #2c170a, inset 26px 0 30px -22px rgba(74, 42, 20, .55), 0 30px 80px rgba(0, 0, 0, .75); animation: pb-open .35s cubic-bezier(.2, .9, .3, 1.1) both; transform-origin: left center; }
+@keyframes pb-open { from { transform: perspective(900px) rotateY(-24deg); opacity: 0; } }
+.pb-page::after { content: ''; position: absolute; right: 18px; top: 0; width: 16px; height: 46px; background: var(--wine); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
+.pb-no { margin: 0 0 6px; font-family: var(--display); font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: var(--ink-soft); }
+.pb-page h3 { font-size: 26px; color: var(--wine-deep); }
+.pb-page .use { font-style: italic; color: var(--ink-soft); margin: 4px 0 14px; padding-bottom: 12px; border-bottom: 1px solid rgba(74, 14, 20, .25); }
+.pb-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 20px; }
+.pb-nav .title-link { color: var(--wine); text-shadow: none; text-decoration-color: rgba(122, 26, 38, .4); font-size: 16px; }
+.pb-nav .title-link:hover { color: var(--wine-deep); }
+.pb-nav .title-link:disabled { opacity: .3; cursor: default; text-decoration: none; }
 
 /* ---------- duel ---------- */
 .duel { position: absolute; inset: 0; pointer-events: none; }
@@ -397,6 +419,22 @@ body.is-dark .telegraph, body.is-dark .spellbook { opacity: 0; }
 .fly-hud { position: absolute; left: 50%; top: 50px; transform: translateX(-50%); text-align: center; pointer-events: none; display: flex; flex-direction: column; gap: 3px; padding: 8px 22px; border-radius: 12px; background: rgba(20, 8, 14, .55); border: 1px solid rgba(232, 195, 106, .5); }
 .fly-hud b { font-family: var(--display); font-weight: 800; font-size: 20px; letter-spacing: .08em; color: var(--gold-hi); white-space: pre; }
 .fly-hud span { font-size: 16px; font-style: italic; color: #f1e6cc; }
+/* riding the broom yourself: gloved hands on the shaft, and the charge carved into it */
+.fly-pov { position: absolute; inset: -4%; pointer-events: none; transform-origin: 50% 115%; opacity: 0; will-change: transform, opacity; }
+.fly-pov img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
+.fly-runes { mix-blend-mode: screen; filter: drop-shadow(0 0 6px rgba(255, 214, 120, .6)); }
+.fly-charge { position: absolute; left: 24px; bottom: 24px; width: 230px; padding: 10px 14px 9px; border-radius: 12px; background: rgba(12, 16, 34, .62); border: 1px solid rgba(232, 195, 106, .45); pointer-events: none; backdrop-filter: blur(4px); }
+.fly-charge span { display: block; font-family: var(--display); font-weight: 700; font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--gold); margin-bottom: 7px; }
+.fc-bar { position: relative; height: 10px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6); }
+.fc-bar i { position: absolute; inset: 0 auto 0 0; width: 100%; border-radius: inherit; background: linear-gradient(90deg, #c98a2a, #ffd86a 60%, #fff3c4); box-shadow: 0 0 12px rgba(255, 214, 106, .7); transition: width .1s linear; }
+.fly-charge em { display: block; margin-top: 7px; font-size: 13.5px; color: #cfd8f0; opacity: .75; }
+.fly-charge.low { border-color: #ff6a5a; animation: fc-low .6s ease-in-out infinite; }
+.fly-charge.low .fc-bar i { background: linear-gradient(90deg, #8a1a14, #ff5a3c); box-shadow: 0 0 12px rgba(255, 90, 60, .8); }
+.fly-charge.low em { color: #ffd0c4; opacity: 1; font-weight: 600; font-style: normal; }
+.fly-charge.charging em { color: var(--gold-hi); opacity: 1; }
+.fly-charge.charging .fc-bar i { background: linear-gradient(90deg, #ffd86a, #fff8de, #ffd86a); background-size: 200% 100%; animation: fc-pour .5s linear infinite; }
+@keyframes fc-low { 50% { box-shadow: 0 0 22px rgba(255, 90, 60, .55); } }
+@keyframes fc-pour { to { background-position: -200% 0; } }
 
 /* ---------- the House Cup and the honours board ---------- */
 .cup { position: absolute; inset: 60px 24px 16px; max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; gap: 16px; align-items: stretch; align-content: center; animation: fadeIn .5s; }
@@ -884,6 +922,7 @@ body.on-grounds #snow { z-index: 4; opacity: .65; }
 .fin-panel p { margin: 0 0 8px; font: 17px/1.45 var(--body); }
 .fin-panel b { color: #fff3d6; }
 .fin-panel .fp-soon { font-style: italic; font-size: 14.5px; color: #bfb39a; }
+.fin-panel .fp-luck { margin: 10px 0; padding: 8px 12px; border-left: 2px solid #ffd54a; background: rgba(255, 213, 74, .08); font-size: 15px; color: #ffe9a8; }
 .fin-panel .fp-buttons { display: flex; gap: 18px; justify-content: center; align-items: center; margin-top: 10px; }
 @keyframes fin-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fin-panel { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -936,3 +975,25 @@ body.on-grounds #snow { z-index: 4; opacity: .65; }
 .room-plate .rp-gone { animation: rpGone .45s ease-out; }
 @keyframes rpGone { from { opacity: 0; } }
 .task-wrap .combo-item { pointer-events: none; }
+/* Advanced Charms: the shelf runs along the top of the room, so the panels sit under it, their titles on a dark band */
+body.adv-charms .combo-wrap { top: max(78px, calc(var(--below-shelf, 70px) + 8px)); }
+body.adv-charms .combo-title { display: inline-block; padding: 5px 16px; border-radius: 999px; background: rgba(10, 16, 14, .74); box-shadow: 0 0 0 1px rgba(232, 200, 120, .22); }
+
+/* ---------- the Potions dungeon: a Blender render with the live parts laid over it (potions-plate.js) ---------- */
+.potions-plate { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #07090a; }
+.potions-plate .pp-base, .potions-plate .pp-light, .potions-plate .pp-snow, .potions-plate .pp-glow, .potions-plate .pp-pass { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.potions-plate .pp-light { mix-blend-mode: screen; opacity: 0; will-change: opacity; }
+.potions-plate .pp-glow { mix-blend-mode: screen; isolation: isolate; opacity: .45; will-change: opacity; }
+.potions-plate .pp-tintc { position: absolute; inset: 0; mix-blend-mode: multiply; background: #33403f; }
+.potions-plate .pp-flame { position: absolute; mix-blend-mode: screen; }
+.potions-plate .pp-candles { position: absolute; inset: 0; }
+.potions-plate .pp-candle { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; mix-blend-mode: screen; opacity: .6;
+  background: radial-gradient(circle, rgba(255,190,110,.5) 0, rgba(255,150,60,.16) 35%, transparent 70%); }
+.potions-plate .pp-steam { position: absolute; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle, rgba(225,232,238,.42), rgba(225,232,238,0) 70%); animation: ppSteam 3.2s ease-out forwards; }
+@keyframes ppSteam {
+  0% { opacity: 0; transform: translate(0, 0) scale(calc(var(--s) * .45)); }
+  18% { opacity: .75; }
+  100% { opacity: 0; transform: translate(var(--d), var(--h)) scale(calc(var(--s) * 2.8)); }
+}
+@media (prefers-reduced-motion: reduce) { .potions-plate .pp-steam { display: none; } }

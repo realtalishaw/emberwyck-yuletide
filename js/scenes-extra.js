@@ -5,12 +5,14 @@ import { fx } from './fx.js';
 import { world, tween } from './world.js';
 import { wand } from './tracker.js';
 import { sfx } from './sfx.js';
-import { hudTitle, setBackdrop, banner, choice, reach } from './ui.js';
+import { hudTitle, setBackdrop, banner, choice, reach, voiceOver, floatText } from './ui.js';
 import { runDuel, bow } from './duel.js';
 import { combo, brew, ING, satchel, knownSpells, duelUntilWon } from './scenes-class.js';
 import { advCharms } from './advcharms-class.js';
+import { line as say } from './nettlewort.js';
 import { HOUSES, HOUSE_IDS, houseOf, givePoints, classAward } from './school.js';
-import { fly, startSteering, ringCourse, squallsFor, lane } from './flight.js';
+import { fly, startSteering, ringCourse, squallsFor, lane, broomView, broomPower } from './flight.js';
+import { line as gale } from './gale.js';
 
 const hexOf = css => parseInt(css.slice(1), 16);
 
@@ -37,35 +39,33 @@ async function flying(ctx) {
   setBackdrop(''); hudTitle('Flying · Coach Gale');
   const st = openPitch(ctx), d = save.data, G = 'Coach Gale';
   const hud = pitchHud(ctx);
-  const how = wand.mode === 'mouse' ? 'your pointer' : wand.style === 'finger' ? 'your finger' : 'your wand';
 
-  // the broom starts on the grass
-  st.flying = false; st.speed = 0;
+  // the broom starts on the grass, seen from where you stand
+  st.flying = false; st.speed = 0; st.fp = 0;
   const GROUND = [0, .55, st.PLANE - 9];                   // a little way off, where the grass is in view
   st.rider.position.set(...GROUND);
-  await ctx.say(G, [
-    'Right, you lot — out on the snow, and mind the drifts. A broom is not a wand. It does not care how clever you are. It cares whether you mean it.',
-    'Hold your hand over your broom, and say “UP!” as though there were no question of it staying down.',
-  ]);
+  await ctx.say(G, [gale('welcome'), gale('up')]);
   const p0 = world.project(st.rider.position);
   await reach(ctx, p0.x / fx.W, clamp(p0.y / fx.H - .05, .1, .86), { label: 'Up!', hold: .7, color: '#ffe08a' });
   sfx.cast();
   await tween(1.6, k => { st.rider.position.set(0, GROUND[1] + k * 3.6, GROUND[2] + k * 9); st.rider.rotation.z = Math.sin(k * 9) * .12 * (1 - k); });
-  st.flying = true;
-  await ctx.say(G, [
-    `There. Now: the broom goes where ${how} points. Nothing else to it — no pedals, no reins.`,
-    'First, the hardest thing in flying, which is staying still. Keep your broom inside the ring until I say so.',
-  ]);
+  await ctx.say(G, [gale('mount')]);
+  // on you get: the view swings round to your own eyes, your hands on the shaft
+  broomView(ctx, st, d.house || 'emberhart');
+  sfx.whoosh(1, 0);
+  await tween(1.5, k => { st.fp = k; });
+  st.fp = 1; st.flying = true;
+  await ctx.say(G, [gale('steer'), gale('hover')]);
 
-  // 1. hover: stay inside a drifting ring
+  // 1. hover: keep the broom pointed through a drifting ring
   {
     const ring = st.make.ring(0xffd76a, 1.5); let inside = 0, t = 0;
-    hud.set('Hover', 'Stay inside the ring');
+    hud.set('Hover', 'Keep the ring in front of you');
     await new Promise(res => {
       const off = ctx.onUpdate(dt => {
         t += dt;
         const L = lane(st);
-        ring.position.set(L.cx + Math.sin(t * .7) * L.w * .5, L.cy + Math.sin(t * 1.1) * L.h * .45, st.PLANE);
+        ring.position.set(L.cx + Math.sin(t * .7) * L.w * .5, L.cy + Math.sin(t * 1.1) * L.h * .45, st.PLANE - 9);
         const ok = wand.visible && Math.hypot(st.rider.position.x - ring.position.x, st.rider.position.y - ring.position.y) < 1.4;
         inside = ok ? inside + dt : Math.max(0, inside - dt * .6);
         ring.userData.t.material.color.set(ok ? 0x8dff9a : 0xffd76a);
@@ -75,44 +75,55 @@ async function flying(ctx) {
     });
     st.free(ring); sfx.chime();
   }
-  await ctx.say(G, ['Good hands. Now we move. The pitch will come to you — put your broom through each ring as it arrives. Miss one and nothing terrible happens, except to your marks.']);
+
+  // 2. the charge: it runs down; hold the space bar to put it back
+  const power = broomPower(ctx, st);
+  power.onFall = () => { voiceOver(['gale/fell']); floatText('You fell off!', fx.W / 2, fx.H * .38, '#ff9a8a', 38); };
+  st.power = .4;
+  await ctx.say(G, [gale('charge-what'), gale('charge-how'), gale('charge-warn')]);
+  st.power = Math.min(st.power, .35);
+  power.start();
+  hud.set('Charge your broom', 'Hold SPACE until the runes burn bright');
+  await new Promise(res => {
+    const off = ctx.onUpdate(() => { if (st.power >= .99 && st.charging) { off(); res(); } });
+  });
+  power.stop();
+  await ctx.say(G, [gale('charge-good'), gale('move')]);
 
   const lap = async (title, items, opts) => {
-    const total = items.filter(i => i.type === 'ring').length;
-    hud.set(title, `Rings 0 of ${total}`);
-    const r = await fly(ctx, st, items, { ...opts, onEvent: (kind, s) => hud.set(title, `Rings ${s.rings} of ${total}` + (s.hits ? ` · squalls hit ${s.hits}` : '')) });
+    const total = items.filter(i => i.type === 'ring').length, falls0 = power.falls;
+    const line = s => `Rings ${s.rings} of ${total}` + (s.hits ? ` · squalls hit ${s.hits}` : '') + (power.falls > falls0 ? ` · fell off ${power.falls - falls0}` : '');
+    hud.set(title, line({ rings: 0 }));
+    st.power = Math.max(st.power, .8); power.start();
+    const r = await fly(ctx, st, items, { ...opts, onEvent: (kind, s) => hud.set(title, line(s)) });
+    power.stop();
+    r.falls = power.falls - falls0;
     st.speed = 6;
     return r;
   };
-  // 2. a gentle first lap
+  // 3. a gentle first lap
   const first = await lap('First lap', ringCourse(8, { gap: 2.1, wild: .45 }), { speed: 12 });
-  await ctx.say(G, [
-    first.rings >= 6 ? `${first.rings} of 8. You have done this before, or you are a natural. Either will do.` : `${first.rings} of 8. Look where the ring will be, not where it is. It gets easier.`,
-    'Now the weather. Those dark puffs are squalls — the groundskeeper’s idea of a joke. Fly into one and you will know about it. Go round.',
-  ]);
-  // 3. rings and squalls
+  await ctx.say(G, [`${first.rings} of 8.`, gale(first.rings >= 6 ? 'first-good' : 'first-poor'), gale('squalls')]);
+  // 4. rings and squalls
   const c2 = ringCourse(10, { gap: 1.9, wild: .6 });
   await lap('Second lap', [...c2, ...squallsFor(c2, 3)], { speed: 15 });
-  await ctx.say(G, ['Last one, and it counts. Faster, tighter, and the squalls will not sit still. Six rings in ten to pass.']);
-  // 4. the test
+  await ctx.say(G, [gale('test')]);
+  // 5. the test
   let res;
   for (;;) {
     const c3 = ringCourse(14, { gap: 1.5, wild: .8 });
     res = await lap('Flying test', [...c3, ...squallsFor(c3, 3, .25)], { speed: 19 });
     if (res.rings / res.total >= .6) break;
     givePoints(-5, 'a failed flying test');
-    await ctx.say(G, [`${res.rings} of ${res.total}. Not enough. Shake it off, get back on. Again.`]);
+    await ctx.say(G, [`${res.rings} of ${res.total}.`, gale('retry')]);
   }
   hud.remove();
-  const pct = clamp(Math.round(res.rings / res.total * 100) - res.hits * 4, 45, 100);
+  const pct = clamp(Math.round(res.rings / res.total * 100) - res.hits * 4 - res.falls * 8, 45, 100);
   d.grades.flying = Math.max(d.grades.flying || 0, pct);
   d.done.flying = true; save.store();
   sfx.fanfare();
   classAward('flying', pct, { label: 'Flying' });
-  await ctx.say(G, [
-    `Flying: passed — ${gradeOf(pct)}. ${res.rings} rings of ${res.total}.`,
-    'You are cleared to fly for your house. Galehoop practice is on the timetable now — sparks, squalls, three hoops and a keeper. Come and find me when you want a match.',
-  ]);
+  await ctx.say(G, [`Flying: ${gradeOf(pct)}. ${res.rings} rings of ${res.total}.`, gale('passed')]);
   ctx.go('hub');
 }
 
@@ -212,31 +223,52 @@ const MASTER = [
       { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'emberroot', n: 2 }, { t: 'cast', spell: 'thawsplash' }, { t: 'add', ing: 'moondew', n: 1 }, { t: 'stir', dir: -1, n: 2 }],
   },
 ];
+// The Goldenhour Elixir: extra credit at the end of Advanced Potions. Two tinctures, a blend of the two, then the
+// elixir itself, each brewed into a flask that goes up on the shelf to be called down for the next; the recipe is
+// only in the book, and the whole thing runs against one glass of sand. Brewed, it helps on the longest night
+// (save.data.luck); failed, the class is still passed.
+const TINCTURES = {
+  dawnlight: { name: 'Dawnlight Tincture', color: 0xffa94d },
+  starfall: { name: 'Starfall Tincture', color: 0x8fb4ff },
+  twilight: { name: 'Twilight Blend', color: 0xd38cff },
+};
+Object.assign(ING, TINCTURES);
+const FIRST = ['moondew', 'emberroot', 'silverleaf', 'glimmer', 'bognettle', 'sunpetal'];
+export const LUCK = [
+  { id: 'dawnlight', name: 'Dawnlight Tincture', color: 0xffa94d, use: 'The first tincture: the warmth of the morning.',
+    steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'sunpetal', n: 2 }, { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'emberroot', n: 1 }, { t: 'cast', spell: 'thawsplash' }] },
+  { id: 'starfall', name: 'Starfall Tincture', color: 0x8fb4ff, use: 'The second tincture: the clearness of a winter night.',
+    steps: [{ t: 'add', ing: 'moondew', n: 1 }, { t: 'add', ing: 'glimmer', n: 1 }, { t: 'cast', spell: 'hearthflare' }, { t: 'stir', dir: -1, n: 2 }, { t: 'add', ing: 'silverleaf', n: 1 }, { t: 'cast', spell: 'thawsplash' }] },
+  { id: 'twilight', name: 'Twilight Blend', color: 0xd38cff, use: 'The two tinctures together. A blend is never heated.',
+    steps: [{ t: 'add', ing: 'dawnlight', n: 1 }, { t: 'add', ing: 'starfall', n: 1 }, { t: 'stir', dir: 1, n: 2 }, { t: 'stir', dir: -1, n: 1 }] },
+  { id: 'goldenhour', name: 'Goldenhour Elixir', color: 0xffd54a, use: 'Bottled luck, for one long night.',
+    steps: [{ t: 'cast', spell: 'hearthflare' }, { t: 'add', ing: 'silverleaf', n: 1 }, { t: 'add', ing: 'twilight', n: 1 }, { t: 'stir', dir: 1, n: 3 }, { t: 'add', ing: 'sunpetal', n: 1 }, { t: 'stir', dir: -1, n: 2 }, { t: 'add', ing: 'emberroot', n: 1 }, { t: 'cast', spell: 'thawsplash' }] },
+];
+const LUCK_SAND = 6 * 60;                    // seconds of sand for all four brews
+
+const dungeonWith = extra => world.set('dungeon', { ingredients: [...FIRST, ...extra].map(id => ({ id, color: ING[id].color })) });
+const vial = (c, label) => `<div class="vial" style="--c:#${c.toString(16).padStart(6, '0')}"></div>${label}`;
+
 async function advPotions(ctx) {
   setBackdrop(''); hudTitle('Advanced Potions · Professor Nettlewort');
-  const st = world.set('dungeon', { ingredients: Object.entries(ING).map(([id, v]) => ({ id, color: v.color })) });
+  let st = dungeonWith([]);
   const N = 'Professor Nettlewort', d = save.data;
-  await ctx.say(N, [
-    'So. You can follow a recipe. Half the school can follow a recipe.',
-    'These are master recipes: twice the steps, fire lit and doused more than once, and far less forgiving. A mistake costs you more, and I will not bottle anything under seventy per cent.',
-    'The card will tell you when to light the fire and when to put it out. It will not show you how. You know those charms, or you would not be in this room.',
-    'Each one you brew properly is an extra dose in your satchel, for as long as you are at this school.',
-  ]);
+  await ctx.say(N, [say('adv-welcome'), say('adv-master'), say('adv-shelf'), say('adv-call'), say('adv-shapes')]);
   let total = 0;
   for (const rec of MASTER) {
-    await ctx.say(N, [`${rec.name}. ${rec.steps.length} steps. Begin.`]);
+    await ctx.say(N, [`${rec.name}. ${rec.steps.length} steps.`, say('adv-begin')]);
     let q = 0;
     for (;;) {
-      q = await brew(ctx, st, rec, { strict: true });
+      q = await brew(ctx, st, rec, { strict: true, summon: true });
       if (q >= 70) break;
       givePoints(-5, 'a spoiled master potion');
-      await ctx.say(N, [`${q}%. I have scraped better off the bottom of a cauldron. Again, from the first step.`]);
+      await ctx.say(N, [`${q}%.`, say('adv-again')]);
     }
     d.master[rec.id] = true; d.brews[rec.id] = Math.max(d.brews[rec.id] || 0, q); save.store();
     total += q; sfx.success();
     await choice(ctx, {
       title: `${rec.name} — bottled`, cls: 'small',
-      html: `<div class="vial" style="--c:#${rec.color.toString(16).padStart(6, '0')}"></div><p>Quality <b>${q}%</b>. One more dose for your satchel in every duel from now on.</p>`,
+      html: vial(rec.color, `<p>Quality <b>${q}%</b>. One more dose for your satchel in every duel from now on.</p>`),
       options: ['Continue'],
     });
   }
@@ -244,8 +276,38 @@ async function advPotions(ctx) {
   d.grades.advPotions = Math.max(d.grades.advPotions || 0, pct); save.store();
   sfx.fanfare();
   classAward('advPotions', pct, { max: 60, label: 'Advanced Potions' });
-  await ctx.say(N, [`Advanced Potions: ${gradeOf(pct)}. Acceptable. Do not let it go to your head.`]);
+  await ctx.say(N, [`Advanced Potions: ${gradeOf(pct)}.`, say('adv-passed')]);
+  if (!d.luck) await goldenhour(ctx, N);
   ctx.go('hub');
+}
+
+export async function goldenhour(ctx, N = 'Professor Nettlewort') {
+  const d = save.data;
+  await ctx.say(N, [say('luck-offer'), say('luck-how'), say('luck-optional')]);
+  const pick_ = await choice(ctx, {
+    title: 'The Goldenhour Elixir', cls: 'small',
+    html: vial(0xffd54a, `<p><b>Extra credit.</b> Two tinctures, a blend of the two, and the elixir: four brews from the potions book, against ${LUCK_SAND / 60} minutes of sand.</p><p class="fine">Brew it, and it will help you on the longest night. Fail, and you have still passed the class.</p>`),
+    options: ['Brew it', 'Not today'],
+  });
+  if (pick_ !== 0) { await ctx.say(N, [say('luck-declined')]); return; }
+  await ctx.say(N, [say('luck-start')]);
+  const clock = { left: LUCK_SAND }, made = [], pages = LUCK.map(r => ({ name: r.name, use: r.use, steps: r.steps }));
+  for (let i = 0; i < LUCK.length; i++) {
+    const rec = LUCK[i], st = dungeonWith(made);     // the flasks brewed so far wait on the shelf with the rest
+    const q = await brew(ctx, st, rec, { strict: true, summon: true, book: { pages, at: i }, clock });
+    if (q < 0) { sfx.dark(); await ctx.say(N, [say('luck-time')]); return; }
+    if (q < 60) { sfx.fizz(); await ctx.say(N, [`${q}%.`, say('luck-spoiled')]); return; }
+    sfx.success();
+    if (i < LUCK.length - 1) { made.push(rec.id); await ctx.say(N, [say(i < 2 ? 'luck-tincture' : 'luck-blend')]); }
+  }
+  d.luck = true; save.store();
+  sfx.fanfare(); givePoints(20, 'the Goldenhour Elixir');
+  await ctx.say(N, [say('luck-done')]);
+  await choice(ctx, {
+    title: 'Goldenhour Elixir — bottled', cls: 'small',
+    html: vial(0xffd54a, `<p>Bottled luck, for one long night. It goes in your satchel, and on the longest night of the year it will be on your side.</p>`),
+    options: ['Continue'],
+  });
 }
 
 // ====================================================================

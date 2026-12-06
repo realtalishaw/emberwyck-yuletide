@@ -5,6 +5,7 @@ import { rand, lerp, clamp } from './core.js';
 import { dress } from './winter.js';
 import { buildCastle } from './castle3d.js';
 import { charmsRoom } from './plate.js';
+import { potionsRoom } from './potions-plate.js';
 
 const canvas = document.getElementById('world');
 let renderer = null;
@@ -306,112 +307,259 @@ function classroom() {
 }
 
 // ====================================================================
-// Potions dungeon
+// Potions dungeon: rendered in Blender (potions-plate.js lays the picture and its live parts behind the 3D), so
+// this stage draws only what the player handles: the ingredient bottles, the spoon, the brew in the cauldron and
+// the drops that fall into it. Its camera is the Blender camera's, fitted to however the picture is cropped.
+// If the picture cannot be had, the old room built here from simple shapes is shown instead (st.plated is false).
 // ====================================================================
+let potionEnv = null;                                     // reflections for the glass: candlelight one side, the moonlit window behind
+function potionsEnv() {
+  if (potionEnv || !renderer) return potionEnv;
+  const sc = new THREE.Scene();
+  sc.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12), new THREE.MeshBasicMaterial({ color: 0x0d0a08, side: THREE.BackSide })));
+  const panel = (color, w, h, pos) => { const m = add(sc, new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }), pos); m.lookAt(0, 0, 0); };
+  panel(0x9fb8ff, 5, 1.6, [0, 3, -7]);                    // the high window
+  panel(0xffb46a, 2.4, 2.4, [-6, 2, 3]);                  // candles, left
+  panel(0xff9a50, 1.6, 1.6, [6, 1, 2]);                   // candles, right
+  panel(0x3a2a1c, 12, 4, [0, -6, 0]);                     // the bench
+  const pm = new THREE.PMREMGenerator(renderer);
+  potionEnv = pm.fromScene(sc, .02).texture; pm.dispose();
+  return potionEnv;
+}
+const labelTex = (color, i) => canvasTex(128, 96, (g, w, h) => {
+  g.fillStyle = '#d9c39a'; g.fillRect(0, 0, w, h);
+  for (let n = 0; n < 500; n++) { g.fillStyle = `rgba(90,60,30,${Math.random() * .08})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  g.strokeStyle = '#6b4a2a'; g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12);
+  g.fillStyle = '#' + new THREE.Color(color).getHexString(); g.fillRect(6, h - 26, w - 12, 12);
+  g.strokeStyle = 'rgba(40,26,14,.8)'; g.lineWidth = 2.2; g.lineCap = 'round';
+  for (let r = 0; r < 2; r++) {                           // a line of handwriting, of a sort: loops and strokes
+    g.beginPath(); let x = 18; const y = 30 + r * 20;
+    g.moveTo(x, y);
+    while (x < w - 22 - r * 26) { const s = 5 + Math.random() * 6; g.quadraticCurveTo(x + s / 2, y - 9 - Math.random() * 5, x + s, y + Math.random() * 2); x += s; }
+    g.stroke();
+  }
+  g.fillStyle = '#6b4a2a'; g.beginPath(); g.arc(w - 20, 32, 5 + (i % 3), 0, 6.3); g.fill();
+}, 1, 1);
+// four shapes of bottle, each about .28 tall, standing on y = 0: a flask, an apothecary jar, a square bottle, a gourd
+const BOTTLES = [
+  { glass: [[0, 0], [.07, 0], [.088, .02], [.095, .08], [.085, .14], [.05, .175], [.03, .2], [.027, .245], [.034, .255], [0, .255]], fill: .125, neck: .245, label: [.09, .06, .097] },
+  { glass: [[0, 0], [.068, 0], [.075, .015], [.075, .19], [.06, .21], [.045, .215], [.045, .235], [.055, .245], [0, .245]], fill: .16, neck: .235, label: [.1, .1, .078] },
+  { glass: [[0, 0], [.072, 0], [.076, .01], [.076, .17], [.05, .2], [.028, .215], [.026, .26], [.033, .27], [0, .27]], fill: .15, neck: .26, label: [.09, .1, .056], sides: 4 },
+  { glass: [[0, 0], [.06, 0], [.08, .04], [.078, .08], [.05, .11], [.06, .15], [.06, .18], [.035, .21], [.024, .24], [.03, .25], [0, .25]], fill: .14, neck: .24, label: [.165, .03, .063] },
+];
+
 function dungeon({ ingredients = [] } = {}) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x070c0b); scene.fog = new THREE.Fog(0x070c0b, 5, 14);
   const camera = new THREE.PerspectiveCamera(55, 1, .05, 60);
   camera.position.set(0, 1.9, 1.0); camera.lookAt(0, 1.15, -1.2); scene.add(camera);
-  scene.add(new THREE.HemisphereLight(0x8fd0bf, 0x1a120c, 1.0));
-  room(scene, { w: 8, h: 4.2, d: 7, zc: -.4, wall: [62, 84, 76], floor: stoneTex(4, 4, [52, 58, 56]) });
-  const torchL = new THREE.PointLight(0x7fffd0, 16, 9); torchL.position.set(-2.6, 2.8, -1.6); scene.add(torchL);
-  const torchR = new THREE.PointLight(0xffc880, 16, 9); torchR.position.set(2.6, 2.8, -1.6); scene.add(torchR);
-  const key = new THREE.PointLight(0xfff0d0, 14, 7); key.position.set(0, 2.9, .4); scene.add(key);
+  const plate = renderer ? potionsRoom() : null;
+  const live = new Set([camera]);                         // what is drawn over the picture; everything else is the old room
+  const keep = o => { live.add(o); return o; };
 
-  // workbench + shelf
-  add(scene, new THREE.BoxGeometry(3.8, .1, 2.0), std(0xffffff, { map: woodTex(4, 2, [84, 56, 36]) }), [0, .8, -.9]);
-  add(scene, new THREE.BoxGeometry(3.3, .06, .34), std(0xffffff, { map: woodTex(4, 1, [70, 46, 30]) }), [0, 1.69, -2.0]);
-  for (const x of [-1.55, 1.55]) add(scene, new THREE.BoxGeometry(.08, .86, .3), std(0x3a2618), [x, 1.26, -2.0]);
-
-  // cauldron
+  // ---------- the old room (shown only if the picture is missing) ----------
+  const old = new THREE.Group(); scene.add(old);
+  room(old, { w: 8, h: 4.2, d: 7, zc: -.4, wall: [62, 84, 76], floor: stoneTex(4, 4, [52, 58, 56]) });
+  old.add(new THREE.HemisphereLight(0x8fd0bf, 0x1a120c, 1.0));
+  const torchL = new THREE.PointLight(0x7fffd0, 16, 9); torchL.position.set(-2.6, 2.8, -1.6); old.add(torchL);
+  const torchR = new THREE.PointLight(0xffc880, 16, 9); torchR.position.set(2.6, 2.8, -1.6); old.add(torchR);
+  const oldKey = new THREE.PointLight(0xfff0d0, 14, 7); oldKey.position.set(0, 2.9, .4); old.add(oldKey);
+  add(old, new THREE.BoxGeometry(3.8, .1, 2.0), std(0xffffff, { map: woodTex(4, 2, [84, 56, 36]) }), [0, .8, -.9]);
+  add(old, new THREE.BoxGeometry(3.3, .06, .34), std(0xffffff, { map: woodTex(4, 1, [70, 46, 30]) }), [0, 1.69, -2.0]);
+  for (const x of [-1.55, 1.55]) add(old, new THREE.BoxGeometry(.08, .86, .3), std(0x3a2618), [x, 1.26, -2.0]);
+  add(old, new THREE.BoxGeometry(3.0, .06, .5), std(0xffffff, { map: woodTex(4, 1, [70, 46, 30]) }), [0, 2.07, -2.5]);   // the high shelf
   const C = V(0, .85, -.75);
-  const cauldron = new THREE.Group(); cauldron.position.copy(C); scene.add(cauldron);
-  const iron = std(0x1d1c22, { metalness: .65, roughness: .45, side: THREE.DoubleSide });
   const profile = [[0, .06], [.2, .06], [.34, .16], [.4, .3], [.37, .43], [.33, .47], [.36, .5]].map(p => new THREE.Vector2(p[0], p[1]));
-  add(cauldron, new THREE.LatheGeometry(profile, 28), iron);
-  add(cauldron, new THREE.TorusGeometry(.355, .022, 8, 28), iron, [0, .5, 0], [Math.PI / 2, 0, 0]);
-  for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5; add(cauldron, new THREE.CylinderGeometry(.03, .02, .1, 6), iron, [Math.cos(a) * .22, .03, Math.sin(a) * .22]); }
-  const liquidMat = new THREE.MeshStandardMaterial({ color: 0x33403f, emissive: 0x33403f, emissiveIntensity: .55, roughness: .25 });
-  add(cauldron, new THREE.CircleGeometry(.345, 28), liquidMat, [0, .42, 0], [-Math.PI / 2, 0, 0]);
+  const oldPot = new THREE.Group(); oldPot.position.copy(C); old.add(oldPot);
+  const iron = std(0x1d1c22, { metalness: .65, roughness: .45, side: THREE.DoubleSide });
+  add(oldPot, new THREE.LatheGeometry(profile, 28), iron);
+  add(oldPot, new THREE.TorusGeometry(.355, .022, 8, 28), iron, [0, .5, 0], [Math.PI / 2, 0, 0]);
+  for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5; add(oldPot, new THREE.CylinderGeometry(.03, .02, .1, 6), iron, [Math.cos(a) * .22, .03, Math.sin(a) * .22]); }
+  const oldFlames = [];
+  for (let i = 0; i < 4; i++) { const a = i * 1.571 + .4; const f = glow(i % 2 ? 0xffc04a : 0xff7a2a, .01); f.position.set(Math.cos(a) * .2, .06, Math.sin(a) * .2 + .08); oldPot.add(f); oldFlames.push(f); }
+
+  // ---------- light for the live things, matched to the picture: warm candlelight in front, the cold window behind ----------
+  const lit = keep(new THREE.Group()); scene.add(lit);
+  lit.add(new THREE.HemisphereLight(0xffc8a0, 0x140e0a, .55));
+  const key = new THREE.DirectionalLight(0xffb27a, 1.5); key.position.set(-2.2, 3.2, 1.8); lit.add(key);
+  const rim = new THREE.DirectionalLight(0x9db6ff, 2.2); rim.position.set(.4, 2.8, -5); lit.add(rim);
+  for (const [x, y, z] of [[-1.6, 1.2, -1.62], [1.27, 1.15, -1.62]]) { const c = new THREE.PointLight(0xffa860, .9, 3, 2); c.position.set(x, y, z); lit.add(c); }
+
+  // ---------- the cauldron: the picture's, with an invisible twin so it hides what goes down into it ----------
+  const cauldron = keep(new THREE.Group()); cauldron.position.copy(C); scene.add(cauldron);
+  const hider = add(cauldron, new THREE.LatheGeometry(profile.concat([new THREE.Vector2(.385, .53), new THREE.Vector2(.345, .54)]), 48), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+  hider.renderOrder = -1;
+  // the brew: a disc that fits inside the rim, a slow swirl on it, bubbles when it is on the boil
+  const swirl = canvasTex(256, 256, (g, w, h) => {
+    const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    gr.addColorStop(0, '#d6d6d6'); gr.addColorStop(.7, '#b4b4b4'); gr.addColorStop(.93, '#5e5e5e'); gr.addColorStop(1, '#202020');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.translate(w / 2, h / 2); g.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      const r0 = 10 + Math.random() * 90, a0 = Math.random() * 6.3;
+      g.strokeStyle = `rgba(255,255,255,${.12 + Math.random() * .2})`; g.lineWidth = 2 + Math.random() * 5;
+      g.beginPath(); g.arc(0, 0, r0, a0, a0 + .6 + Math.random() * 1.6); g.stroke();
+    }
+  }, 1, 1);
+  swirl.wrapS = swirl.wrapT = THREE.ClampToEdgeWrapping;
+  const liquidMat = new THREE.MeshStandardMaterial({ color: 0x33403f, emissive: 0x33403f, emissiveIntensity: .55, emissiveMap: swirl, map: swirl, roughness: .18, metalness: 0 });
+  const liquid = add(cauldron, new THREE.CircleGeometry(.362, 48), liquidMat, [0, .42, 0], [-Math.PI / 2, 0, 0]);
   const liquidGlow = new THREE.PointLight(0x33403f, 3, 3); liquidGlow.position.set(0, .7, 0); cauldron.add(liquidGlow);
   const target = new THREE.Color(0x33403f);
-
-  const flames = [];
-  for (let i = 0; i < 4; i++) { const a = i * 1.571 + .4; const f = glow(i % 2 ? 0xffc04a : 0xff7a2a, .01); f.position.set(Math.cos(a) * .2, .06, Math.sin(a) * .2 + .08); cauldron.add(f); flames.push(f); }
   const fireLight = new THREE.PointLight(0xff8a3a, 0, 5); fireLight.position.set(0, .1, .3); cauldron.add(fireLight);
   const bubbles = [];
-  for (let i = 0; i < 12; i++) {
-    const b = add(cauldron, new THREE.SphereGeometry(.022, 8, 6), liquidMat, [0, .42, 0]);
-    b.visible = false; bubbles.push({ b, t: Math.random(), a: Math.random() * 6.28, r: Math.random() * .27, s: rand(.6, 1.4) });
+  const bubbleMat = new THREE.MeshStandardMaterial({ color: 0x33403f, emissive: 0x33403f, emissiveIntensity: .8, roughness: .1, transparent: true, opacity: .85 });
+  for (let i = 0; i < 14; i++) {
+    const b = add(cauldron, new THREE.SphereGeometry(.02, 10, 8), bubbleMat, [0, .42, 0]);
+    b.visible = false; bubbles.push({ b, t: Math.random(), a: Math.random() * 6.28, r: Math.random() * .29, s: rand(.6, 1.4) });
   }
 
-  // ingredient bottles on the shelf
+  // ---------- the ingredient bottles: glass, the ingredient inside, a label, a cork or a red wax seal ----------
+  const env = potionsEnv();
+  const n = ingredients.length;
+  const slotX = i => -1.25 + i * (2.5 / Math.max(1, n - 1));
+  const highShelf = ingredients.map((_, i) => V(slotX(i), 2.1, -2.72));
+  const blob = blobTex();
   const bottles = ingredients.map((ing, i) => {
-    const g = new THREE.Group();
-    const home = V(-1.25 + i * (2.5 / Math.max(1, ingredients.length - 1)), 1.72, -2.0);
+    const g = keep(new THREE.Group());
+    const home = V(slotX(i), 1.72, -2.0);
     g.position.copy(home);
-    const glass = new THREE.MeshStandardMaterial({ color: 0xdff4ff, transparent: true, opacity: .28, roughness: .1, depthWrite: false });
-    const juice = new THREE.MeshStandardMaterial({ color: ing.color, emissive: ing.color, emissiveIntensity: .6, roughness: .3 });
-    if (i % 2) {
-      add(g, new THREE.SphereGeometry(.105, 16, 12), glass, [0, .105, 0]);
-      add(g, new THREE.SphereGeometry(.085, 14, 10), juice, [0, .098, 0]).scale.y = .82;
-      add(g, new THREE.CylinderGeometry(.03, .034, .1, 10), glass, [0, .25, 0]);
-    } else {
-      add(g, new THREE.CylinderGeometry(.075, .088, .22, 14), glass, [0, .11, 0]);
-      add(g, new THREE.CylinderGeometry(.062, .074, .15, 12), juice, [0, .085, 0]);
-      add(g, new THREE.CylinderGeometry(.03, .04, .09, 10), glass, [0, .265, 0]);
+    const B = BOTTLES[i % BOTTLES.length], sides = B.sides || 28;
+    const pts = B.glass.map(p => new THREE.Vector2(p[0], p[1]));
+    const glassM = new THREE.MeshPhysicalMaterial({ color: 0xe8f4ff, transparent: true, opacity: .26, roughness: .06, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, envMap: env, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide });
+    const juice = new THREE.MeshPhysicalMaterial({ color: ing.color, emissive: ing.color, emissiveIntensity: .35, roughness: .25, clearcoat: .6, envMap: env, envMapIntensity: .6 });
+    const shell = add(g, new THREE.LatheGeometry(pts, sides), glassM, [0, 0, 0], [0, sides === 4 ? Math.PI / 4 : 0, 0]); shell.renderOrder = 2;
+    const inner = [];                                     // the glass's profile, a little inside it, up to the fill line
+    for (let j = 0; j < pts.length; j++) {
+      const p = pts[j];
+      if (p.y <= B.fill) { inner.push(new THREE.Vector2(Math.max(0, p.x - .007), p.y + .005)); continue; }
+      const q = pts[j - 1], u = (B.fill - q.y) / (p.y - q.y);
+      inner.push(new THREE.Vector2(Math.max(0, lerp(q.x, p.x, u) - .007), B.fill), new THREE.Vector2(0, B.fill));
+      break;
     }
-    add(g, new THREE.CylinderGeometry(.034, .03, .045, 8), std(0x8a6238), [0, .325, 0]);
+    add(g, new THREE.LatheGeometry(inner, sides), juice, [0, 0, 0], [0, sides === 4 ? Math.PI / 4 : 0, 0]);
+    const seal = i % 3 === 1;                             // every third one sealed in red wax, for Yuletide; the rest corked
+    const top = new THREE.Group(); top.position.y = B.neck; g.add(top);
+    if (seal) {
+      add(top, new THREE.CylinderGeometry(.036, .034, .03, 16), std(0x7a0a10, { roughness: .35 }), [0, .01, 0]);
+      add(top, new THREE.SphereGeometry(.026, 12, 8), std(0x8a0c14, { roughness: .3 }), [0, .03, 0]).scale.y = .5;
+    } else {
+      add(top, new THREE.CylinderGeometry(.03, .025, .05, 12), std(0x8a6238, { roughness: .85 }), [0, .012, 0]);
+      add(top, new THREE.TorusGeometry(.03, .004, 6, 16), std(0xb89a6a, { roughness: .9 }), [0, -.006, 0], [Math.PI / 2, 0, 0]);
+    }
+    // the label, on the side facing the player
+    const [ly, lh, lr] = B.label;
+    const labelM = new THREE.MeshStandardMaterial({ map: labelTex(ing.color, i), roughness: .85, side: THREE.DoubleSide });
+    if (sides === 4) add(g, new THREE.PlaneGeometry(lr * 1.5, lh), labelM, [0, ly, lr + .002]);
+    else add(g, new THREE.CylinderGeometry(lr, lr, lh, 24, 1, true, -.75, 1.5), labelM, [0, ly, 0]);
+    // a soft shadow where it stands
+    const shadow = keep(add(scene, new THREE.PlaneGeometry(.26, .26), new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: .8 }), [home.x, home.y + .002, home.z], [-Math.PI / 2, 0, 0]));
     scene.add(g);
-    return { id: ing.id, color: ing.color, group: g, home, scale: 1 };
+    return { id: ing.id, color: ing.color, group: g, home, homeLow: home.clone(), scale: 1, shadow };
   });
 
-  // the big spoon
-  const spoon = new THREE.Group();
-  const silver = std(0xb9b4a8, { metalness: .75, roughness: .32 });
-  add(spoon, new THREE.SphereGeometry(.075, 12, 8), silver).scale.set(1, .4, 1.25);
-  add(spoon, new THREE.CylinderGeometry(.013, .017, .82, 8), silver, [0, .41, 0]);
-  add(spoon, new THREE.SphereGeometry(.03, 8, 6), silver, [0, .83, 0]);
+  // ---------- the big spoon: pewter bowl, an oak handle with a brass ferrule and knob ----------
+  const spoon = keep(new THREE.Group());
+  const pewter = new THREE.MeshStandardMaterial({ color: 0xb8b2a6, metalness: .85, roughness: .3, envMap: env, envMapIntensity: 1.2 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a050, metalness: .9, roughness: .3, envMap: env, envMapIntensity: 1.2 });
+  const oak = new THREE.MeshStandardMaterial({ color: 0xffffff, map: woodTex(1, 3, [92, 58, 34]), roughness: .55 });
+  add(spoon, new THREE.SphereGeometry(.075, 20, 12, 0, Math.PI * 2, 0, Math.PI * .62), pewter, [0, .026, 0], [Math.PI, 0, 0]).scale.set(1, .5, 1.25);
+  add(spoon, new THREE.CylinderGeometry(.012, .014, .14, 10), pewter, [0, .09, 0]);
+  add(spoon, new THREE.CylinderGeometry(.019, .017, .05, 12), brass, [0, .17, 0]);
+  add(spoon, new THREE.CylinderGeometry(.014, .019, .62, 12), oak, [0, .5, 0]);
+  add(spoon, new THREE.SphereGeometry(.026, 12, 10), brass, [0, .83, 0]);
   const rest = V(.95, .9, -.5), restQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2 - .12, 'XYZ'));
   restQ.premultiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -.9));
   spoon.position.copy(rest); spoon.quaternion.copy(restQ); scene.add(spoon);
 
+  // ---------- which room shows: the picture (with the live things over it), or the old one ----------
+  let mode = plate ? 'wait' : 'old', swept = false;
+  function show() {
+    for (const o of scene.children) if (!live.has(o)) o.visible = mode === 'old';
+    scene.background = mode === 'old' ? new THREE.Color(0x070c0b) : null;
+    scene.fog = mode === 'old' ? new THREE.Fog(0x070c0b, 5, 14) : null;
+    lit.visible = mode !== 'old';
+    hider.visible = mode !== 'old';
+    for (const b of bottles) b.shadow.visible = mode !== 'old';
+  }
+  const fit = (w = innerWidth, h = innerHeight) => {
+    if (mode === 'old') { camera.fov = 55; }
+    else { const k = Math.max(w / 1920, h / 1080); camera.fov = 2 * Math.atan(Math.tan(27.5 * Math.PI / 180) * (h / k) / 1080) * 180 / Math.PI; }
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  };
+  if (plate) plate.ready.then(ok => { mode = ok ? 'plate' : 'old'; show(); fit(); });
+
   const drops = [];
   const st = {
-    scene, camera, hot: false,
+    scene, camera, hot: false, room: plate,
+    get plated() { return mode === 'plate'; },
+    ready: plate ? plate.ready : Promise.resolve(false),
     cauldron: { pos: C, top: V(0, 1.33, -.75), radius: .36 },
     bottles, spoon: { group: spoon, rest, restQ, grip: rest.clone().add(V(0, 1, 0).applyQuaternion(restQ).multiplyScalar(.42)) },
+    // the high shelf (the deep sill of the high window), out of reach: one spot per bottle, in the same order
+    highShelf,
+    lowShelf: bottles.map(b => b.homeLow.clone()),
+    high: false,
+    // every bottle's home to the high shelf (true) or back to the low one (false). The bottles go there too: at once
+    // (instant), or carried up or down in a little arc. Resolves when they are there.
+    toHigh(on = true, { instant = false } = {}) {
+      st.high = !!on;
+      return Promise.all(bottles.map((b, i) => {
+        b.home.copy(on ? highShelf[i] : b.homeLow);
+        const g = b.group, from = g.position.clone(), to = b.home.clone();
+        if (instant) { g.position.copy(to); g.rotation.set(0, 0, 0); return Promise.resolve(); }
+        return tween(.7 + i * .04, k => {
+          g.position.lerpVectors(from, to, k); g.position.y += Math.sin(Math.PI * k) * .18;
+          g.rotation.z = Math.sin(Math.PI * k) * .25 * (i % 2 ? 1 : -1);
+        });
+      }));
+    },
     setColor(hex) { target.set(hex); },
-    setFire(on) { st.hot = on; },
-    reset() { target.set(0x33403f); liquidMat.color.set(0x33403f); liquidMat.emissive.set(0x33403f); st.hot = false; spoon.position.copy(rest); spoon.quaternion.copy(restQ); for (const b of bottles) { b.group.position.copy(b.home); b.group.rotation.set(0, 0, 0); } },
+    setFire(on) { st.hot = on; plate?.setFire(on); },
+    reset() {
+      target.set(0x33403f); liquidMat.color.set(0x33403f); liquidMat.emissive.set(0x33403f); st.setFire(false);
+      spoon.position.copy(rest); spoon.quaternion.copy(restQ);
+      for (const b of bottles) { b.group.position.copy(b.home); b.group.rotation.set(0, 0, 0); }
+    },
     drip(from, color) {
       for (let i = 0; i < 5; i++) {
-        const d = add(scene, new THREE.SphereGeometry(.022, 6, 5), new THREE.MeshBasicMaterial({ color }), [from.x, from.y, from.z]);
+        const d = keep(add(scene, new THREE.SphereGeometry(.022, 8, 6), new THREE.MeshBasicMaterial({ color }), [from.x, from.y, from.z]));
         drops.push({ d, t: -i * .05, from: from.clone() });
       }
     },
+    resize(w, h) { fit(w, h); plate?.place(); },
     update(dt, t) {
+      if (!swept) { swept = true; show(); }                // (the Yuletide dressing is added after the stage is built)
       liquidMat.color.lerp(target, .04); liquidMat.emissive.copy(liquidMat.color); liquidGlow.color.copy(liquidMat.color);
+      bubbleMat.color.copy(liquidMat.color); bubbleMat.emissive.copy(liquidMat.color);
+      liquid.rotation.z += dt * (st.hot ? .5 : .08);
+      liquidMat.emissiveIntensity = .42 + (st.hot ? .22 : 0) + Math.sin(t * 2.1) * .03;
+      if (plate && mode !== 'old') { plate.setColor(liquidMat.color); plate.update(dt); }
       const k = st.hot ? 1 : 0;
-      flames.forEach((f, i) => f.scale.setScalar(lerp(f.scale.x, k * (.34 + Math.sin(t * 12 + i * 2) * .07), .12)));
-      fireLight.intensity = lerp(fireLight.intensity, k * 7, .08);
+      oldFlames.forEach((f, i) => f.scale.setScalar(lerp(f.scale.x, k * (.34 + Math.sin(t * 12 + i * 2) * .07), .12)));
+      fireLight.intensity = lerp(fireLight.intensity, k * 7 * (1 + Math.sin(t * 13) * .08), .08);
       for (const o of bubbles) {
         o.b.visible = st.hot;
         if (!st.hot) continue;
         o.t += dt * o.s * .9;
-        if (o.t > 1) { o.t = 0; o.a = Math.random() * 6.28; o.r = Math.random() * .27; }
-        o.b.position.set(Math.cos(o.a) * o.r, .42 + o.t * .05, Math.sin(o.a) * o.r);
+        if (o.t > 1) { o.t = 0; o.a = Math.random() * 6.28; o.r = Math.random() * .29; }
+        o.b.position.set(Math.cos(o.a) * o.r, .42 + o.t * .03, Math.sin(o.a) * o.r);
         o.b.scale.setScalar(.4 + o.t * 1.3);
       }
       for (let i = drops.length - 1; i >= 0; i--) {
         const o = drops[i]; o.t += dt * 2.6;
         if (o.t < 0) continue;
         o.d.position.set(lerp(o.from.x, C.x, o.t * .6), lerp(o.from.y, 1.27, o.t * o.t), o.from.z);
-        if (o.t >= 1) { scene.remove(o.d); o.d.geometry.dispose(); drops.splice(i, 1); }
+        if (o.t >= 1) { scene.remove(o.d); live.delete(o.d); o.d.geometry.dispose(); o.d.material.dispose(); drops.splice(i, 1); }
       }
-      for (const b of bottles) b.group.scale.setScalar(lerp(b.group.scale.x, b.scale, .2));
+      for (const b of bottles) {
+        b.group.scale.setScalar(lerp(b.group.scale.x, b.scale, .2));
+        // its shadow lies on whichever shelf it belongs to, and fades as the bottle is lifted away
+        const p = b.group.position, s = b.shadow;
+        s.position.set(p.x, b.home.y + .002, p.z);
+        s.material.opacity = .8 * clamp(1 - Math.abs(p.y - b.home.y) * 7, 0, 1) * clamp(1 - Math.abs(p.z - b.home.z) * 5, 0, 1);
+      }
     },
+    dispose() { plate?.dispose(); },
   };
   return st;
 }
@@ -508,6 +656,7 @@ function makeRider(color, hat = 0x241a2e) {
   return g;
 }
 
+const SKY_TURN = 0;   // turns the painted sky so its castle sits straight ahead, down -Z
 function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   const scene = new THREE.Scene();
   const SKY = 0x0b1736, HAZE = 0x243c72;                  // a clear, frosty night
@@ -515,6 +664,11 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   const camera = new THREE.PerspectiveCamera(60, 1, .1, 320);
   const camBase = V(0, 4.6, 2);
   camera.position.copy(camBase); camera.lookAt(0, 4.1, -40); scene.add(camera);
+  // Steering always reads the wand against this fixed view from behind the broom, whichever view is on screen,
+  // so pointing at a spot on the screen always means the same place in the lane.
+  const aim = camera.clone(); aim.updateMatrixWorld();
+  let roll = 0;
+  const chaseQ = camera.quaternion.clone(), eye = V(), lookQ = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
   scene.add(new THREE.HemisphereLight(0xc9d8ff, 0x8ea2d2, 1.55));
   const sun = new THREE.DirectionalLight(0xe4ecff, 1.35); sun.position.set(18, 40, -12); scene.add(sun);   // moonlight
 
@@ -526,9 +680,10 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
   add(scene, new THREE.PlaneGeometry(600, 400), std(0xffffff, { map: grassTex, roughness: 1 }), [0, 0, -150], [-Math.PI / 2, 0, 0]);
   const STRIDE = 400 / 10;                                  // metres of ground per repeat of the texture
 
-  // far off: hills and the castle, which stay put
-  for (const [x, r, c] of [[-120, 60, 0x9fb2dc], [-40, 80, 0xb4c4e8], [70, 70, 0x9fb2dc], [150, 55, 0xb4c4e8]]) add(scene, new THREE.SphereGeometry(r, 18, 10), std(c, { roughness: 1 }), [x, -r * .55, -215]);
-  const castle = new THREE.Group(); castle.position.set(-34, 0, -190); scene.add(castle);
+  // far off: hills and the castle, which stay put (until the painted sky below arrives and takes their place)
+  const far = new THREE.Group(); scene.add(far);
+  for (const [x, r, c] of [[-120, 60, 0x9fb2dc], [-40, 80, 0xb4c4e8], [70, 70, 0x9fb2dc], [150, 55, 0xb4c4e8]]) add(far, new THREE.SphereGeometry(r, 18, 10), std(c, { roughness: 1 }), [x, -r * .55, -215]);
+  const castle = new THREE.Group(); castle.position.set(-34, 0, -190); far.add(castle);
   const stone = std(0x3a4064, { roughness: 1 });
   add(castle, new THREE.BoxGeometry(34, 20, 14), stone, [0, 14, 0]);
   for (const [x, hgt] of [[-19, 40], [0, 50], [17, 34], [28, 24]]) { add(castle, new THREE.CylinderGeometry(4, 4.4, hgt, 10), stone, [x, hgt / 2 + 4, 0]); add(castle, new THREE.ConeGeometry(5.2, 12, 10), std(0xdfe8f8, { roughness: 1 }), [x, hgt + 10, 0]); }
@@ -544,13 +699,14 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
     add(g, new THREE.SphereGeometry(.34, 10, 8), std(0xe8c36a, { metalness: .5, roughness: .4 }), [0, 13.2, 0]);
     g.position.set(side * 13.5, 0, -i * (SPAN / 8)); scene.add(g); movers.push(g);
   }
-  // snow-laden pines behind the poles
+  // snow-laden pines behind the poles (shapes for now; pictures rendered in Blender replace them when they load)
+  const pines = [];
   const pineM = [std(0x1d5a3e, { flatShading: true, roughness: 1 }), std(0xeef4ff, { flatShading: true, roughness: 1 })];
   for (let i = 0; i < 12; i++) for (const side of [-1, 1]) {
     const g = new THREE.Group(), hgt = rand(7, 13);
     add(g, new THREE.CylinderGeometry(.3, .4, hgt * .2, 6), std(0x4a3320, { roughness: 1 }), [0, hgt * .1, 0]);
     for (let k = 0; k < 4; k++) { const r = hgt * .3 * (1 - k * .2), y = hgt * (.28 + k * .2); add(g, new THREE.ConeGeometry(r, hgt * .36, 8), pineM[0], [0, y, 0]); add(g, new THREE.ConeGeometry(r * .7, hgt * .2, 8), pineM[1], [0, y + hgt * .1, 0]); }
-    g.position.set(side * rand(20, 34), 0, -i * (SPAN / 12) - rand(0, 12)); scene.add(g); movers.push(g);
+    g.position.set(side * rand(20, 34), 0, -i * (SPAN / 12) - rand(0, 12)); scene.add(g); movers.push(g); pines.push([g, hgt]);
   }
   const clouds = [];
   for (let i = 0; i < 10; i++) {
@@ -558,12 +714,38 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
     c.position.set(rand(-90, 90), rand(22, 44), -rand(20, 230)); scene.add(c); clouds.push(c);
   }
 
+  // the painted sky: a night panorama all the way round (castle, mountains, aurora), rendered in Blender
+  const loader = new THREE.TextureLoader();
+  loader.load('media/fly-sky.webp', tex => {
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 64, 32), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
+    sky.rotation.y = SKY_TURN; sky.renderOrder = -1; scene.add(sky);
+    far.visible = false; for (const c of clouds) c.visible = false;
+  }, undefined, () => {});
+  Promise.all([1, 2, 3, 4].map(n => loader.loadAsync(`media/fly-pine-${n}.webp`))).then(texs => {
+    const mats = texs.map(t => { t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, alphaTest: .45, transparent: false }); });
+    pines.forEach(([g, hgt], i) => {
+      g.children.slice().forEach(c => { g.remove(c); c.geometry && c.geometry.dispose(); });
+      const sp = new THREE.Sprite(mats[i % 4]); sp.scale.set(hgt * .62 * 1.35, hgt * 1.35, 1); sp.position.y = hgt * .62; g.add(sp);
+    });
+  }).catch(() => {});
+
   const rider = makeRider(color); rider.position.set(0, 4, -3); scene.add(rider);
   const trail = glow(0xfff0b8, .9, .5); trail.position.set(0, -.38, 1.5); rider.add(trail);
 
+  // snow blowing past: streaks that rush at you, faster the faster you fly
+  const FLAKES = 700, flakeGeo = new THREE.BufferGeometry(), fpos = new Float32Array(FLAKES * 3);
+  for (let i = 0; i < FLAKES; i++) { fpos[i * 3] = rand(-14, 14); fpos[i * 3 + 1] = rand(-1, 12); fpos[i * 3 + 2] = rand(-70, 4); }
+  flakeGeo.setAttribute('position', new THREE.BufferAttribute(fpos, 3));
+  const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: 0xeef4ff, size: .09, transparent: true, opacity: .85, depthWrite: false }));
+  scene.add(flakes);
+
   const free = o => { scene.remove(o); o.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material && m.material.dispose) m.material.dispose(); }); };
   const st = {
-    scene, camera, noWand: true, speed: 0, rider, PLANE: -3, shake: 0,
+    scene, camera, aim, noWand: true, speed: 0, rider, PLANE: -3, shake: 0,
+    // the view: fp is 0 for the old view from just behind the broom, 1 for first person (your eyes, on the broom);
+    // tumble runs 0 to 1 while you fall off
+    fp: 0, tumble: 0,
     free,
     make: {
       ring(col = 0xffd76a, r = 1.15) {
@@ -610,9 +792,33 @@ function pitch({ color = 0xb5332e, rival = 0x3a5bbd } = {}) {
       rider.userData.cloak.rotation.z = Math.sin(t * 9) * .06;
       trail.material.opacity = clamp(st.speed / 40, .08, .6);
       st.shake = Math.max(0, st.shake - dt * 1.8);
+      if (aim.aspect !== camera.aspect) { aim.aspect = camera.aspect; aim.updateProjectionMatrix(); }
+      for (let i = 0; i < FLAKES; i++) {
+        const k = i * 3; fpos[k + 2] += (st.speed + 3) * dt; fpos[k + 1] -= dt * .8;
+        if (fpos[k + 2] > 4 || fpos[k + 1] < -1) { fpos[k] = rider.position.x + rand(-14, 14); fpos[k + 1] = rider.position.y + rand(-4, 8); fpos[k + 2] = -70 + rand(0, 6); }
+      }
+      flakeGeo.attributes.position.needsUpdate = true;
+      flakes.material.size = .06 + clamp(st.speed / 20, 0, 1) * .07;
+      const jx = (Math.random() - .5) * st.shake * .25, jy = (Math.random() - .5) * st.shake * .25;
       const lean = clamp(rider.position.x * .012, -.06, .06);
-      camera.position.set(camBase.x + rider.position.x * .12 + (Math.random() - .5) * st.shake * .25, camBase.y + (rider.position.y - 4) * .1 + (Math.random() - .5) * st.shake * .25, camBase.z);
-      camera.rotation.z = lerp(camera.rotation.z, -lean, .1);
+      // behind the broom
+      const cx = camBase.x + rider.position.x * .12 + jx, cy = camBase.y + (rider.position.y - 4) * .1 + jy;
+      rider.visible = st.fp < .5;
+      if (st.fp <= 0) {
+        camera.position.set(cx, cy, camBase.z);
+        roll = lerp(roll, -lean, .1); camera.quaternion.copy(chaseQ); camera.rotation.z += roll;
+        return;
+      }
+      // first person: your eyes, a little above the shaft; the view banks and pitches with the broom
+      const r = rider.rotation, T = st.tumble;
+      eye.set(rider.position.x + jx, rider.position.y + .42 + jy - T * T * 3.2, st.PLANE + .55);
+      eul.set(-.1 + r.x * .7 - T * 1.1 + Math.sin(t * 2.1) * .006, -r.z * .25, r.z * 1.15 + T * 2.4 + Math.sin(t * 1.3) * .008);
+      lookQ.setFromEuler(eul);
+      const k = st.fp * st.fp * (3 - 2 * st.fp);
+      camera.position.set(lerp(cx, eye.x, k), lerp(cy, eye.y, k), lerp(camBase.z, eye.z, k));
+      camera.quaternion.copy(chaseQ).slerp(lookQ, k);
+      const fov = lerp(60, 70 + clamp(st.speed / 20, 0, 1) * 6, k);
+      if (Math.abs(camera.fov - fov) > .05) { camera.fov = fov; camera.updateProjectionMatrix(); }
     },
   };
   return st;

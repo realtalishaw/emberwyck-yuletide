@@ -7,6 +7,7 @@ import { sfx, voice } from './sfx.js';
 import { SPELLS, CHARMS, medallion, fitPath, densify } from './gestures.js';
 import { hudTitle, setBackdrop, banner, choice, trace, makeCaster, floatText, castHelp, byMouse, voiceOver } from './ui.js';
 import { line, LINES } from './quillby.js';
+import { line as say } from './nettlewort.js';
 import { runDuel, bow, flashShield, POTIONS } from './duel.js';
 import { givePoints, classAward } from './school.js';
 
@@ -300,6 +301,7 @@ export const ING = {
   bognettle: { name: 'Pine Needle', color: 0x3f8a4a },
   sunpetal: { name: 'Winter Honey', color: 0xffd24a },
 };
+const SHELF = Object.keys(ING);  // the first-year shelf (Advanced Potions adds brewed tinctures to ING later)
 const RECIPES = [
   {
     id: 'healing', name: 'Peppermint Cocoa', color: 0xe0344a, use: 'In a duel: restores your health.',
@@ -319,24 +321,70 @@ const stepHTML = s => s.t === 'add' ? `Add <b>${s.n}</b> measure${s.n > 1 ? 's' 
     : s.spell === 'hearthflare' ? 'Light the fire — cast <b>Hearthflare</b>' : 'Put out the fire — cast <b>Thawsplash</b>';
 const mix = (a, b, k) => new world.THREE.Color(a).lerp(new world.THREE.Color(b), k).getHex();
 
-// One brew. Resolves with the quality (0-100).
-export function brew(ctx, st, rec, { strict = false } = {}) {
+// Advanced Potions keeps the ingredients on the high shelf, out of reach: the stage moves them up there if it
+// can, and if it cannot, they go up here
+export function highShelf(st, on) {
+  if (st.toHigh) { st.toHigh(on); return; }
+  for (const b of st.bottles) {
+    if (!b.homeLow) b.homeLow = b.home.clone();
+    b.home.copy(on ? b.homeLow.clone().add(V(0, .5, -.12)) : b.homeLow);
+    b.group.position.copy(b.home);
+  }
+}
+const LAND = V(-.8, .86, -.42);             // where a jar called down with Hithercall lands, on the bench by the cauldron
+const FLOAT = 7;                            // how long Driftaloft holds a jar up, in seconds
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// One brew. Resolves with the quality (0-100), or -1 if the sand ran out first.
+//   strict   the card names the charms but does not show their shapes
+//   summon   the ingredients are on the high shelf: call one down with Hithercall, lift it with Driftaloft to pour
+//   book     { pages: [{ name, use, steps }], at }: the steps are not on the card but in a book you open and leaf through
+//   clock    { left: seconds }: a sand-glass shared by several brews; it runs only while brewing
+export function brew(ctx, st, rec, { strict = false, summon = false, book = null, clock = null } = {}) {
   return new Promise(resolve => {
     const steps = rec.steps, BASE = 0x33403f;
     let si = 0, count = 0, quality = 100, finished = false;
     let held = null, hover = null, hoverT = 0, pourT = 0, left = false, acc = 0, prevAng = null, age = 0, justPut = null;
+    let landed = null, bookOpen = false, timedOut = false;
     st.reset();
+    if (summon) highShelf(st, true);
 
     const lis = steps.map(s => el('li', { html: stepHTML(s) + (s.t === 'cast' && !strict ? `<span class="step-medal">${medallion(s.spell, 46)}</span>` : '') + '<em class="cnt"></em>' }));
     const qfill = el('i');
-    const card = el('aside', { class: 'recipe panel parchment' },
-      el('h3', { text: rec.name }), el('p', { class: 'use', text: rec.use }),
-      el('ol', { class: 'steps' }, lis),
+    const stepNo = el('p', { class: 'step-no' }), sand = el('p', { class: 'sand' });
+    const bookBtn = book ? el('button', { class: 'btn small book-btn', 'data-wand': true, text: 'Open the book', onclick: () => toggleBook() }) : null;
+    const card = el('aside', { class: 'recipe panel parchment' + (book ? ' in-book' : '') },
+      el('h3', { text: rec.name }), el('p', { class: 'use', text: book ? 'The recipe is in your potions book.' : rec.use }),
+      book ? stepNo : el('ol', { class: 'steps' }, lis),
+      clock ? sand : null,
+      bookBtn,
       el('div', { class: 'q-row' }, el('span', { text: 'Quality' }), el('div', { class: 'quality' }, qfill)));
     const labels = st.bottles.map(b => el('div', { class: 'ing-label', text: ING[b.id].name }));
     const spoonLabel = el('div', { class: 'ing-label spoon', text: 'Spoon' });
     const help = el('div', { class: 'brew-help' });
-    const root = el('div', { class: 'brew' }, card, labels, spoonLabel, help);
+    // the potions book: every page of the recipe, this brew's page open, its steps ticked off as you go
+    const bookEl = book ? el('div', { class: 'potion-book', hidden: true }) : null;
+    let page = book ? book.at : 0;
+    function drawBook() {
+      if (!bookEl) return;
+      const p = book.pages[page], mine = page === book.at;
+      bookEl.replaceChildren(el('div', { class: 'pb-page panel parchment' },
+        el('p', { class: 'pb-no', text: `Page ${page + 1} of ${book.pages.length}` }),
+        el('h3', { text: p.name }), el('p', { class: 'use', text: p.use }),
+        mine ? el('ol', { class: 'steps' }, lis) : el('ol', { class: 'steps' }, p.steps.map(s => el('li', { html: stepHTML(s) }))),
+        el('div', { class: 'pb-nav' },
+          el('button', { class: 'title-link', 'data-wand': true, text: '‹ Back a page', disabled: page === 0, onclick: () => { page--; sfx.page(); drawBook(); } }),
+          el('button', { class: 'btn small', 'data-wand': true, text: 'Close the book', onclick: () => toggleBook(false) }),
+          el('button', { class: 'title-link', 'data-wand': true, text: 'Next page ›', disabled: page >= book.pages.length - 1, onclick: () => { page++; sfx.page(); drawBook(); } }))));
+    }
+    function toggleBook(on = !bookOpen) {
+      if (!bookEl || finished) return;
+      bookOpen = on; bookEl.hidden = !on; sfx.page();
+      if (on) { page = book.at; drawBook(); release(); }
+    }
+    const keys = e => { if (book && (e.key === 'b' || e.key === 'B')) toggleBook(); };
+    addEventListener('keydown', keys);
+    const root = el('div', { class: 'brew' }, card, labels, spoonLabel, help, bookEl);
     ctx.ui.append(root);
 
     const cur = () => steps[si];
@@ -345,6 +393,33 @@ export function brew(ctx, st, rec, { strict = false } = {}) {
       const s = cur();
       lis.forEach((li, i) => { li.querySelector('.cnt').textContent = i === si && s && s.t !== 'cast' && count ? ` ${count}/${s.n}` : ''; });
       qfill.style.width = quality + '%'; qfill.classList.toggle('poor', quality < 60);
+      stepNo.textContent = si < steps.length ? `Step ${si + 1} of ${steps.length}` : 'Done';
+    }
+    function sendHome(b) {
+      const from = b.group.position.clone();
+      tween(.55, k => { b.group.position.lerpVectors(from, b.home, k); b.group.position.y += Math.sin(k * Math.PI) * .12; b.group.rotation.z *= 1 - k; });
+    }
+    // Hithercall: the jar nearest where the stroke began comes down to the bench
+    function call(pts) {
+      const p0 = pts[0];
+      let best = null, bd = Infinity;
+      for (const b of st.bottles) {
+        if (b === landed) continue;
+        const p = world.project(b.home.clone().add(V(0, .16, 0))), dd = Math.hypot(p0[0] - p.x, p0[1] - p.y);
+        if (dd < bd) { bd = dd; best = b; }
+      }
+      if (!best || bd > fx.H * .15) { banner('Begin the Hithercall on the jar you want.', 2000); sfx.fizz(); return; }
+      if (landed) sendHome(landed);
+      landed = best;
+      const b = best, from = b.group.position.clone();
+      tween(.6, k => { b.group.position.lerpVectors(from, LAND, k); b.group.position.y += Math.sin(k * Math.PI) * .3; });
+      const p = world.project(from); fx.sparkle(p.x, p.y, { n: 22, color: SPELLS.hithercall.color, speed: 120 }); sfx.chime();
+    }
+    // Driftaloft: the jar on the bench floats up and follows the wand while the charm holds
+    function lift() {
+      if (!landed) { banner('Nothing to lift. Call a jar down with Hithercall first.', 2200); sfx.fizz(); return; }
+      held = { type: 'bottle', b: landed, float: FLOAT }; landed = null; left = true; pourT = 0;
+      const p = world.project(held.b.group.position); fx.sparkle(p.x, p.y, { n: 22, color: SPELLS.driftaloft.color, grav: -60 }); sfx.chime();
     }
     function cauldronXY() { return world.project(st.cauldron.top); }
     function mistake(text) {
@@ -369,28 +444,35 @@ export function brew(ctx, st, rec, { strict = false } = {}) {
     }
     async function finish() {
       finished = true; release(); caster.stop();
-      await ctx.wait(1.2);
+      if (landed) { sendHome(landed); landed = null; }
+      if (bookEl) bookEl.hidden = true;
+      removeEventListener('keydown', keys);
+      await ctx.wait(timedOut ? .4 : 1.2);
       offU(); offD(); root.remove();
-      resolve(quality);
+      resolve(timedOut ? -1 : quality);
     }
 
-    const caster = makeCaster(ctx, {
-      allowed: ['hearthflare', 'thawsplash'],
-      onCast(id) {
+    const casting = {
+      allowed: summon ? ['hearthflare', 'thawsplash', 'hithercall', 'driftaloft'] : ['hearthflare', 'thawsplash'],
+      onCast(id, info) {
         if (finished) return;
+        if (id === 'hithercall') return call(info.pts);
+        if (id === 'driftaloft') return lift();
         const s = cur(), lit = id === 'hearthflare';
         st.setFire(lit);
         const p = world.project(st.cauldron.pos); fx.sparkle(p.x, p.y, { n: 24, color: SPELLS[id].color, grav: lit ? -60 : 120 });
         if (s.t === 'cast' && s.spell === id) advance();
         else mistake(lit ? 'Too soon for fire — the potion scorches.' : 'The recipe did not ask for water yet.');
       },
-    });
+    };
+    const caster = makeCaster(ctx, casting);
 
+    if (location.hostname === 'localhost') window.__brew = { cast: (id, pts) => casting.onCast(id, { pts: pts || [[0, 0]] }), st, get landed() { return landed; }, get held() { return held; }, get si() { return si; }, get quality() { return quality; }, pour: b => pour(b), toggleBook };
     function pour(b) {
       const s = cur();
       st.drip(b.group.position, b.color); sfx.plop();
       st.setColor(mix(mix(BASE, rec.color, si / steps.length), b.color, .35));
-      if (s.t === 'add' && s.ing === b.id) { count++; refresh(); if (count >= s.n) advance(); }
+      if (s.t === 'add' && s.ing === b.id) { count++; refresh(); if (count >= s.n) { advance(); if (held && held.float != null) release(); } }   // a floated jar goes home once it has poured enough
       else if (si > 0 && steps[si - 1].t === 'add' && steps[si - 1].ing === b.id) mistake(`Too much ${ING[b.id].name}! Lift the bottle away sooner.`);
       else mistake(`Not ${ING[b.id].name} — read the recipe again.`);
     }
@@ -422,19 +504,34 @@ export function brew(ctx, st, rec, { strict = false } = {}) {
     const offU = ctx.onUpdate(dt => {
       age += dt;
       const H = fx.H, cx = wand.x * fx.W, cy = wand.y * H;
-      st.bottles.forEach((b, i) => { const p = world.project(b.home.clone().add(V(0, -.07, 0))); labels[i].style.left = p.x + 'px'; labels[i].style.top = p.y + 'px'; });
+      // labels under the jars; when the jars stand close together (the high shelf), they wrap to the gap between
+      // neighbours and alternate between two rows so no name is cut short
+      const pts = st.bottles.map(b => world.project(b.home.clone().add(V(0, -.07, 0))));
+      const gap = pts.length > 1 ? Math.min(...pts.slice(1).map((p, i) => Math.abs(p.x - pts[i].x))) : 999, tight = gap < 120;
+      pts.forEach((p, i) => { const l = labels[i]; l.classList.toggle('tight', tight); l.style.maxWidth = tight ? Math.max(70, gap * 2 - 10) + 'px' : ''; l.style.left = p.x + 'px'; l.style.top = p.y + (tight && i % 2 ? 26 : 0) + 'px'; });
       const sp = world.project(st.spoon.rest.clone().add(V(0, -.06, .16)));
       spoonLabel.style.left = sp.x + 'px'; spoonLabel.style.top = sp.y + 'px';
       if (finished) return;
-      caster.active = !held && cur().t === 'cast';
-      help.textContent = held ? (held.type === 'bottle' ? 'Carry it over the cauldron to pour · lift it back to the shelf to put it down' : 'Circle your wand around the cauldron to stir · touch the table by the spoon rest to let go')
-        : cur().t === 'cast' && strict ? `Cast ${SPELLS[cur().spell].name}`
-          : cur().t === 'cast' ? `Draw the shape for ${SPELLS[cur().spell].name} — ${byMouse() ? 'hold the mouse button down, draw, let go' : 'hold still, draw, hold still'}` : 'Hold your wand over a bottle or the spoon to pick it up';
-      if (!wand.visible) return;
+      if (clock) {
+        clock.left -= dt;
+        sand.textContent = `Sand left: ${mmss(Math.max(0, clock.left))}`; sand.classList.toggle('low', clock.left < 45);
+        if (clock.left <= 0) { timedOut = true; finish(); return; }
+      }
+      caster.active = !held && !bookOpen && (summon || cur().t === 'cast');
+      const s0 = cur();
+      help.textContent = bookOpen ? 'Close the book to carry on brewing (B)'
+        : held && held.float != null ? `Driftaloft holds for ${Math.ceil(held.float)} more second${Math.ceil(held.float) === 1 ? '' : 's'} · float the jar over the cauldron to pour`
+        : held ? (held.type === 'bottle' ? 'Carry it over the cauldron to pour · lift it back to the shelf to put it down' : 'Circle your wand around the cauldron to stir · touch the table by the spoon rest to let go')
+        : s0.t === 'cast' && strict ? `Cast ${SPELLS[s0.spell].name}`
+          : s0.t === 'cast' ? `Draw the shape for ${SPELLS[s0.spell].name} — ${byMouse() ? 'hold the mouse button down, draw, let go' : 'hold still, draw, hold still'}`
+          : summon && landed ? `Cast Driftaloft to lift the ${ING[landed.id].name}${book ? ' · B opens the book' : ''}`
+          : summon ? `Begin a Hithercall on a jar on the high shelf to call it down · or take the spoon${book ? ' · B opens the book' : ''}`
+          : 'Hold your wand over a bottle or the spoon to pick it up';
+      if (bookOpen || !wand.visible) return;
 
       if (!held) {
         let h = null;
-        for (const b of st.bottles) { const p = world.project(b.home.clone().add(V(0, .16, 0))); if (Math.hypot(cx - p.x, cy - p.y) < H * .065) h = { type: 'bottle', b }; }
+        if (!summon) for (const b of st.bottles) { const p = world.project(b.home.clone().add(V(0, .16, 0))); if (Math.hypot(cx - p.x, cy - p.y) < H * .065) h = { type: 'bottle', b }; }
         const gp = world.project(st.spoon.grip);
         if (Math.hypot(cx - gp.x, cy - gp.y) < H * .085) h = { type: 'spoon' };
         if (justPut) {
@@ -459,6 +556,12 @@ export function brew(ctx, st, rec, { strict = false } = {}) {
         pourT = over ? pourT + dt : Math.min(0, pourT + dt);
         b.group.rotation.z = world.THREE.MathUtils.lerp(b.group.rotation.z, over ? (b.group.position.x >= 0 ? 1.9 : -1.9) * clamp(pourT / .5 + .3, .3, 1) : 0, .2);
         if (over && pourT >= .55) { pour(b); pourT = -.75; }
+        if (held && held.float != null) {               // floated by Driftaloft: it goes home when the charm wears off
+          held.float -= dt;
+          b.group.position.y += Math.sin(age * 3) * .002;
+          if (held.float <= 0) { const p = world.project(b.group.position); fx.sparkle(p.x, p.y, { n: 14, color: SPELLS.driftaloft.color, grav: 60 }); release(); }
+          return;
+        }
         if (cy > hp.y + H * .13) left = true;          // it has been carried down off the shelf
         if (left && !over && cy < hp.y + H * .05) release();
       } else {
@@ -482,24 +585,18 @@ export function brew(ctx, st, rec, { strict = false } = {}) {
 
 async function potions(ctx) {
   setBackdrop(''); hudTitle('Potions · Professor Nettlewort');
-  const st = world.set('dungeon', { ingredients: Object.entries(ING).map(([id, v]) => ({ id, color: v.color })) });
+  const st = world.set('dungeon', { ingredients: SHELF.map(id => ({ id, color: ING[id].color })) });
   const N = 'Professor Nettlewort';
-  await ctx.say(N, [
-    'Sit. Do not touch anything yet.',
-    'Potion-making has no patience for flourishes. You will follow the recipe on the card — in order — or you will start again.',
-    'To pick up a bottle, hold your wand over it. Carry it above the cauldron and it pours one measure, then another, until you lift it away. Put it back on the shelf when you are done.',
-    'To stir, pick up the spoon and circle your wand around the cauldron. The right way round, the right number of times.',
-    'When the recipe calls for fire or water, you already know the charms.',
-  ]);
+  await ctx.say(N, [say('sit'), say('patience'), say('bottles'), say('stir'), say('charms')]);
   let total = 0;
   for (const rec of RECIPES) {
-    await ctx.say(N, [`${rec.name}. ${rec.use} Begin.`]);
+    await ctx.say(N, [say('rec-' + rec.id)]);
     let q = 0;
     for (;;) {
       q = await brew(ctx, st, rec);
       if (q >= 60) break;
       givePoints(-5, 'a spoiled potion');
-      await ctx.say(N, [`${q}% — that is not a ${rec.name}, that is soup. Empty the cauldron and begin again.`]);
+      await ctx.say(N, [`${q}%.`, say('soup')]);
     }
     save.data.brews[rec.id] = Math.max(save.data.brews[rec.id] || 0, q); save.store();
     total += q; sfx.success();
@@ -515,7 +612,7 @@ async function potions(ctx) {
   save.data.done.potions = true; save.store();
   sfx.fanfare();
   classAward('potions', pct, { label: 'Potions' });
-  await ctx.say(N, [`Potions: passed — ${gradeOf(pct)}. Keep those bottles close. You will want them when someone starts throwing hexes at you.`]);
+  await ctx.say(N, [`Potions: ${gradeOf(pct)}.`, say('passed')]);
   ctx.go('hub');
 }
 

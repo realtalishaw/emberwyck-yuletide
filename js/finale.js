@@ -148,6 +148,7 @@ function told(ctx, stage, F) {
     el('p', { class: 'fp-eyebrow', text: 'The Longest Night' }),
     el('h2', { text: 'The four flames are gone' }),
     el('p', { html: `At the twelfth stroke of midnight the storm tore the Lantern’s flame in four, one for each house, and flung them across the grounds. Until they burn together again, <b>the night will not end</b>. Bring all four home before dawn.` }),
+    save.data.luck ? el('p', { class: 'fp-luck', html: '<b>The Goldenhour Elixir</b> is in your satchel. Tonight, luck is on your side.' }) : null,
     el('p', { class: 'fp-soon', text: 'The quests to bring them home open soon.' }),
     el('div', { class: 'fp-buttons' },
       el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } })));

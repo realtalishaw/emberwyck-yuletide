@@ -8,18 +8,19 @@
 //   { t, type: 'squall', u, v, sway }     keep out of it
 //   { t, type: 'gate' }                   three hoops and a keeper: go through a hoop the keeper is not covering
 //   { t, type: 'comet', dur }             flits about in front of you for `dur` seconds: stay on it to catch it
-import { clamp, lerp } from './core.js';
+import { clamp, lerp, el } from './core.js';
 import { fx } from './fx.js';
 import { world } from './world.js';
 import { wand } from './tracker.js';
 import { sfx } from './sfx.js';
-import { floatText, flashVignette } from './ui.js';
+import { floatText, flashVignette, banner } from './ui.js';
 
 const V = world.V;
+const OFF = V(0, -100, 0);   // where you count as being while you have fallen off
 
 // The size of the lane at the broom's distance, which depends on the shape of the window.
 export function lane(st) {
-  const cam = st.camera, dist = cam.position.z - st.PLANE;
+  const cam = st.aim || st.camera, dist = cam.position.z - st.PLANE;
   const halfH = Math.tan(cam.fov * Math.PI / 360) * dist, halfW = halfH * cam.aspect;
   return { cx: 0, cy: 4.2, w: Math.min(halfW * .74, 5.2), h: halfH * .6 };
 }
@@ -29,15 +30,23 @@ export const place = (st, u, v) => { const L = lane(st); return [L.cx + u * L.w,
 export function steer(st, dt) {
   const L = lane(st), r = st.rider;
   if (wand.visible) {
-    const p = world.pointOnPlaneZ(wand.x, wand.y, st.PLANE);
-    const tx = clamp(p.x, L.cx - L.w * 1.25, L.cx + L.w * 1.25), ty = clamp(p.y, 1.2, L.cy + L.h * 1.45);
-    const k = 1 - Math.pow(.0005, dt);
+    const p = aimAt(st, wand.x, wand.y);
+    const sink = st.power != null ? clamp(.3 - st.power, 0, .3) * 6 : 0;   // a broom running out of charge drops
+    const tx = clamp(p.x, L.cx - L.w * 1.25, L.cx + L.w * 1.25), ty = clamp(p.y - sink, 1.2, L.cy + L.h * 1.45);
+    const k = 1 - Math.pow(st.charging ? .25 : .0005, dt);        // both hands busy charging: slow to turn
     const nx = lerp(r.position.x, tx, k), ny = lerp(r.position.y, ty, k);
     r.rotation.z = lerp(r.rotation.z, clamp(-(nx - r.position.x) / Math.max(dt, .001) * .05, -.6, .6), .15);
     r.rotation.x = lerp(r.rotation.x, clamp((ny - r.position.y) / Math.max(dt, .001) * .03, -.3, .3), .15);
     r.position.x = nx; r.position.y = ny;
   } else { r.rotation.z = lerp(r.rotation.z, 0, .1); r.rotation.x = lerp(r.rotation.x, 0, .1); }
   r.position.z = st.PLANE;
+}
+
+// Where in the broom's plane a point on the screen means, read against the fixed view from behind the broom.
+function aimAt(st, nx, ny) {
+  const cam = st.aim || st.camera;
+  const p = V(nx * 2 - 1, -(ny * 2 - 1), .5).unproject(cam), dir = p.sub(cam.position).normalize();
+  return cam.position.clone().addScaledVector(dir, (st.PLANE - cam.position.z) / dir.z);
 }
 
 // Steering runs for as long as the scene lasts, whenever st.flying is true (set it false while the
@@ -64,7 +73,7 @@ export function fly(ctx, st, items, { speed = 16, keeper = 2.2, onEvent = () => 
     const off = ctx.onUpdate(dt => {
       if (done) return;
       T += dt;
-      const L = lane(st), me = st.rider.position;
+      const L = lane(st), me = st.offCourse ? OFF : st.rider.position;
       while (queue.length && (queue[0].t - T) * speed < AHEAD) {
         const it = queue.shift();
         let o;
@@ -115,7 +124,7 @@ export function fly(ctx, st, items, { speed = 16, keeper = 2.2, onEvent = () => 
           } else if (it.type === 'spark') {
             if (d < 1.0) { stats.sparks++; stats.carried++; pop(o, '+1 spark', '#ffe08a', 20); sfx.sparkle(); o.visible = false; onEvent('spark', stats); }
           } else if (it.type === 'squall') {
-            if (d < 1.1) { stats.hits++; const lost = drop(); st.shake = 1; flashVignette('hurt'); sfx.hurt(); pop(o, lost ? `Squall! ${lost} spark${lost > 1 ? 's' : ''} lost` : 'Squall!', '#c9a8ff'); onEvent('hit', stats); }
+            if (d < 1.1) { stats.hits++; const lost = drop(); st.shake = 1; if (st.knock) st.knock(.3); flashVignette('hurt'); sfx.hurt(); pop(o, lost ? `Squall! ${lost} spark${lost > 1 ? 's' : ''} lost` : 'Squall!', '#c9a8ff'); onEvent('hit', stats); }
           } else if (it.type === 'gate') {
             const hoop = o.userData.hoops.find(h => Math.hypot(me.x - h.x, me.y - h.y) < h.r * .95);
             const n = drop();
@@ -156,4 +165,87 @@ export function squallsFor(course, every = 3, sway = 0) {
     out.push({ t: (a.t + b.t) / 2, type: 'squall', u, v: (a.v + b.v) / 2, sway });
   }
   return out;
+}
+
+// ---------- riding it yourself ----------
+// The first-person view: your gloved hands on the shaft (a picture rendered in Blender, one per house), with the
+// runes carved between them glowing as brightly as the broom is charged. Leans and bobs with the broom.
+export function broomView(ctx, st, house = 'emberhart') {
+  const hands = el('img', { class: 'fly-hands', src: `media/fly-hands-${house}.webp`, alt: '' });
+  const runes = el('img', { class: 'fly-runes', src: 'media/fly-runes.webp', alt: '' });
+  for (const i of [hands, runes]) i.onerror = () => { i.hidden = true; };
+  const pov = el('div', { class: 'fly-pov' }, runes, hands);
+  ctx.ui.prepend(pov);
+  let t = 0;
+  const off = ctx.onUpdate(dt => {
+    t += dt;
+    const k = st.fp * st.fp * (3 - 2 * st.fp), r = st.rider.rotation, T = st.tumble;
+    const roll = -r.z * 20 + T * 70, bob = Math.sin(t * 2.3) * 4 + Math.sin(t * 5.1) * 1.5 * clamp(st.speed / 20, 0, 1);
+    const shake = st.shake * 8 * (Math.random() - .5);
+    pov.style.opacity = k * (1 - T);
+    pov.style.transform = `translate(${-r.z * 40 + shake}px, ${(1 - k) * 60 + bob + r.x * 60 + T * 300}px) rotate(${roll}deg)`;
+    const p = st.power == null ? 1 : st.power;
+    runes.style.opacity = st.charging ? .55 + .45 * Math.abs(Math.sin(t * 9)) : (p < .25 ? p * 3 * (.5 + .5 * Math.sin(t * 14)) : .25 + p * .75);
+  });
+  ctx.cleanups.push(() => { off(); pov.remove(); });
+  return pov;
+}
+
+// The broom's charge. It runs down as you fly; hold the space bar to pour yourself back into it, but while you
+// do, the broom is slow to turn. A squall knocks charge out of it. Let it run out and you fall off: the course
+// carries on without you (every ring you miss is missed) until you are back on, a few seconds later.
+// Returns { start(), stop(), falls, onFall(fn), onCharge(fn) }.
+const FALL = 3.6;   // seconds from falling off to being back on
+export function broomPower(ctx, st, { drain = 1 / 16, refill = .55 } = {}) {
+  let on = false, held = false, fallT = 0, lowT = 0, fullDing = false;
+  const api = { falls: 0, charges: 0, onFall: () => {}, onCharge: () => {}, start() { on = true; }, stop() { on = false; held = false; st.charging = false; } };
+  st.power = 1; st.charging = false; st.knock = n => { st.power = Math.max(.02, st.power - n); };
+  const fill = el('i'), label = el('span', { text: 'Broom charge' }), hint = el('em', { text: 'Hold SPACE to charge' });
+  const gauge = el('div', { class: 'fly-charge', hidden: true }, label, el('div', { class: 'fc-bar' }, fill), hint);
+  ctx.ui.append(gauge);
+  // only while the charge is running, so the space bar still does its usual job in the dialogue
+  const down = e => { if (e.code !== 'Space' || !on) return; e.preventDefault(); if (!e.repeat) held = true; };
+  const up = e => { if (e.code !== 'Space') return; if (on) e.preventDefault(); held = false; };
+  const blur = () => { held = false; };
+  addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', blur);
+  const off = ctx.onUpdate(dt => {
+    gauge.hidden = !on;
+    if (!on) return;
+    if (fallT > 0) {                                     // falling, then climbing back on
+      fallT -= dt;
+      const e = FALL - fallT;
+      st.tumble = e < 1.1 ? e / 1.1 : fallT > .6 ? 1 : fallT / .6;
+      st.offCourse = e > .3;                             // off the broom: everything on the course misses you
+      if (fallT <= 0) {
+        fallT = 0; st.tumble = 0; st.power = .6; st.offCourse = false;
+        const L = lane(st); st.rider.position.set(L.cx, L.cy, st.PLANE); st.rider.rotation.set(0, 0, 0);
+        st.flying = true; banner('Back on your broom!', 1600); sfx.chime();
+      }
+      fill.style.width = st.power * 100 + '%';
+      return;
+    }
+    const was = st.charging;
+    st.charging = held && st.flying;
+    if (st.charging) {
+      st.power = Math.min(1, st.power + refill * dt);
+      if (!was) { api.charges++; sfx.cast(); }
+      if (st.power >= 1 && !fullDing) { fullDing = true; sfx.chime(); api.onCharge(); }
+    } else {
+      st.power = Math.max(0, st.power - drain * dt * (st.speed > 0 ? 1 : .6));
+      if (st.power < .98) fullDing = false;
+    }
+    if (st.power < .25 && !st.charging) {
+      lowT += dt; if (lowT > .6) { lowT = 0; sfx.warn(); }
+      st.rider.rotation.z += Math.sin(performance.now() / 60) * .015 * (1 - st.power * 4);
+    }
+    if (st.power <= 0) {
+      api.falls++; fallT = FALL; st.flying = false; st.charging = false; held = false;
+      st.shake = 1; flashVignette('hurt'); sfx.hurt(); sfx.whoosh(1.3, 0); api.onFall();
+    }
+    fill.style.width = st.power * 100 + '%';
+    gauge.classList.toggle('low', st.power < .25);
+    gauge.classList.toggle('charging', st.charging);
+  });
+  ctx.cleanups.push(() => { off(); removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', blur); gauge.remove(); st.power = null; st.charging = false; st.knock = null; st.tumble = 0; st.offCourse = false; });
+  return api;
 }
