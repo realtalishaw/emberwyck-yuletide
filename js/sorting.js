@@ -265,12 +265,33 @@ async function sorting(ctx, p = {}) {
     const pct = cls === 'exam' ? (d.exam && d.exam.pct) : d.grades[cls];
     if (pct) earlier += classAward(cls, pct, { max: w.max, quiet: true });
   }
-  await choice(ctx, {
+  // beside the crest, the new student, whose charcoal robe takes the house's colours as you watch
+  const asked = choice(ctx, {
     title: `${h.name}!`, cls: 'small sorted',
-    html: `<div class="sorted-crest">${crestSVG(id, 96)}</div><p>The flame burns ${h.name} ${id === 'emberhart' ? 'red' : id === 'quillmoor' ? 'blue' : id === 'hearthwell' ? 'gold' : 'violet'}. The house of <b>${h.trait}</b>, under the sign of ${h.beast}.</p><p class="fine">“${h.motto}”</p>`
+    html: `<div class="sorted-pair"><div class="sorted-crest">${crestSVG(id, 96)}</div><canvas class="sorted-figure" aria-label="You, in ${h.name} colours"></canvas></div><p>The flame burns ${h.name} ${id === 'emberhart' ? 'red' : id === 'quillmoor' ? 'blue' : id === 'hearthwell' ? 'gold' : 'violet'}. The house of <b>${h.trait}</b>, under the sign of ${h.beast}.</p><p class="fine">“${h.motto}”</p>`
       + `<p>From now on, everything you do in class earns points for ${h.name}, or loses them.${earlier ? ` Your marks so far have already earned <b>${earlier} points</b>.` : ''}</p>`,
     options: ['Take my seat'],
   });
+  let M = null, closed = false;
+  const cv = ctx.ui.querySelector('canvas.sorted-figure');
+  if (cv) (async () => {
+    try {
+      const { mirror, defaultLook } = await import('./avatar.js');
+      const m = await mirror(cv, d.look || defaultLook(), null, { turn: false });
+      if (closed || !ctx.alive) { m.dispose(); return; }
+      M = m; M.face(); cv.classList.add('ready');
+      await ctx.wait(.5);
+      const r = cv.getBoundingClientRect();
+      sfx.flare(1.1); fx.sparkle(r.left + r.width / 2, r.top + r.height * .55, { n: 40, speed: 160, life: 1.2, size: 2.2, grav: 20, color: h.color });
+      M.fig.play('Spellcast_Raise', { once: true });
+      for (let k = 1; k <= 10 && !closed && ctx.alive; k++) { M.fig.tint(id, k / 10); await ctx.wait(.12); }
+      if (!closed && ctx.alive) M.fig.play('Cheer', { once: true });
+    } catch (e) { console.warn('sorted figure', e); cv.remove(); }
+  })();
+  const done = () => { closed = true; if (M) { M.dispose(); M = null; } };
+  ctx.cleanups.push(done);
+  await asked;
+  done();
   if (!ctx.alive) return;
   score.level(UNDER, 1);
   await ctx.say(HM, [line('feast')]);

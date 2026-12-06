@@ -10,7 +10,8 @@ import { el, save } from './core.js';
 import { SPELLS, medallion } from './gestures.js';
 import { sfx } from './sfx.js';
 import { POTIONS } from './duel.js';
-import { RECIPES, stepHTML } from './scenes-class.js';
+import { RECIPES, stepHTML, ING } from './scenes-class.js';
+import { DISCOVERIES } from './brews.js';
 import { flaskImg } from './flasks.js';
 
 export const SLOTS = 4;
@@ -108,7 +109,19 @@ export function openBook({ tab = lastTab } = {}) {
             el('b', { text: rec.name }),
             el('span', { class: 'sb-does', text: [p.does ? p.does + ', in a duel.' : rec.use, MORE[rec.id]].filter(Boolean).join(' ') }),
             el('ol', { class: 'sb-steps' }, ...rec.steps.map(st => el('li', { html: stepHTML(st) })))));
-      })));
+      })),
+      // what you have found out for yourself at the old cauldron in the frozen passages
+      ...(() => {
+        const found = (save.data.discovered || []).filter(id => DISCOVERIES[id]);
+        if (!found.length) return [];
+        return [el('h3', { class: 'sb-sub', text: 'Found out for yourself' }), el('div', { class: 'sb-pgrid' }, ...found.map(id => {
+          const D = DISCOVERIES[id];
+          return el('article', { class: 'sb-pcard', style: `--c:${D.color}`, 'aria-label': D.name },
+            el('span', { class: 'sb-flask', html: flaskImg(id, 96, { color: D.color }) }),
+            el('div', { class: 'sb-ptext' }, el('b', { text: D.name }), el('span', { class: 'sb-does', text: D.does }),
+              el('ol', { class: 'sb-steps' }, ...Object.entries(D.mix).map(([ing, n]) => el('li', { html: `Add <b>${n}</b> measure${n > 1 ? 's' : ''} of <b>${ING[ing].name}</b>` })), el('li', { text: 'Stir, either way' }))));
+        }))];
+      })());
     // ---------- the spells page ----------
     const spellPage = el('div', { class: 'sb-spells' },
       el('h3', { class: 'sb-sub', text: 'To hand' }),

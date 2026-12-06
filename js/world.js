@@ -351,6 +351,42 @@ const BOTTLES = [
   { glass: [[0, 0], [.06, 0], [.08, .04], [.078, .08], [.05, .11], [.06, .15], [.06, .18], [.035, .21], [.024, .24], [.03, .25], [0, .25]], fill: .14, neck: .24, label: [.165, .03, .063] },
 ];
 
+// one of the ingredient bottles from the potions classroom (glass, the ingredient inside, a label, a cork or a red
+// wax seal), standing on y = 0, about .28 tall: the class's shelf, and the shelf by the finale's old cauldron
+export function makeBottle(color, i = 0) {
+  const env = potionsEnv();
+  const g = new THREE.Group();
+  const B = BOTTLES[i % BOTTLES.length], sides = B.sides || 28;
+  const pts = B.glass.map(p => new THREE.Vector2(p[0], p[1]));
+  const glassM = new THREE.MeshPhysicalMaterial({ color: 0xe8f4ff, transparent: true, opacity: .26, roughness: .06, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, envMap: env, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide });
+  const juice = new THREE.MeshPhysicalMaterial({ color: color, emissive: color, emissiveIntensity: .35, roughness: .25, clearcoat: .6, envMap: env, envMapIntensity: .6 });
+  const shell = add(g, new THREE.LatheGeometry(pts, sides), glassM, [0, 0, 0], [0, sides === 4 ? Math.PI / 4 : 0, 0]); shell.renderOrder = 2;
+  const inner = [];                                     // the glass's profile, a little inside it, up to the fill line
+  for (let j = 0; j < pts.length; j++) {
+    const p = pts[j];
+    if (p.y <= B.fill) { inner.push(new THREE.Vector2(Math.max(0, p.x - .007), p.y + .005)); continue; }
+    const q = pts[j - 1], u = (B.fill - q.y) / (p.y - q.y);
+    inner.push(new THREE.Vector2(Math.max(0, lerp(q.x, p.x, u) - .007), B.fill), new THREE.Vector2(0, B.fill));
+    break;
+  }
+  add(g, new THREE.LatheGeometry(inner, sides), juice, [0, 0, 0], [0, sides === 4 ? Math.PI / 4 : 0, 0]);
+  const seal = i % 3 === 1;                             // every third one sealed in red wax, for Yuletide; the rest corked
+  const top = new THREE.Group(); top.position.y = B.neck; g.add(top);
+  if (seal) {
+    add(top, new THREE.CylinderGeometry(.036, .034, .03, 16), std(0x7a0a10, { roughness: .35 }), [0, .01, 0]);
+    add(top, new THREE.SphereGeometry(.026, 12, 8), std(0x8a0c14, { roughness: .3 }), [0, .03, 0]).scale.y = .5;
+  } else {
+    add(top, new THREE.CylinderGeometry(.03, .025, .05, 12), std(0x8a6238, { roughness: .85 }), [0, .012, 0]);
+    add(top, new THREE.TorusGeometry(.03, .004, 6, 16), std(0xb89a6a, { roughness: .9 }), [0, -.006, 0], [Math.PI / 2, 0, 0]);
+  }
+  // the label, on the side facing the player
+  const [ly, lh, lr] = B.label;
+  const labelM = new THREE.MeshStandardMaterial({ map: labelTex(color, i), roughness: .85, side: THREE.DoubleSide });
+  if (sides === 4) add(g, new THREE.PlaneGeometry(lr * 1.5, lh), labelM, [0, ly, lr + .002]);
+  else add(g, new THREE.CylinderGeometry(lr, lr, lh, 24, 1, true, -.75, 1.5), labelM, [0, ly, 0]);
+  return g;
+}
+
 // zoom: below 1 pulls the view back from the bench (the picture is shown smaller, its edges lost in the dark),
 // so that the cauldron, the fire and the whole shelf of jars are seen at once (the finale's old cauldron)
 function dungeon({ ingredients = [], zoom = 1 } = {}) {
@@ -425,37 +461,9 @@ function dungeon({ ingredients = [], zoom = 1 } = {}) {
   const highShelf = ingredients.map((_, i) => V(slotX(i), 2.1, -2.72));
   const blob = blobTex();
   const bottles = ingredients.map((ing, i) => {
-    const g = keep(new THREE.Group());
     const home = V(slotX(i), 1.72, -2.0);
+    const g = keep(makeBottle(ing.color, i));
     g.position.copy(home);
-    const B = BOTTLES[i % BOTTLES.length], sides = B.sides || 28;
-    const pts = B.glass.map(p => new THREE.Vector2(p[0], p[1]));
-    const glassM = new THREE.MeshPhysicalMaterial({ color: 0xe8f4ff, transparent: true, opacity: .26, roughness: .06, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, envMap: env, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide });
-    const juice = new THREE.MeshPhysicalMaterial({ color: ing.color, emissive: ing.color, emissiveIntensity: .35, roughness: .25, clearcoat: .6, envMap: env, envMapIntensity: .6 });
-    const shell = add(g, new THREE.LatheGeometry(pts, sides), glassM, [0, 0, 0], [0, sides === 4 ? Math.PI / 4 : 0, 0]); shell.renderOrder = 2;
-    const inner = [];                                     // the glass's profile, a little inside it, up to the fill line
-    for (let j = 0; j < pts.length; j++) {
-      const p = pts[j];
-      if (p.y <= B.fill) { inner.push(new THREE.Vector2(Math.max(0, p.x - .007), p.y + .005)); continue; }
-      const q = pts[j - 1], u = (B.fill - q.y) / (p.y - q.y);
-      inner.push(new THREE.Vector2(Math.max(0, lerp(q.x, p.x, u) - .007), B.fill), new THREE.Vector2(0, B.fill));
-      break;
-    }
-    add(g, new THREE.LatheGeometry(inner, sides), juice, [0, 0, 0], [0, sides === 4 ? Math.PI / 4 : 0, 0]);
-    const seal = i % 3 === 1;                             // every third one sealed in red wax, for Yuletide; the rest corked
-    const top = new THREE.Group(); top.position.y = B.neck; g.add(top);
-    if (seal) {
-      add(top, new THREE.CylinderGeometry(.036, .034, .03, 16), std(0x7a0a10, { roughness: .35 }), [0, .01, 0]);
-      add(top, new THREE.SphereGeometry(.026, 12, 8), std(0x8a0c14, { roughness: .3 }), [0, .03, 0]).scale.y = .5;
-    } else {
-      add(top, new THREE.CylinderGeometry(.03, .025, .05, 12), std(0x8a6238, { roughness: .85 }), [0, .012, 0]);
-      add(top, new THREE.TorusGeometry(.03, .004, 6, 16), std(0xb89a6a, { roughness: .9 }), [0, -.006, 0], [Math.PI / 2, 0, 0]);
-    }
-    // the label, on the side facing the player
-    const [ly, lh, lr] = B.label;
-    const labelM = new THREE.MeshStandardMaterial({ map: labelTex(ing.color, i), roughness: .85, side: THREE.DoubleSide });
-    if (sides === 4) add(g, new THREE.PlaneGeometry(lr * 1.5, lh), labelM, [0, ly, lr + .002]);
-    else add(g, new THREE.CylinderGeometry(lr, lr, lh, 24, 1, true, -.75, 1.5), labelM, [0, ly, 0]);
     // a soft shadow where it stands
     const shadow = keep(add(scene, new THREE.PlaneGeometry(.26, .26), new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: .8 }), [home.x, home.y + .002, home.z], [-Math.PI / 2, 0, 0]));
     scene.add(g);

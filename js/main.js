@@ -18,8 +18,9 @@ import { scenes as live } from './versus.js';
 import { scenes as grounds } from './grounds.js';
 import { scenes as finale } from './finale.js';
 import { scenes as mazeScenes } from './maze.js';
+import { scenes as wardrobeScenes } from './wardrobe.js';
 
-const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale, ...mazeScenes };
+const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale, ...mazeScenes, ...wardrobeScenes };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 
@@ -112,6 +113,7 @@ async function boot() {
   $('#btn-leave').onclick = () => go('hub');
   $('#btn-recal').onclick = () => go('wandshop', { recal: true });
   $('#btn-pass').onclick = () => go('pass');
+  $('#btn-look').onclick = () => go('wardrobe', { back: 'hub' });
   const bookAt = () => document.body.dataset.scene === 'mazebrew' ? { tab: 'potions' } : undefined;   // at the cauldron: the recipes
   $('#btn-book').onclick = () => openBook(bookAt());
   // B opens it wherever the button is to hand (a duel listens for B itself, and the book closes on B)
@@ -179,7 +181,7 @@ async function boot() {
     const d = save.data;
     if (!d.name) d.name = 'Apprentice';
     if (!d.wand) d.wand = { wood: 'Hawthorn', hex: 0x7a4a2c, note: 'a wood that favours the bold of heart', core: 'midwinter starlight', spark: '#ffe08a', length: '11½' };
-    if (!d.house && !['journey', 'sorting', 'title', 'letter', 'schoollist', 'wandshop'].includes(jump)) d.house = 'emberhart';
+    if (!d.house && !['journey', 'sorting', 'title', 'letter', 'schoollist', 'wardrobe', 'wandshop'].includes(jump)) d.house = 'emberhart';
     if (params.has('all')) { d.grades = { charms: 90, potions: 90, dada: 90, flying: 90, ...d.grades }; d.spells = ['candelume', 'driftaloft', 'ribbonundo', 'hearthflare', 'thawsplash', 'frostguard', 'snowbolt', 'unmitten']; d.brews = { healing: 90, focus: 80, thunder: 90 }; Object.keys(d.done).forEach(k => { if (k !== 'exam') d.done[k] = true; }); }
     applyWand();
     go(jump);

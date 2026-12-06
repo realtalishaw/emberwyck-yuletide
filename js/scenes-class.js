@@ -1,4 +1,5 @@
 // The three classes and the final examination.
+import { ING } from './ingredients.js';
 import { el, save, clamp, gradeOf, doses } from './core.js';
 import { fx } from './fx.js';
 import { world, tween } from './world.js';
@@ -295,14 +296,7 @@ async function charms(ctx) {
 // ====================================================================
 // Potions
 // ====================================================================
-export const ING = {
-  moondew: { name: 'Moondew', color: 0x9fd8ff },
-  emberroot: { name: 'Ember Cinnamon', color: 0xff7a2a },
-  silverleaf: { name: 'Frostmint Leaf', color: 0xbfe8c8 },
-  glimmer: { name: 'Sugarplum Dust', color: 0xe58aff },
-  bognettle: { name: 'Pine Needle', color: 0x3f8a4a },
-  sunpetal: { name: 'Winter Honey', color: 0xffd24a },
-};
+export { ING };
 export const SHELF = Object.keys(ING);  // the first-year shelf (Advanced Potions adds brewed tinctures to ING later)
 export const RECIPES = [
   {

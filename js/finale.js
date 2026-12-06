@@ -461,12 +461,15 @@ async function longnight(ctx) {
   hint.show('The Great Hall', 'Look around', 'Move your wand to cast its light about the hall. Something is glinting at the foot of the dais.');
   await new Promise(res => {
     // (not at once: the light is still swelling, and the wand may well have come to rest in the middle of the hall)
-    let on = 0, t = 0;
+    // and only once the light has been carried about the hall a little (he stands in the middle, where the wand
+    // tends to rest, so he is found by looking, not by waiting)
+    let on = 0, t = 0, swept = 0, px = lx, py = ly;
     const off = ctx.onUpdate(dt => {
       t += dt;
+      swept += Math.hypot(lx - px, ly - py); px = lx; py = ly;
       const [x0, y0, x1, y1] = iceBox();
       const cx = Math.max(x0, Math.min(x1, lx)), cy = Math.max(y0, Math.min(y1, ly));
-      const near = t > 2.5 && Math.hypot(lx - cx, ly - cy) < R * .35;
+      const near = t > 2.5 && swept > Math.min(innerWidth, 1400) * .9 && Math.hypot(lx - cx, ly - cy) < R * .35;
       on = near ? on + dt : Math.max(0, on - dt * .5);
       if (on > 1.2) { off(); res(); }
     });

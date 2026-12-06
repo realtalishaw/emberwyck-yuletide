@@ -13,6 +13,8 @@
 // with the knight in front of you: duel.js then runs exactly as it does in the hall (st.opp, st.rock, st.makeBolt).
 import * as THREE from 'three';
 import { flaskCanvas } from './flasks.js';
+import { makeBottle } from './world.js';
+import { ING } from './ingredients.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...o });
@@ -21,8 +23,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 export const CELL = 4, HIGH = 4.5, EYE = 1.62;
 // The way through: S the stair down from the hall; then a locked door (D), a snow-knight (K), a wall of ice (I),
-// a dead end whose far wall is not a wall (H); beyond it a ledge (L) over a chasm (~), your broom frozen to a spur of
-// rock just out from it, and the far ledge (Q); then fallen beams (B) with a knight behind them, the great knight (G)
+// a dead end whose far wall is not a wall (H); beyond it a ledge (L) over a chasm (~), and the far ledge (Q) with
+// your broom frozen to it; then fallen beams (B) with a knight behind them, the great knight (G)
 // and the chamber's arch (E). Braziers (R), a potion (P) and an old cauldron (C) wait down the side passages, and
 // two finds: Turnback Draughts (T), a second chance at whatever goes wrong, and an old map scroll (M).
 export const MAP = [
@@ -365,13 +367,30 @@ export function maze({ map = MAP } = {}) {
       for (let i = 0; i < 7; i++) add(hearth, new THREE.DodecahedronGeometry(.12 + Math.random() * .06, 0), std(0x1a1614, { flatShading: true }), [Math.cos(i * .9) * .22, .06, Math.sin(i * .9) * .22]);
       const f = flame(0xff8a2a, 1.1); f.position.set(0, .2, 0); f.visible = false; g.add(f);
       const steam = glow(0x9fffc0, 1.4, 0); steam.position.y = 1.3; g.add(steam);
-      const shelf = new THREE.Group(); shelf.position.set(1.4, 0, -.6); g.add(shelf);
-      add(shelf, new THREE.BoxGeometry(.9, .06, .4), oak, [0, 1.1, 0]);
-      [0x9fd8ff, 0xff7a2a, 0xbfe8c8, 0xe58aff, 0x3f8a4a, 0xffd24a].forEach((col, i) => add(shelf, new THREE.CylinderGeometry(.06, .07, .2, 10), std(col, { emissive: col, emissiveIntensity: .25, roughness: .2 }), [-.36 + i * .145, 1.23, 0]));
+      // the shelf: two oak boards on iron brackets, and on them the six ingredients from the potions classroom, in
+      // the same glass bottles (the passages pour from them and brew where you stand)
+      const shelf = new THREE.Group(); shelf.position.set(1.0, 0, -1.05); g.add(shelf);
+      const bottles = [];
+      [[1.1, ['moondew', 'emberroot', 'silverleaf']], [1.6, ['glimmer', 'bognettle', 'sunpetal']]].forEach(([y, ids], row) => {
+        add(shelf, new THREE.BoxGeometry(1.0, .06, .38), oak, [0, y, 0]);
+        for (const sx of [-.42, .42]) add(shelf, new THREE.BoxGeometry(.04, .2, .3), iron, [sx, y - .12, 0]);
+        ids.forEach((id, i) => {
+          const b = makeBottle(ING[id].color, i + row * 3); b.scale.setScalar(1.25);
+          b.position.set(-.3 + i * .3, y + .03, .03); shelf.add(b);
+          bottles.push({ id, g: b, home: b.position.clone() });
+        });
+      });
+      // a long wooden spoon, leaning in the pot
+      const spoon = new THREE.Group(); spoon.position.set(0, 1.02, 0); g.add(spoon);
+      const spoonArm = new THREE.Group(); spoonArm.position.set(.2, 0, 0); spoonArm.rotation.z = .5; spoon.add(spoonArm);
+      add(spoonArm, new THREE.CylinderGeometry(.02, .026, .7, 8), oak, [0, .2, 0]);
+      add(spoonArm, new THREE.SphereGeometry(.065, 12, 8), oak, [0, -.15, 0]).scale.set(1, .45, 1.3);
       const S = { x, y, g, f, lit: false, k: 0, color: 0xff8a3a, brazier: true, embers: null };
       S.pos = () => f.getWorldPosition(V(0, 0, 0));
       flames.push(S);
-      t.cauldron = S; t.brew = brew; t.steam = steam;
+      // while the hearth is cold and the cauldron could be brewed in, a warm glow there says: light it
+      const cue = glow(0xff9a40, 1.5, 0); cue.position.y = .22; g.add(cue);
+      t.cauldron = S; t.brew = brew; t.steam = steam; t.cue = cue; t.cueOn = true; t.bottles = bottles; t.spoon = spoon; t.shelf = shelf; t.pot = pot;
     } else if (c === 'L' || c === 'Q') {
       // the ledges at either end of the chasm: the floor runs out over the drop on a lip of broken stone
       const d = DIRS.findIndex(([dx, dy]) => gap(x + dx, y + dy));
@@ -384,7 +403,7 @@ export function maze({ map = MAP } = {}) {
     }
   }
 
-  // ---------- the chasm: one tall cavern, its floor lost in the dark, icicles hanging in the way ----------
+  // ---------- the chasm: one tall cavern, its floor lost in the dark, its roof heavy with icicles ----------
   const gapCells = floorsOf('~');
   function floorsOf(ch) { const out = []; for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) if (M.at(x, y) === ch) out.push([x, y]); return out; }
   let cavern = null;
@@ -423,28 +442,33 @@ export function maze({ map = MAP } = {}) {
       geo.computeVertexNormals(); return geo;
     };
     const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-    // gates of ice across the way over: a curtain of icicles and spires, one window through it, never in the same
-    // place twice running (left, right, high, low), so the broom has to be flown, not just ridden
-    const GATES = [[.28, .5, 4.2], [.74, 2.4, 6.6], [.3, -1.3, 2.4], [.7, .4, 3.9], [.22, 3.1, 7.4], [.62, -1.0, 2.6]];
-    const z0 = Z1 - 6.5, step = (Z1 - Z0 - 11) / (GATES.length - 1);
-    GATES.forEach(([fx, bot, top], i) => {
-      const z = z0 - i * step, gx = X0 + 1 + fx * (W - 2);
-      for (let x = X0 + .55; x < X1 - .4; x += 1.35) {
-        if (Math.abs(x - gx) < 2.1) continue;
-        const xx = x + (rnd() - .5) * .25, r = .5 + rnd() * .22, zz = z + (rnd() - .5) * .5;
-        if (rnd() < .5) { const y0 = -3 - rnd() * 3, len = TOP - y0; add(g, icicle(r, len), ice, [xx, y0 + len / 2, zz], [Math.PI, rnd() * 3, 0]); obstacles.push({ x: xx, z: zz, r, y0, y1: TOP }); }
-        else { const y1 = 9.5 + rnd() * 3, len = y1 - DEEP; add(g, icicle(r * 1.2, len), ice, [xx, DEEP + len / 2, zz], [0, rnd() * 3, 0]); obstacles.push({ x: xx, z: zz, r: r * 1.05, y0: DEEP, y1 }); }
-      }
-      // the window: ice hangs to its top, and rises to its sill
-      for (const dx of [-.85, 0, .85]) {
-        const t2 = top + Math.abs(dx) * .3 + rnd() * .2, b2 = bot - Math.abs(dx) * .3 - rnd() * .2;
-        add(g, icicle(.4, TOP - t2), ice, [gx + dx, t2 + (TOP - t2) / 2, z], [Math.PI, rnd() * 3, 0]);
-        add(g, icicle(.5, b2 - DEEP), ice, [gx + dx, DEEP + (b2 - DEEP) / 2, z], [0, rnd() * 3, 0]);
-      }
-      obstacles.push({ x: gx, z, r: .45, w: 1.6, y0: top, y1: TOP }, { x: gx, z, r: .45, w: 1.6, y0: DEEP, y1: bot });
-      // the cold light from below catches in the window's rim of frost
-      const halo = glow(0xcfeaff, (top - bot) * 1.15, .3); halo.position.set(gx, (top + bot) / 2, z + .1); g.add(halo);
-    });
+    // the roof of the cavern bristles with icicles, long and close, hanging well above the way over (they are
+    // to be looked at from the ledge, and feared): none of them reaches down to where a broom can fly
+    for (let i = 0; i < 64; i++) {
+      const xx = X0 + .5 + rnd() * (W - 1), zz = Z0 + 1 + rnd() * (Lz - 2), r = .25 + rnd() * .35, y0 = 9.6 + rnd() * 3.2;
+      add(g, icicle(r, TOP - y0), ice, [xx, y0 + (TOP - y0) / 2, zz], [Math.PI, rnd() * 3, 0]);
+    }
+    // spires of old ice up out of the dark, far below the way over
+    for (let i = 0; i < 16; i++) {
+      const xx = X0 + .6 + rnd() * (W - 1.2), zz = Z0 + 2 + rnd() * (Lz - 4), r = .5 + rnd() * .4, y1 = -5.5 - rnd() * 5;
+      add(g, icicle(r, y1 - DEEP), ice, [xx, DEEP + (y1 - DEEP) / 2, zz], [0, rnd() * 3, 0]);
+    }
+    // the great icicles: rows of them across the way over, hanging lower than the rest. As you fly beneath, they
+    // shudder, crack and drop (maze.js, crossing): the one over you first, aimed at where you are. Each is a
+    // moving obstacle: { m: the mesh, x, z, r, len, y: where it hangs (its middle), row }.
+    const fallers = [], ROWS = 6, zA = Z1 - 6.5, zStep = (Lz - 11) / (ROWS - 1);
+    for (let row = 0; row < ROWS; row++) {
+      const z = zA - row * zStep;
+      [.1, .3, .5, .7, .9].forEach(fx => {
+        const xx = X0 + fx * W + (rnd() - .5) * .5, zz = z + (rnd() - .5) * 1.2, r = .42 + rnd() * .14, len = 4.4 + rnd() * 1.4;
+        const bottom = 8.9 + rnd() * .5, y = bottom + len / 2;
+        const m = add(g, icicle(r, len), ice, [xx, y, zz], [Math.PI, rnd() * 3, 0]);
+        // where it grows from the roof: a cracked boss of ice
+        add(g, new THREE.IcosahedronGeometry(r * 1.5, 0), ice, [xx, TOP - .3, zz]).scale.y = .5;
+        add(g, icicle(r * .9, TOP - (y + len / 2) + .4), ice, [xx, (y + len / 2 + TOP) / 2, zz], [Math.PI, 0, 0]);
+        fallers.push({ m, x: xx, z: zz, r, len, y, row });
+      });
+    }
     // crystals of blue ice in the walls give the cavern its shape in the dark
     for (let i = 0; i < 26; i++) {
       const sx = rnd() < .5 ? X0 + .1 : X1 - .1, cy = -6 + rnd() * 18, czz = Z0 + rnd() * Lz;
@@ -461,38 +485,38 @@ export function maze({ map = MAP } = {}) {
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
     const motes = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0xcfe8ff, size: .07, transparent: true, opacity: .75, depthWrite: false, blending: THREE.AdditiveBlending }));
     g.add(motes);
-    cavern = { X0, X1, Z0, Z1, TOP, DEEP, obstacles, g, motes, W };
+    cavern = { X0, X1, Z0, Z1, TOP, DEEP, obstacles, fallers, g, motes, W };
   }
 
-  // the broom: frozen to a spur of rock just out from the near ledge, under a crust of ice and snow (Thawsplash melts
-  // it, then you can call the broom to you). The flying broom's own model when it loads, a plainer one made here
-  // until then. The lamp burns on the far ledge, the one light across the dark.
+  // the broom: frozen on the far ledge, under a crust of ice and snow, in plain sight across the chasm in the light
+  // of the lamp left burning there (Thawsplash, thrown across, melts it; then you can call it over to you). The
+  // flying broom's own model when it loads, a plainer one made here until then.
   let broom = null, crust = null;
   {
     const Q = M.things.find(t => t.c === 'Q'), L = M.things.find(t => t.c === 'L');
     if (Q && L) {
-      const T = things[key(Q.x, Q.y)], gd = things[key(L.x, L.y)].toGap;
-      const [gx, gz] = DIRS[gd], [sx, sz] = DIRS[(gd + 1) % 4];             // out over the drop, and to the right
-      const lip = centre(L.x, L.y).add(V(gx * CELL / 2, 0, gz * CELL / 2));
-      const at = lip.clone().add(V(gx * 3.4 + sx * 1.8, 0, gz * 3.4 + sz * 1.8));
-      // the spur: craggy stone from the cavern wall out into the dark, its top rimed with old ice
+      const T = things[key(Q.x, Q.y)], gd = things[key(L.x, L.y)].toGap, qg = T.toGap;
+      const [sx, sz] = DIRS[(gd + 1) % 4];                                   // to the right, as seen from this side
+      const lip = centre(L.x, L.y).add(V(DIRS[gd][0] * CELL / 2, 0, DIRS[gd][1] * CELL / 2));
+      const farLip = centre(Q.x, Q.y).add(V(DIRS[qg][0] * CELL / 2, 0, DIRS[qg][1] * CELL / 2));
+      const at = farLip.clone().add(V(-DIRS[qg][0] * .9 + sx * .9, 0, -DIRS[qg][1] * .9 + sz * .9));
+      // a knee of rock at the lip for it to lie on, rimed with old ice down its face
       const rockM = std(0x434a5e, { roughness: .95, flatShading: true }), rime = std(0xd6ecff, { roughness: .35, emissive: 0x1d3a58, emissiveIntensity: .5, flatShading: true });
-      for (let k = -.7, i = 0; k < 6; k += .85, i++) {
-        const r = .8 + (i % 3) * .12;
-        const s = add(root, new THREE.DodecahedronGeometry(r, 0), rockM, [at.x + sx * k, -.62 - (i % 2) * .15, at.z + sz * k], [i * 1.3, i * .7, 0]);
-        s.scale.set(1, .7, 1.1);
-        if (i % 2 === 0) add(root, new THREE.ConeGeometry(.12, .7 + (i % 3) * .3, 7), rime, [at.x + sx * k + gx * .5, -1.3, at.z + sz * k + gz * .5], [Math.PI, 0, 0]);
-      }
+      [[-.7, .5], [.1, .62], [.9, .46]].forEach(([k, r], i) => {
+        const s2 = add(root, new THREE.DodecahedronGeometry(r, 0), rockM, [at.x + sx * k, .08 + (i % 2) * .08, at.z + sz * k], [i * 1.3, i * .7, 0]);
+        s2.scale.set(1.1, .7, 1);
+        add(root, new THREE.ConeGeometry(.1, .6 + i * .2, 7), rime, [at.x + sx * k + DIRS[qg][0] * .45, -.35, at.z + sz * k + DIRS[qg][1] * .45], [Math.PI, 0, 0]);
+      });
       broom = new THREE.Group();
       const made = new THREE.Group(); broom.add(made);
       add(made, new THREE.CylinderGeometry(.035, .045, 1.9, 8), std(0x6a4528, { roughness: .7 }), [0, 0, 0], [Math.PI / 2, 0, 0]);
       add(made, new THREE.ConeGeometry(.2, .75, 12, 1, true), std(0xb08a4a, { roughness: .95, side: THREE.DoubleSide }), [0, 0, 1.2], [-Math.PI / 2, 0, 0]);
-      const home = at.clone().add(V(sx * .7, .3, sz * .7));
+      const home = at.clone().add(V(0, .72, 0));
       broom.position.copy(home); broom.rotation.set(0, Math.atan2(sx, sz), .08);
       root.add(broom);
       broom.userData = { home: home.clone(), made, frozen: true };
       // the crust: drifts of snow over the middle of it, and a shell of ice over that, the two ends sticking out
-      const cg = new THREE.Group(); cg.position.copy(home); cg.rotation.y = broom.rotation.y; root.add(cg);
+      const cg = new THREE.Group(); cg.position.copy(home); cg.rotation.y = broom.rotation.y; cg.scale.setScalar(1.35); root.add(cg);
       const snowM = new THREE.MeshStandardMaterial({ color: 0xf2f7ff, roughness: 1, flatShading: true, transparent: true });
       const iceM = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, roughness: .1, metalness: .1, emissive: 0x2a5a8a, emissiveIntensity: .55, transparent: true, opacity: .62, depthWrite: false });
       const snow = [], ice = [];
@@ -500,8 +524,9 @@ export function maze({ map = MAP } = {}) {
         const m = add(cg, new THREE.DodecahedronGeometry(r, 1), snowM, [(i % 2 ? .06 : -.05), y, z]); m.scale.set(1.15, .62, 1); snow.push(m);
       });
       [[-.24, .4], [.26, .44]].forEach(([z, r]) => { const m = add(cg, new THREE.IcosahedronGeometry(r, 1), iceM, [0, .02, z]); m.scale.set(1, .7, 1.25); ice.push(m); });
-      const shine = glow(0xcfeaff, 2.2, .35); shine.position.y = .3; cg.add(shine);
-      const coldL = new THREE.PointLight(0xcfe6ff, 7, 7, 1.5); coldL.position.set(lip.x + sx * .6, 2.2, lip.z + gz * 1.2); root.add(coldL);
+      const shine = glow(0xcfeaff, 3.4, .45); shine.position.y = .3; cg.add(shine);
+      const coldL = new THREE.PointLight(0xcfe6ff, 7, 7, 1.5); coldL.position.set(lip.x + sx * .6, 2.2, lip.z - DIRS[gd][1] * 1.2); root.add(coldL);
+      const iceL = new THREE.PointLight(0xd8efff, 9, 8, 1.4); iceL.position.copy(home).add(V(0, 1.6, DIRS[qg][1] * 1.6)); root.add(iceL);
       crust = {
         g: cg, home,
         // q from 0 (frozen fast) to 1 (melted back to a skin of ice on the stone)
@@ -513,8 +538,6 @@ export function maze({ map = MAP } = {}) {
         // the ice holds: a shudder
         shake(a) { cg.position.x = home.x + a * .04; broom.rotation.z = .08 + a * .06; },
       };
-      // the spur is in the way of a broom flown too low
-      if (cavern && sz === 0) cavern.obstacles.push({ x: at.x + sx * 2.6, z: at.z, r: 1, w: 3.4, y0: -3, y1: .3 });
       glbOnce('fly-broom.glb').then(s => {
         if (!s) return;
         const b = s.clone(); const box = new THREE.Box3().setFromObject(b), size = box.getSize(V(0, 0, 0));
@@ -738,6 +761,7 @@ export function maze({ map = MAP } = {}) {
         if (T.inner) T.inner.material.opacity = .18 + Math.sin(t * 1.3 + T.x) * .06;
         if (T.knight) T.knight.update(dt, t, duel && duel.t === T ? st.opp : null);
         if (T.steam) T.steam.material.opacity = T.cauldron.lit ? .25 + Math.sin(t * 2) * .08 : 0;
+        if (T.cue) T.cue.material.opacity = T.cueOn && !T.cauldron.lit ? .3 + Math.sin(t * 3.2) * .22 : 0;
       }
       if (duel) {
         // the duel's shield and stars sit on the knight

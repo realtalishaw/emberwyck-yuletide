@@ -79,8 +79,8 @@ async function hub(ctx) {
   const d = save.data;
   if (!d.house) { ctx.go('sorting'); return; }            // students from before the Sorting existed are sorted now
   setBackdrop('night'); hudTitle(`${SCHOOL} · The Grounds`);
-  $('#btn-recal').hidden = false;
-  ctx.cleanups.push(() => { $('#btn-recal').hidden = true; });
+  $('#btn-recal').hidden = false; $('#btn-look').hidden = false;
+  ctx.cleanups.push(() => { $('#btn-recal').hidden = true; $('#btn-look').hidden = true; });
 
   const stage = el('div', { class: 'grounds' });
   ctx.ui.append(stage);

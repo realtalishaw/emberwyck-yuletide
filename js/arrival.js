@@ -359,12 +359,13 @@ async function schoollist(ctx) {
   for (const e of list.querySelectorAll('.ink')) words(e);
   const pedestal = el('div', { class: 'pedestal' });
   const caption = el('p', { class: 'pedestal-caption' });
-  const next = el('button', { class: 'btn', text: 'Off to Alderwick’s', hidden: true });
+  const next = el('button', { class: 'btn', text: 'Try on your uniform', hidden: true });
   const skip = el('button', { class: 'title-link list-skip', text: 'Skip' });
   const stage = el('div', { class: 'list-stage' }, list, el('div', { class: 'pedestal-wrap' }, pedestal, caption, el('div', { class: 'row' }, next)));
   ctx.ui.append(el('div', { class: 'arrival' }, stage, skip));
-  skip.onclick = () => { sfx.click(); ctx.go('wandshop'); };
-  next.onclick = () => { sfx.click(); ctx.go('wandshop'); };
+  // on to the fitting mirror (wardrobe.js), and from there to Alderwick's for a wand
+  skip.onclick = () => { sfx.click(); ctx.go('wardrobe'); };
+  next.onclick = () => { sfx.click(); ctx.go('wardrobe'); };
 
   // start loading all three films while the list writes itself
   const films = Object.fromEntries(ITEMS.map(it => [it.id, film('item-' + it.id, 'film film-item')]));
