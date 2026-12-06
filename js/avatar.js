@@ -260,7 +260,7 @@ export async function figure(look = defaultLook(), house = null, { lo = false } 
 
 // ---------- a little stage of its own ----------
 // mirror(canvas, look, house): the figure on a lit plinth in its own canvas, facing you and swaying a little.
-export async function mirror(canvas, look, house, { turn = true, zoom = 1 } = {}) {
+export async function mirror(canvas, look, house, { turn = true, zoom = 1, plinth: stand = true, yaw: yaw0 = 0 } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
@@ -269,13 +269,13 @@ export async function mirror(canvas, look, house, { turn = true, zoom = 1 } = {}
   const cam = new THREE.PerspectiveCamera(26, 1, .1, 50);
   await studio(renderer, scene, { shadow: true });
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, .16, 48), new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: .6 }));
-  plinth.position.y = -.08; plinth.receiveShadow = true; scene.add(plinth);
+  plinth.position.y = -.08; plinth.receiveShadow = true; if (stand) scene.add(plinth);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.08, .025, 8, 64), new THREE.MeshStandardMaterial({ color: 0xe8c36a, metalness: .8, roughness: .3, emissive: 0x3a2a08 }));
-  ring.rotation.x = Math.PI / 2; ring.position.y = .005; scene.add(ring);
+  ring.rotation.x = Math.PI / 2; ring.position.y = .005; if (stand) scene.add(ring);
   const fig = await figure(look, house);
   scene.add(fig.root);
   // it faces you and sways a little, as you would in a mirror; drag to turn it round, and it comes back to face you
-  let yaw = 0, sway = turn, drag = null, alive = true, t = 0, back = null, z = zoom, zTo = zoom;
+  let yaw = yaw0, sway = turn, drag = null, alive = true, t = 0, back = null, z = zoom, zTo = zoom;
   const frame = () => {
     const w = canvas.clientWidth || 300, h = canvas.clientHeight || 400;
     if (canvas.width !== Math.round(w * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -302,7 +302,7 @@ export async function mirror(canvas, look, house, { turn = true, zoom = 1 } = {}
   requestAnimationFrame(loop);
   return {
     fig,
-    face() { yaw = 0; sway = false; },
+    face() { yaw = yaw0; sway = false; },
     turn(on) { sway = on; },
     // the glass moves in to the face (for the skin, hair and eyes) or back to the whole figure (for the clothes)
     focus(on) { zTo = on === 'face' ? 1.7 : zoom; },

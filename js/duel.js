@@ -9,6 +9,7 @@ import { SPELLS, medallion } from './gestures.js';
 import { makeCaster, floatText, reach, flashVignette } from './ui.js';
 import { loadout, openBook, book as bookBus, bookOpen } from './spellbook.js';
 import { flaskImg } from './flasks.js';
+import { cameo } from './me.js';
 
 const V = world.V;
 
@@ -160,13 +161,16 @@ export function runDuel(ctx, cfg) {
     }
     const root = el('div', { class: 'duel' }, oppBar.e, sayEl, tele, msgEl, statusEl, meBar.e, belt, book, keys);
     ctx.ui.append(root);
+    // you, in the corner of your own bar
+    const me = cameo({ cls: 'in-duel' }); root.append(me.el);
+    ctx.cleanups.push(() => me.dispose());
 
     const msg = (text, dur = 1.8) => { msgEl.textContent = text; msgEl.classList.remove('on'); void msgEl.offsetWidth; msgEl.classList.add('on'); msgT = dur; };
     const oppScreen = () => world.project(O3.group.position);
     // the hall's own spell effects (js/spellfx.js, on world.stage): each is a no-op on a stage without them
     const stageFx = (name, ...a) => { const f = st[name]; if (typeof f !== 'function') return null; try { return f.apply(st, a); } catch (e) { console.warn(e); return null; } };
     const sparkle = (...a) => { if (!st.fx) fx.sparkle(...a); };      // the old 2D sparkles, only where the stage has no effects of its own
-    const glowBook = id => { const e = book.querySelector(`[data-id="${id}"]`); if (e) { e.classList.remove('cast'); void e.offsetWidth; e.classList.add('cast'); } };
+    const glowBook = id => { me.react(id === 'frostguard' ? 'block' : 'cast'); const e = book.querySelector(`[data-id="${id}"]`); if (e) { e.classList.remove('cast'); void e.offsetWidth; e.classList.add('cast'); } };
 
     // ----- potions -----
     function drink(id) {
@@ -174,7 +178,7 @@ export function runDuel(ctx, cfg) {
       stock[id]--; stats.potions++;
       potionBtns[id].count.textContent = '×' + stock[id];
       if (!stock[id]) potionBtns[id].b.disabled = true;
-      sfx.gulp(); tell({ k: 'potion', id });
+      sfx.gulp(); tell({ k: 'potion', id }); me.react('drink');
       const r = potionBtns[id].b.getBoundingClientRect();
       fx.sparkle(r.left + r.width / 2, r.top, { n: 26, color: POTIONS[id].color, speed: 220 });
       if (id === 'healing') { P.hp = Math.min(P.max, P.hp + 40); P.burn = 0; msg('Peppermint Cocoa — you feel mended.'); flashVignette('heal'); }
@@ -205,7 +209,7 @@ export function runDuel(ctx, cfg) {
 
     // ----- damage -----
     function hurtPlayer(d, why) {
-      P.hp -= d; stats.hits++; st.shake = Math.min(1, st.shake + .6);
+      P.hp -= d; stats.hits++; st.shake = Math.min(1, st.shake + .6); me.react('hit');
       sfx.hurt(); flashVignette('hurt');
       if (why) msg(why);
     }
@@ -404,7 +408,7 @@ export function runDuel(ctx, cfg) {
       if (!canMove()) { if (!over && !paused) sfx.fizz(); return; }
       if (T < P.lock) { sfx.fizz(); msg('Your wand is sealed — Ribbonundo first!', 1.1); return; }
       if (T < (P.cd.spark || -9)) return;
-      P.cd.spark = T + COOL.spark; stats.used.add('spark'); sfx.cast();
+      P.cd.spark = T + COOL.spark; stats.used.add('spark'); sfx.cast(); me.react('cast');
       if (net) { tell({ k: 'atk', type: 'spark', pow: T < P.strong ? 2 : 1 }); shoot(myWandTip(), O3.group.position.clone(), 0xffe08a, .3, false, null, .4, 'spark'); return; }
       shoot(myWandTip(), O3.group.position.clone(), 0xffe08a, .26, false, () => land('spark'), .4, 'spark');
     }
@@ -755,6 +759,7 @@ export function runDuel(ctx, cfg) {
       st.rock.visible = false; tele.hidden = true; statusEl.replaceChildren();
       const g = O3.group;
       O3.shield.material.opacity = 0; O3.stars.visible = false; O3.aura.scale.setScalar(.01); O3.auraLight.intensity = 0;
+      me.react(won ? 'win' : won === false ? 'lose' : 'raise');
       if (won) {
         sfx.success(); msgEl.textContent = 'Victory!'; msgEl.classList.add('on', 'big');
         const p = oppScreen(); fx.sparkle(p.x, p.y, { n: 90, speed: 480, life: 1.6 });
@@ -763,7 +768,7 @@ export function runDuel(ctx, cfg) {
       } else if (won === null) { sfx.fizz(); msgEl.textContent = 'Your rival has left the hall.'; msgEl.classList.add('on', 'big'); }
       else { sfx.dark(); msgEl.textContent = 'You are stunned…'; msgEl.classList.add('on', 'big'); flashVignette('hurt'); }
       await ctx.wait(2.3);
-      offU(); root.remove();
+      offU(); me.dispose(); root.remove();
       g.position.copy(O3.base); g.rotation.set(Math.PI * .62, 0, 0);
       O3.auto = true;
       resolve({ won, hp: Math.max(0, Math.round(P.hp)), time: T, stats, stock });   // stock: the potions left

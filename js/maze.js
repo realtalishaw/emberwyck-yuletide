@@ -38,6 +38,7 @@ import { openBook, holdWhileReading, brewsKnown, book, bookOpen } from './spellb
 import { flaskImg } from './flasks.js';
 import { judge, DISCOVERIES } from './brews.js';
 import { broomView } from './flight.js';
+import { cameo } from './me.js';
 import { CELL, EYE, DIRS, yawOf, key, flame, glow } from './maze-stage.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -148,7 +149,9 @@ async function maze(ctx) {
   // ---------- the screen ----------
   const lightBar = el('b');
   const knightsEl = el('b', { text: '0' }), brazEl = el('b');
-  const hud = el('div', { class: 'mz-hud' },
+  const me = cameo({ cls: 'in-maze' });
+  ctx.cleanups.push(() => me.dispose());
+  const hud = el('div', { class: 'mz-hud' }, me.el,
     el('div', { class: 'mz-light', title: 'Your light' }, el('i', { class: 'mz-flame' }), el('div', { class: 'mz-bar' }, lightBar)),
     el('div', { class: 'mz-stats' }, el('span', {}, 'Knights ', knightsEl), el('span', {}, 'Braziers ', brazEl)));
   const hintMed = el('span', { class: 'mz-med' }), hintTx = el('p');
@@ -561,6 +564,7 @@ async function maze(ctx) {
   });
   caster.active = false;
   async function cast(id) {
+    me.react('cast');
     const p = tip(), sp = SPELLS[id];
     fx.sparkle(p.x, p.y, { n: 30, color: sp.color, speed: 260 });
     world.flickWand(1);
@@ -738,7 +742,7 @@ async function maze(ctx) {
     const p = world.project(t.flask.getWorldPosition(V(0, 0, 0)));
     fx.sparkle(p.x, p.y, { n: 30, color: POTIONS[t.potion].color, speed: 200 });
     tween(.6, q => { t.flask.scale.setScalar(1 - q); t.flask.position.y += .02; }).then(() => { t.flask.visible = false; });
-    banner(`Found: ${POTIONS[t.potion].name}.`, 2200);
+    banner(`Found: ${POTIONS[t.potion].name}.`, 2200); me.react('cheer');
     showHud(); save.store();
   }
   // the finds down the side passages
@@ -755,7 +759,7 @@ async function maze(ctx) {
       sfx.chime(); fx.sparkle(p.x, p.y, { n: 30, color: '#ffe2a0', speed: 180 });
       banner('Found: an old map. It draws itself wherever you walk.', 3000);
     }
-    showHud(); drawMap(); save.store();
+    showHud(); drawMap(); save.store(); me.react('cheer');
   }
   // the old cauldron: a fire under it (Hearthflare), and then you brew right where you stand. Pour from the six
   // bottles on the shelf, stir one way or the other, and bottle it: a recipe from your book, something no class
@@ -855,7 +859,7 @@ async function maze(ctx) {
       const r = judge(pot), sp = potScreen();
       if (r.kind === 'empty') { sfx.fizz(); floatText('There is nothing in it yet', sp.x, sp.y - 40, '#c9b9a8', 22); return; }
       if (r.kind === 'boom') {
-        close(); sfx.boom(); st.shake = 1.4; flashVignette('hurt');
+        close(); sfx.boom(); st.shake = 1.4; flashVignette('hurt'); me.react('hit');
         for (let i = 0; i < 3; i++) setTimeout(() => fx.sparkle(sp.x, sp.y, { n: 90, color: i % 2 ? '#ffd24a' : '#ff6a2a', speed: 520 + i * 120, life: 1.2, size: 3 }), i * 90);
         st.kindle(C.cauldron, false); tint(new THREE.Color(0x111111));
         const from = st.light; tween(.8, k => { st.light = lerp(from, Math.max(.12, from - .35), k); });
@@ -864,7 +868,7 @@ async function maze(ctx) {
         showHud(); save.store(); return;
       }
       if (r.kind === 'ice') {
-        close(); sfx.freeze(); flashVignette('hurt'); cold = Math.max(cold, .95);
+        close(); sfx.freeze(); flashVignette('hurt'); cold = Math.max(cold, .95); me.react('hit');
         fx.sparkle(sp.x, sp.y, { n: 70, color: '#cfeaff', speed: 300, life: 1.4 });
         st.kindle(C.cauldron, false); tint(new THREE.Color(0xbfe6ff));
         banner('Too much Frostmint, and nothing to warm it: the whole pot freezes solid, and the cold comes off it at you. Light the fire again to thaw it.', 5200);
@@ -882,7 +886,7 @@ async function maze(ctx) {
         const known = save.data.discovered = save.data.discovered || [];
         const first = !known.includes(r.id);
         if (first) { known.push(r.id); givePoints(10, 'a potion of your own'); run.points = (run.points || 0) + 10; }
-        sfx.success(); fx.sparkle(sp.x, sp.y, { n: 70, color: D.color, speed: 300 });
+        sfx.success(); fx.sparkle(sp.x, sp.y, { n: 70, color: D.color, speed: 300 }); me.react('cheer');
         banner(`${first ? 'Something new: ' : ''}${D.name}! ${D.does} It is in your satchel${first ? ', and written in your book' : ''}.`, 5200);
       } else {
         const rec = RECIPES.find(x => x.id === r.id);
@@ -905,7 +909,7 @@ async function maze(ctx) {
   // the potions you can only find out for yourself, drunk from the satchel
   function drinkFound(id) {
     if (!(run.potions[id] > 0)) return;
-    run.potions[id]--;
+    run.potions[id]--; me.react('drink');
     sfx.bubble(); setTimeout(() => sfx.sparkle(), 300);
     if (id === 'lantern') {
       let n = 0;
@@ -945,7 +949,7 @@ async function maze(ctx) {
     if (!(run.potions[id] > 0)) { sfx.fizz(); return; }
     if (id !== 'healing') { floatText(`${POTIONS[id].name}: no use for it here`, innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
     if (!hotCocoa()) { sfx.fizz(); floatText('Cold as stone. Brew it hot at the old cauldron', innerWidth / 2, innerHeight * .4, '#c9b9a8', 22); return; }
-    run.potions[id]--; run.hot--; run.drank = (run.drank || 0) + 1;
+    run.potions[id]--; run.hot--; run.drank = (run.drank || 0) + 1; me.react('drink');
     sfx.bubble(); setTimeout(() => sfx.sparkle(), 300);
     warmT = WARM; const c0 = cold; tween(1.2, k => { cold = lerp(c0, 0, k); });
     brighten(Math.min(1, st.light + .15));
@@ -1202,7 +1206,7 @@ async function maze(ctx) {
               f.hit = true; hits++;
               st.shake = .8; flashVignette('hurt'); sfx.block?.(); sfx.freeze?.();
               vx = (view.x < f.x ? -1 : 1) * side * 5; cold = Math.min(1, cold + .18);
-              floatText(hits >= 3 ? 'Thrown!' : 'Ice!', innerWidth / 2, innerHeight * .4, '#bfe3ff', 26);
+              me.react('hit'); floatText(hits >= 3 ? 'Thrown!' : 'Ice!', innerWidth / 2, innerHeight * .4, '#bfe3ff', 26);
               if (hits >= 3) { off(); resolve('ice'); return; }
             }
             if (y < C.DEEP + 8) { f.state = 'gone'; f.m.visible = false; }
@@ -1214,7 +1218,7 @@ async function maze(ctx) {
             hitT.set(o, true); hits++;
             st.shake = .7; flashVignette('hurt'); sfx.block?.(); sfx.freeze?.();
             vx = (view.x < o.x ? -1 : 1) * side * 5; cold = Math.min(1, cold + .18);
-            floatText(hits >= 3 ? 'Thrown!' : 'Ice!', innerWidth / 2, innerHeight * .4, '#bfe3ff', 26);
+            me.react('hit'); floatText(hits >= 3 ? 'Thrown!' : 'Ice!', innerWidth / 2, innerHeight * .4, '#bfe3ff', 26);
             if (hits >= 3) { off(); resolve('ice'); return; }
           }
         }

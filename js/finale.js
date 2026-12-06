@@ -23,6 +23,7 @@ import { world } from './world.js';
 import { sfx, sound, recorded } from './sfx.js';
 import { hudTitle, setBackdrop, banner, floatText, makeCaster, castHelp, helpButton } from './ui.js';
 import { film, picture, notes, cover, still, score, LOUD, SOFT, MEDIA } from './films.js';
+import { cameo } from './me.js';
 import { HOUSES, givePoints, crestSVG } from './school.js';
 import { SPELLS, CHARMS } from './gestures.js';
 import { wand } from './tracker.js';
@@ -691,6 +692,10 @@ async function scoreCard(ctx, stage) {
       el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } }),
       el('button', { class: 'btn ghost', 'data-wand': true, text: 'The trophy room', onclick: () => { sfx.click(); ctx.go('cup'); } })));
   stage.append(card);
+  // you, in your house's robes, cheering beside the crest
+  const me = cameo({ cls: 'in-score' }); card.querySelector('.sc-head').prepend(me.el);
+  ctx.cleanups.push(() => me.dispose());
+  me.react('win');
   // the House Cup, live from the school's records
   const box = card.querySelector('.sc-houses');
   const show = b => {

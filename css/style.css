@@ -989,7 +989,7 @@ body.on-grounds #snow { z-index: 4; opacity: .65; }
   box-shadow: 0 0 0 4px rgba(20, 14, 34, .45), 0 24px 70px rgba(0, 0, 0, .65), 0 0 60px rgba(255, 210, 120, .16); color: #efe2c4; animation: ln-score-in 1.1s ease-out both; }
 @keyframes ln-score-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 16px)); } to { opacity: 1; transform: translate(-50%, -50%); } }
 .ln-score .sc-head { display: flex; align-items: center; gap: 18px; padding-bottom: 14px; border-bottom: 1px solid rgba(232, 195, 106, .3); }
-.ln-score .sc-head > div:nth-child(2) { flex: 1; min-width: 0; }
+.ln-score .sc-head > div:not(.sc-crest):not(.sc-total):not(.me-cameo) { flex: 1; min-width: 0; }
 .ln-score .sc-eyebrow { margin: 0; font: 600 11px var(--display); letter-spacing: .3em; text-transform: uppercase; color: #a9c6ff; }
 .ln-score h2 { margin: 3px 0 2px; font: 700 28px var(--display); letter-spacing: .03em; color: #ffe3a3; text-shadow: 0 0 18px rgba(255, 200, 110, .35); }
 .ln-score .sc-name { margin: 0; font: italic 18px var(--body); color: #f4d896; }
@@ -1511,3 +1511,24 @@ body.mz-brewing .mz-ctls, body.mz-brewing .mz-lean, body.mz-brewing .mz-belt { d
 .brew-pot p { margin: 0; font: 16px/1.4 var(--read); }
 .brew-bar { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 10px; flex-wrap: nowrap; }
 .brew-bar .btn { white-space: nowrap; }
+
+/* you, in a gilt frame beside your own bar (js/me.js) */
+.me-cameo { position: absolute; width: 112px; height: 140px; border-radius: 56px 56px 14px 14px; overflow: hidden; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 20%, rgba(255, 214, 140, .22), rgba(26, 10, 18, .88) 70%);
+  border: 2px solid var(--gold); box-shadow: 0 0 0 4px rgba(20, 6, 10, .7), 0 0 0 5px rgba(232, 195, 106, .45), 0 10px 28px rgba(0, 0, 0, .6), inset 0 0 22px rgba(0, 0, 0, .55); }
+.me-cameo .me-canvas { width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .6s; }
+.me-cameo.ready .me-canvas { opacity: 1; }
+.me-cameo .me-flash { position: absolute; inset: 0; opacity: 0; pointer-events: none; border-radius: inherit; }
+.me-cameo .me-flash.on { animation: meflash .55s ease-out; }
+.me-cameo[data-k="hit"] .me-flash { background: radial-gradient(circle, rgba(255, 60, 60, .0) 30%, rgba(255, 40, 40, .55)); }
+.me-cameo[data-k="cast"] .me-flash, .me-cameo[data-k="raise"] .me-flash { background: radial-gradient(circle at 50% 35%, rgba(255, 230, 150, .45), transparent 65%); }
+.me-cameo[data-k="block"] .me-flash { background: radial-gradient(circle, transparent 40%, rgba(150, 220, 255, .6)); }
+.me-cameo[data-k="drink"] .me-flash, .me-cameo[data-k="cheer"] .me-flash, .me-cameo[data-k="win"] .me-flash { background: radial-gradient(circle at 50% 30%, rgba(255, 240, 180, .5), transparent 70%); }
+.me-cameo[data-k="hit"].ready { animation: meshake .35s; }
+@keyframes meflash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes meshake { 20% { transform: translateX(-4px) rotate(-1.5deg); } 50% { transform: translateX(4px) rotate(1deg); } 80% { transform: translateX(-2px); } }
+.duel > .me-cameo.in-duel { left: 18px; bottom: calc(18px + var(--belt-h, 122px) + 14px); }
+.mz-hud .me-cameo.in-maze { position: relative; width: 92px; height: 115px; border-radius: 46px 46px 12px 12px; }
+@media (max-width: 700px) { .duel > .me-cameo.in-duel { width: 72px; height: 90px; } .mz-hud .me-cameo.in-maze { width: 64px; height: 80px; } }
+.sc-head .me-cameo.in-score { position: relative; flex: 0 0 auto; width: 104px; height: 130px; }
+@media (max-width: 700px) { .sc-head .me-cameo.in-score { width: 76px; height: 95px; } }
