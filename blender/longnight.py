@@ -1038,6 +1038,7 @@ def main():
             'gem': screen(cam, hm['gem']), 'ice': box_on_screen(cam, ice[:1]), 'window': screen(cam, (0, YE + .5, 5.6)),
             'figure': box_on_screen(cam, [o for o, _ in hm['parts'] if o.type == 'MESH']),
             'loop': {'free': 'ln-free.webm', 'frames': LOOP, 'fps': 30}}
+    if A.get('film') == 'grad': return graduation(cam, hm, ice, melt, extra, LAN)
     print('JSON', info)
     if A.get('save'):
         with open(os.path.join(HERE, '..', 'media', A.get('json', 'longnight.json')), 'w') as f: json.dump(info, f)
@@ -1054,6 +1055,222 @@ def main():
             bpy.ops.wm.save_as_mainfile(filepath=path, compress=True, copy=True)
             print('SAVED', path)
         loop_lights(hm, extra, False)
+
+
+# ---------- the graduation: a film of the hall coming back to life (js/finale.js plays it at the end) ----------
+GF = 450                                   # frames, 30 a second: fifteen seconds
+HOUSE_COLS = [(.89, .33, .25), (.36, .58, .94), (.91, .73, .24), (.65, .42, .88)]   # Emberhart, Quillmoor, Hearthwell, Duskthorn
+
+def _key(target, path, frame, value, index=-1):
+    setattr(target, path, value) if index < 0 else getattr(target, path).__setitem__(index, value)
+    target.keyframe_insert(path, frame=frame, index=index)
+
+def _sock_key(sock, frame, value):
+    sock.default_value = value; sock.keyframe_insert('default_value', frame=frame)
+
+def _wave_mask(m, centre, radius_sock_node, soft=1.6):
+    """Multiply a material's emission strength by how far the wave of light has come (distance from the Lantern)."""
+    nt = m.node_tree
+    if 'Emission' in nt.nodes: sock = nt.nodes['Emission'].inputs['Strength']
+    elif 'Principled BSDF' in nt.nodes: sock = nt.nodes['Principled BSDF'].inputs['Emission Strength']
+    else: return
+    base = STATE_BASE.get('m:' + m.name, sock.default_value)
+    if base <= 0: return
+    geo = nt.nodes.new('ShaderNodeNewGeometry')
+    d = nt.nodes.new('ShaderNodeVectorMath'); d.operation = 'DISTANCE'; d.inputs[1].default_value = tuple(centre)
+    nt.links.new(geo.outputs['Position'], d.inputs[0])
+    val = nt.nodes.new('ShaderNodeValue'); val.name = 'Wave radius'
+    val.outputs[0].default_value = 0.0
+    radius_sock_node.append(val)
+    sub = nt.nodes.new('ShaderNodeMath'); sub.operation = 'SUBTRACT'
+    nt.links.new(val.outputs[0], sub.inputs[0]); nt.links.new(d.outputs['Value'], sub.inputs[1])
+    dv = nt.nodes.new('ShaderNodeMath'); dv.operation = 'DIVIDE'; dv.use_clamp = True; dv.inputs[1].default_value = soft
+    nt.links.new(sub.outputs[0], dv.inputs[0])
+    mul = nt.nodes.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = base * 1.15
+    nt.links.new(dv.outputs[0], mul.inputs[0])
+    nt.links.new(mul.outputs[0], sock)
+
+def _emit_mat(name, col, strength):
+    m, out = bare(name)
+    e = N(m, 'ShaderNodeEmission'); e.inputs['Color'].default_value = (*col, 1); e.inputs['Strength'].default_value = strength
+    L(m, e.outputs[0], out.inputs['Surface'])
+    return m, e
+
+def graduation(cam, hm, ice, melt, extra, LAN):
+    """The graduation film, 1600 x 900, 30 fps, frames 1-450, opaque. The hall in the dark (the Headmaster freed,
+    his wand alight); the four house flames come in through the broken window, one after another, and settle into
+    the fallen Lantern; it flares, and a wave of light runs out from it down the whole hall: fire bowls, candles,
+    the trees, every tiny light; the feast rises onto the tables as the light reaches them; the sky turns to dawn,
+    the snow stops, and gold and house-coloured confetti falls from the enchanted ceiling while the camera rises and
+    draws back to show the whole hall alive. Its last frame is the ending still."""
+    S.frame_start, S.frame_end = 1, GF
+    S.render.resolution_x, S.render.resolution_y = 1600, 900
+    S.cycles.samples = int(A.get('final_samples', 24)); S.cycles.adaptive_threshold = .06
+    S.cycles.use_animated_seed = True
+    air = bpy.data.objects.get('Hall air')
+    if air: bpy.data.objects.remove(air, do_unlink=True)
+    set_look('free', hm, ice, melt, extra)
+    H.STATE = 'hush'; H.post()
+    LANv = Vector(LAN)
+    F_ARRIVE = [70, 100, 128, 152]           # the house flames reach the Lantern
+    F_FLARE = 165                            # the Lantern flares
+    SPEED = .26                              # metres a frame, the wave of light (about 8 m/s)
+    on_at = lambda p: F_FLARE + 3 + (Vector(p) - LANv).length / SPEED
+
+    # --- exposure and the sky ---
+    _key(S.view_settings, 'exposure', 1, .25); _key(S.view_settings, 'exposure', F_FLARE, .2)
+    _key(S.view_settings, 'exposure', F_FLARE + 6, .55); _key(S.view_settings, 'exposure', F_FLARE + 40, 0.0)
+    sky_dawn(0.0)
+    sk = bpy.data.materials['Enchanted sky'].node_tree
+    fac = [x for x in sk.nodes['Dawn mix'].inputs if x.name == 'Factor' and x.type == 'VALUE'][0]
+    _sock_key(fac, F_FLARE, 0.0); _sock_key(fac, F_FLARE + 120, 1.0)
+    au = sk.nodes['Aurora'].outputs[0]
+    _sock_key(au, 1, .35); _sock_key(au, F_FLARE, .5); _sock_key(au, F_FLARE + 120, .25)
+
+    # --- the moon turns to dawn light ---
+    for o in LIGHTS['moon']:
+        gw = 'great window' in o.name
+        b = STATE_BASE[o.name]
+        _key(o.data, 'energy', F_FLARE, b * (2.6 if gw else .55)); _key(o.data, 'energy', F_FLARE + 110, b * (1.4 if gw else .8))
+        c0 = (.55, .68, 1.0) if gw else (.5, .62, 1.0); c1 = (1.0, .66, .5) if gw else (.8, .7, .8)
+        o.data.color = c0; o.data.keyframe_insert('color', frame=F_FLARE)
+        o.data.color = c1; o.data.keyframe_insert('color', frame=F_FLARE + 110)
+
+    # --- the wave: every light in the hall, in the order the wave reaches it ---
+    for grp in ('fire', 'candle', 'tree'):
+        for o in LIGHTS[grp]:
+            b = STATE_BASE[o.name]; f = on_at(o.location)
+            _key(o.data, 'energy', f - 1, 0.0); _key(o.data, 'energy', f + 4, b * 1.6); _key(o.data, 'energy', f + 14, b)
+    for o in LIGHTS['fill']:
+        b = STATE_BASE[o.name]
+        _key(o.data, 'energy', F_FLARE, 0.0); _key(o.data, 'energy', F_FLARE + 70, b)
+    vals = []
+    for m in EMIT['flame'] + EMIT['candle'] + EMIT['bulb'] + EMIT['ember']:
+        _wave_mask(m, LANv, vals)
+    R_END = (GF - F_FLARE) * SPEED + 2
+    for v in vals:
+        _sock_key(v.outputs[0], F_FLARE + 3, 0.0); _sock_key(v.outputs[0], GF, R_END)
+        fc = [c for c in _fcurves(v.id_data.animation_data.action)]
+        for c in fc:
+            for kp in c.keyframe_points: kp.interpolation = 'LINEAR'
+
+    # --- the feast rises onto the tables as the light reaches them ---
+    for o in bpy.data.objects:
+        if not (o.name.startswith('Dish ') or o.name.startswith('Fruit ') or o.name.startswith('Pudding ')): continue
+        s0 = o.scale.copy(); f = on_at(o.matrix_world.translation) + 6
+        _key(o, 'scale', 1, Vector((0, 0, 0))); _key(o, 'scale', f, Vector((0, 0, 0)))
+        _key(o, 'scale', f + 6, s0 * 1.18); _key(o, 'scale', f + 12, s0)
+
+    # --- the four house flames, in through the broken window and down into the Lantern ---
+    win = Vector((0, YE + .4, 5.6))
+    for i, (col, fa) in enumerate(zip(HOUSE_COLS, F_ARRIVE)):
+        start = win + Vector(((i - 1.5) * 1.1, 0, (i % 2) * .5))
+        ctrl = (start + LANv) / 2 + Vector(((i - 1.5) * 2.2, -2.5, 2.2 - i * .3))
+        f0 = fa - 48
+        sat = tuple(max(0.0, min(1.0, (c - .5) * 1.5 + .5)) ** 1.6 for c in col)     # deeper, so it does not burn out white
+        m, e = _emit_mat(f'House flame {i}', sat, 3.2)
+        mt, et = _emit_mat(f'House flame trail {i}', sat, 1.6)
+        for j in range(7):                                         # the flame, and a trail of sparks behind it
+            r = .11 * (1 - j * .12)
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=16, ring_count=8)
+            o = bpy.context.active_object; o.name = f'House flame {i} {j}'; assign(o, m if j == 0 else mt)
+            o.visible_shadow = False
+            lag = j * 2.2
+            for k in range(0, 13):
+                t = k / 12; f = f0 + lag + t * 48
+                u = 1 - t; tt = t * t * (3 - 2 * t)
+                uu = 1 - tt
+                p = uu * uu * start + 2 * uu * tt * ctrl + tt * tt * LANv
+                _key(o, 'location', f, p)
+            _key(o, 'scale', f0 + lag - 1, Vector((0, 0, 0))); _key(o, 'scale', f0 + lag + 3, Vector((1, 1, 1)))
+            _key(o, 'scale', fa + lag - 2, Vector((1, 1, 1))); _key(o, 'scale', fa + lag + 2, Vector((0, 0, 0)))
+        pl = point_light(f'House flame light {i}', tuple(start), 0.0, col, .1)
+        for k in range(0, 13):
+            t = k / 12; tt = t * t * (3 - 2 * t); uu = 1 - tt
+            _key(pl, 'location', f0 + t * 48, uu * uu * start + 2 * uu * tt * ctrl + tt * tt * LANv)
+        _key(pl.data, 'energy', f0 - 1, 0.0); _key(pl.data, 'energy', f0 + 4, 120.0); _key(pl.data, 'energy', fa, 120.0); _key(pl.data, 'energy', fa + 3, 0.0)
+
+    # --- the Lantern's own flame: catching with each house, then a great flare ---
+    fm, fe = _emit_mat('Lantern flame', (1.0, .74, .34), 40.0)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=20, ring_count=12)
+    fl = bpy.context.active_object; fl.name = 'Lantern flame'; assign(fl, fm); fl.visible_shadow = False
+    fl.location = LANv
+    sizes = [.0, .03, .045, .06, .075]
+    _key(fl, 'scale', 1, Vector((0, 0, 0)))
+    for i, fa in enumerate(F_ARRIVE):
+        s_ = sizes[i + 1]; _key(fl, 'scale', fa, Vector((s_ * .9 if i else 0, 0, 0)) if False else Vector((s_, s_, s_ * 1.8)))
+    _key(fl, 'scale', F_FLARE, Vector((.075, .075, .135))); _key(fl, 'scale', F_FLARE + 5, Vector((.16, .16, .3)))
+    _key(fl, 'scale', F_FLARE + 20, Vector((.085, .085, .16)))
+    for i, fa in enumerate(F_ARRIVE):
+        _sock_key(fe.inputs['Color'], fa, (*[.4 + .6 * c for c in HOUSE_COLS[i]], 1))
+    _sock_key(fe.inputs['Color'], F_FLARE, (1.0, .74, .34, 1))
+    lt = extra['lantern'].data
+    _key(lt, 'energy', 1, 0.0)
+    for i, fa in enumerate(F_ARRIVE): _key(lt, 'energy', fa, 40.0 + 30 * i)
+    _key(lt, 'energy', F_FLARE, 160.0); _key(lt, 'energy', F_FLARE + 5, 2400.0); _key(lt, 'energy', F_FLARE + 30, 320.0)
+    # the Headmaster: the gem at his chain lights with the flare, his wand-light settles
+    gs = P(hm['gemmat']).inputs['Emission Strength']; _sock_key(gs, F_FLARE, 0.0); _sock_key(gs, F_FLARE + 10, 3.0)
+    _key(extra['tip'].data, 'energy', F_FLARE, 65.0); _key(extra['tip'].data, 'energy', F_FLARE + 40, 25.0)
+    _key(extra['player'].data, 'energy', F_FLARE, 110.0); _key(extra['player'].data, 'energy', F_FLARE + 40, 0.0)
+    _key(extra['player_near'].data, 'energy', F_FLARE, 18.0); _key(extra['player_near'].data, 'energy', F_FLARE + 40, 0.0)
+    for nm, lv in extra['rims'].items():
+        _key(lv[0].data, 'energy', F_FLARE, lv[1].get('free', 0.0)); _key(lv[0].data, 'energy', F_FLARE + 40, lv[1].get('dawn', 0.0))
+
+    # --- the snow stops at the flare; confetti falls from the enchanted ceiling instead ---
+    for o in extra['snow']:
+        _key(o, 'hide_render', F_FLARE + 2, False); _key(o, 'hide_render', F_FLARE + 3, True)
+    conf = []
+    for i, col in enumerate(HOUSE_COLS + [(1.0, .78, .36), (1.0, .9, .7)]):
+        m_ = mat(f'Confetti {i}', col, .35, .6 if i >= 4 else 0.0, emission=col, emission_strength=1.6 if i >= 4 else .9)
+        o = snow(f'Confetti {i}', (-6.5, 6.5, 2.0, YE - 1.0, .3, 11.0), 380, (0, 0, -1), .35, (.02, .035), 40 + i, m_, fade=(.8, .8, 1.2))
+        o.hide_render = True; o.keyframe_insert('hide_render', frame=1)
+        o.hide_render = True; o.keyframe_insert('hide_render', frame=F_FLARE + 2)
+        o.hide_render = False; o.keyframe_insert('hide_render', frame=F_FLARE + 3)
+        conf.append(o)
+    # flatten the flakes into little spinning squares of foil
+    for o in conf:
+        ng = o.modifiers['snow'].node_group
+        ico = next(n for n in ng.nodes if n.bl_idname == 'GeometryNodeMeshIcoSphere')
+        g = ng.nodes.new('GeometryNodeMeshGrid'); g.inputs['Size X'].default_value = 1.6; g.inputs['Size Y'].default_value = 1.0
+        g.inputs['Vertices X'].default_value = 2; g.inputs['Vertices Y'].default_value = 2
+        sm = next(n for n in ng.nodes if n.bl_idname == 'GeometryNodeSetMaterial')
+        ng.links.new(g.outputs['Mesh'], sm.inputs['Geometry'])
+        inst = next(n for n in ng.nodes if n.bl_idname == 'GeometryNodeInstanceOnPoints')
+        rr = ng.nodes.new('FunctionNodeRandomValue'); rr.data_type = 'FLOAT_VECTOR'
+        rr.inputs['Min'].default_value = (0, 0, 0); rr.inputs['Max'].default_value = (6.3, 6.3, 6.3)
+        tm = ng.nodes.new('GeometryNodeInputSceneTime')
+        sp = ng.nodes.new('ShaderNodeVectorMath'); sp.operation = 'SCALE'
+        ng.links.new(rr.outputs[0], sp.inputs[0]); ng.links.new(tm.outputs['Seconds'], sp.inputs['Scale'])
+        ad = ng.nodes.new('ShaderNodeVectorMath'); ad.operation = 'ADD'
+        ng.links.new(rr.outputs[0], ad.inputs[0]); ng.links.new(sp.outputs[0], ad.inputs[1])
+        ng.links.new(ad.outputs[0], inst.inputs['Rotation'])
+    # confetti is a little bright: no shadows, seen in glossy too
+    for o in conf: o.visible_shadow = False
+
+    # --- the camera: in close on the Lantern and the Headmaster, then up and back to show the whole hall ---
+    cam.constraints.clear()
+    tgt = bpy.data.objects.new('Grad camera target', None); link(tgt)
+    tc = cam.constraints.new('TRACK_TO'); tc.target = tgt; tc.track_axis = 'TRACK_NEGATIVE_Z'; tc.up_axis = 'UP_Y'
+    cam.rotation_euler = (0, 0, 0)
+    keys = [  # frame, camera place, where it looks, lens
+        (1,   (0.25, 11.2, 1.35), (-.35, 17.0, 1.25), 34),
+        (F_FLARE - 10, (0.15, 12.4, 1.3), (-.55, 17.1, 1.05), 36),
+        (F_FLARE + 60, (0.0, 8.2, 2.6), (-.2, 17.0, 2.4), 30),
+        (GF, (0.0, 3.4, 4.6), (0.0, 16.5, 3.6), 26),
+    ]
+    for f, p, t, lens in keys:
+        _key(cam, 'location', f, Vector(p)); _key(tgt, 'location', f, Vector(t)); _key(cam.data, 'lens', f, float(lens))
+    cam.data.dof.use_dof = False
+
+    S.frame_set(GF); bpy.context.view_layer.update()
+    print('GRAD built', GF, 'frames')
+    if A.get('save'):
+        with open(os.path.join(HERE, '..', 'media', 'graduation.json'), 'w') as f:
+            json.dump({'size': [1600, 900], 'fps': 30, 'frames': GF, 'flare': F_FLARE}, f)
+        bpy.ops.file.pack_all()
+        path = os.path.join(HERE, 'out', 'graduation.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path, compress=True, copy=True)
+        print('SAVED', path)
 
 if ONLY == 'figure': figure_only()
 else: main()

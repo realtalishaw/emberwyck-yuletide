@@ -1693,7 +1693,7 @@ async function maze(ctx) {
   }
   // for testing on this computer
   ctx.mz = {
-    st, run, here, cast, go, turnBack, drink, duel,
+    st, run, here, cast, go, turnBack, drink, duel, drinkFound,
     get dir() { return dir; }, get busy() { return busy; }, get leg() { return leg; }, get auto() { return auto; },
     get cold() { return cold; }, get flying() { return flying; }, get veil() { return veilT; },
     lean(v) { keyLean = v; leanHeld = 0; leanUsed = false; }, callBroom: () => callBroom && callBroom(),

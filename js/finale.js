@@ -573,6 +573,33 @@ async function dawn(ctx, p = {}) {
     score.play(SOFT, 2);
     return scoreCard(ctx, stage);
   }
+  // the graduation film (blender/longnight.py --film grad): the four flames come home, the Lantern flares, every
+  // light in the hall comes back, the feast rises onto the tables and confetti falls; its music and sounds are one
+  // recording (media/graduation.mp3). Without it (or with reduced motion) the hall does the same live, below.
+  const G = still() ? null : await film('graduation', 'film film-full fin-film grad-film');
+  if (!ctx.alive) return;
+  if (G) {
+    const skip = skipper(stage, 'Skip the film');
+    stage.append(G);
+    const snd = sound.track(new Audio(MEDIA + 'graduation.mp3')); snd.volume = .95;
+    ctx.cleanups.push(() => { snd.pause(); });
+    G.addEventListener('playing', () => { snd.currentTime = G.currentTime; snd.play().catch(() => {}); }, { once: true });
+    const talk = ctx.say(HM, [line('dawn-home')]);
+    await skip.race(run(ctx, G, 30, []));
+    skip.remove();
+    if (!ctx.alive) return;
+    // the hall as the film leaves it, and the Lantern burning gold: the film dissolves into the live hall
+    if (flame) flame.set({ color: GOLD, power: 1.2 });
+    stage.classList.add('ln-day');
+    score.play(SOFT, 3);
+    const v0 = snd.volume, t0 = performance.now();
+    const off = ctx.onUpdate(() => { const k = Math.min(1, (performance.now() - t0) / 2500); snd.volume = v0 * (1 - k); if (k >= 1) { snd.pause(); off(); } });
+    G.classList.add('grad-out');
+    setTimeout(() => G.remove(), 1800);
+    await talk;
+    if (!ctx.alive) return;
+    await ctx.wait(1.4);
+  } else {
   const storm = wind(ctx, .25);
   await ctx.wait(1.2);
   if (!ctx.alive) return;
@@ -613,6 +640,7 @@ async function dawn(ctx, p = {}) {
   await talk;
   if (!ctx.alive) return;
   await ctx.wait(1.5);
+  }
 
   // 3. the awards, and the graduation
   F.awards = F.awards || {};

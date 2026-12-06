@@ -1532,3 +1532,5 @@ body.mz-brewing .mz-ctls, body.mz-brewing .mz-lean, body.mz-brewing .mz-belt { d
 @media (max-width: 700px) { .duel > .me-cameo.in-duel { width: 72px; height: 90px; } .mz-hud .me-cameo.in-maze { width: 64px; height: 80px; } }
 .sc-head .me-cameo.in-score { position: relative; flex: 0 0 auto; width: 104px; height: 130px; }
 @media (max-width: 700px) { .sc-head .me-cameo.in-score { width: 76px; height: 95px; } }
+.grad-film { z-index: 3; transition: opacity 1.6s ease; }
+.grad-film.grad-out { opacity: 0; }
