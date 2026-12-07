@@ -1718,3 +1718,5 @@ body:has(#dialogue:not([hidden])) .sat-btn { opacity: .5; }
 .sat-btn.want { animation: sat-want 1s ease-in-out infinite alternate; border-color: var(--gold-hi); }
 @keyframes sat-want { from { box-shadow: 0 0 0 0 rgba(255, 220, 140, .2); } to { box-shadow: 0 0 26px 8px rgba(255, 220, 140, .9); } }   /* glow only: it stays still under a hovering wand */
 .lc-card.spell { height: 380px; }
+.ln-score .post-note { text-align: center; margin-top: 10px; color: rgba(233, 220, 192, .75); }
+.ln-score .post-note .linkish { color: #ffe08a; }

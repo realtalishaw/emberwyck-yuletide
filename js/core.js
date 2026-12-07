@@ -66,11 +66,32 @@ const SENT_KEY = 'emberwyck-sent-v2';
 const whole = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
 const getJSON = path => fetch(path, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null), () => null);
 
-// a C.R.O.W. passed goes up on the honours board by itself (unless the student took it down)
-export const onBoard = d => !!(d && d.exam && !d.unposted && d.name && String(d.name).trim());
+// A graduate (the C.R.O.W. passed, or the Longest Night seen through) goes up on the honours board by itself,
+// unless they took themselves down: the points they won for their house, and their grade over every mark of the year.
+export const graduated = d => !!(d && (d.exam || (d.finale && d.finale.done)));
+export const onBoard = d => !!(graduated(d) && !d.unposted && d.name && String(d.name).trim());
+export function yearGrade(d) {
+  const marks = Object.values(d.grades || {}).map(Number).filter(n => n > 0);
+  if (d.exam && +d.exam.pct > 0) marks.push(+d.exam.pct);
+  return marks.length ? gradeOf(marks.reduce((a, b) => a + b, 0) / marks.length) : (d.exam && d.exam.grade) || 'Graduate';
+}
+// Under the certificate (and the year's card): a line saying a graduate is on the honours board, and a way to take it down (or put it back).
+export function postNote(d, click = () => {}) {
+  const p = el('p', { class: 'fine noprint post-note' });
+  const draw = () => {
+    const up = onBoard(d);
+    p.replaceChildren(
+      document.createTextNode(up ? 'Your name, house, grade and points are on the honours board, where everyone who plays can see them. ' : 'You are not on the honours board. '),
+      el('button', { class: 'linkish', 'data-wand': true, text: up ? 'Take me off the board' : 'Put me back on it', onclick: () => {
+        click(); if (up) d.unposted = true; else delete d.unposted; save.store(); records.flush(); draw();
+      } }));
+  };
+  draw();
+  return p;
+}
 function standing(d) {
   const s = { house: d.house, points: whole(d.points, -500, 5000) };
-  if (onBoard(d)) Object.assign(s, { posted: true, name: String(d.name).trim().slice(0, 24), score: whole(d.exam.score, 0, 5000), grade: String(d.exam.grade || '').slice(0, 20) });
+  if (onBoard(d)) Object.assign(s, { posted: true, name: String(d.name).trim().slice(0, 24), score: whole(d.points, 0, 5000), grade: String(yearGrade(d)).slice(0, 20) });
   return s;
 }
 async function push(d) {

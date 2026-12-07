@@ -18,7 +18,7 @@
 //            hall's lights come back; the Headmaster's awards and the graduation; then the score of the whole year
 // Progress is kept in save.data.finale: { hall: true } after the dark hall, { maze: {...} } after the maze (maze.js
 // writes it), { done: true } at the end. The grounds map (grounds.js) picks up at the right one.
-import { el, esc, save, records, gradeOf, onBoard } from './core.js';
+import { el, esc, save, records, gradeOf, onBoard, graduated, postNote } from './core.js';
 import { world } from './world.js';
 import { sfx, sound, recorded } from './sfx.js';
 import { hudTitle, setBackdrop, banner, floatText, makeCaster, castHelp, helpButton } from './ui.js';
@@ -775,7 +775,9 @@ async function scoreCard(ctx, stage) {
         + 'The House Cup, the live duels and the live Galehoop races run on a Netlify Server.</p><p>Thank you for playing.</p>' })),
     el('div', { class: 'sc-buttons' },
       el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } }),
-      el('button', { class: 'btn ghost', 'data-wand': true, text: 'The trophy room', onclick: () => { sfx.click(); ctx.go('cup'); } })));
+      el('button', { class: 'btn ghost', 'data-wand': true, text: 'The trophy room', onclick: () => { sfx.click(); ctx.go('cup', { board: true }); } })),
+    records.shared && graduated(d) ? postNote(d, () => sfx.click()) : null);
+  records.flush();       // a graduate goes up on the honours board by itself: now, rather than in a moment
   stage.append(card);
   // you, in your house's robes, cheering beside the crest
   const me = cameo({ cls: 'in-score' }); card.querySelector('.sc-head').prepend(me.el);

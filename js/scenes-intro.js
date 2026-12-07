@@ -1,6 +1,6 @@
 // Title, how to play, the wand shop (quiz + camera fitting), the school
 // timetable, and graduation.
-import { $, el, esc, save, records, gradeOf, doses, clamp, pick, onBoard } from './core.js';
+import { $, el, esc, save, records, gradeOf, doses, clamp, pick, onBoard, graduated, postNote as boardNote } from './core.js';
 import { fx } from './fx.js';
 import { world } from './world.js';
 import * as tracker from './tracker.js';
@@ -474,20 +474,6 @@ async function wandshop(ctx, params = {}) {
 // (The school grounds, the map you choose classes from, are in grounds.js.)
 
 // ---------- graduation ----------
-// Under the certificate: a line saying the score is on the honours board, and a way to take it down (or put it back).
-function postNote(d) {
-  const p = el('p', { class: 'fine noprint post-note' });
-  const draw = () => {
-    const up = onBoard(d);
-    p.replaceChildren(
-      document.createTextNode(up ? 'Your name, house and score are on the honours board, where everyone who plays can see them. ' : 'Your score is not on the honours board. '),
-      el('button', { class: 'linkish', 'data-wand': true, text: up ? 'Take my score down' : 'Put it back up', onclick: () => {
-        sfx.click(); if (up) d.unposted = true; else delete d.unposted; save.store(); records.flush(); draw();
-      } }));
-  };
-  draw();
-  return p;
-}
 async function graduation(ctx) {
   setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Graduation`);
   const d = save.data, ex = d.exam || { score: 0, grade: 'Passable' };
@@ -509,7 +495,7 @@ async function graduation(ctx) {
       el('button', { class: 'btn', 'data-wand': true, text: 'See the honours board', onclick: async () => { sfx.click(); await records.flush(); ctx.go('cup', { from: 'graduation', board: true }); } }),
       el('button', { class: 'btn ghost', 'data-wand': true, text: 'The grounds', onclick: () => ctx.go('hub') }),
       el('button', { class: 'btn ghost', text: 'Print', onclick: () => window.print() })),
-    records.shared ? postNote(d) : null));
+    records.shared ? boardNote(d, () => sfx.click()) : null));
   records.flush();       // a graduate's score goes up on the honours board by itself; send it now rather than waiting
   let t = 0;
   ctx.onUpdate(dt => {
@@ -592,7 +578,7 @@ async function cup(ctx, params = {}) {
         el('button', { class: 'pc-x', 'aria-label': 'Close', 'data-wand': true, text: '×', onclick: closeBoard }),
         el('h2', { text: 'Honours Board' }),
         el('table', { class: 'board' }),
-        d.exam && !onBoard(d) ? el('p', { class: 'fine', text: `Your score, ${d.exam.score}, is not on the board. You took it down; put it back from your graduation certificate.` }) : null));
+        graduated(d) && !onBoard(d) ? el('p', { class: 'fine', text: 'Your name is not on the board: you took it down. Put it back from your graduation certificate.' }) : null));
     room.append(sheet);
     fillBoard();
   }
@@ -600,9 +586,9 @@ async function cup(ctx, params = {}) {
   function fillBoard() {
     const tb = sheet && sheet.querySelector('table');
     if (!tb) return;
-    tb.innerHTML = `<thead><tr><th></th><th>Student</th><th>House</th><th>Rank</th><th>Score</th></tr></thead><tbody>${board.scores.length
+    tb.innerHTML = `<thead><tr><th></th><th>Student</th><th>House</th><th>Grade</th><th>Points</th></tr></thead><tbody>${board.scores.length
       ? board.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="empty">No graduates yet. Pass your C.R.O.W. and your score goes up here.</td></tr>'}</tbody>`;
+      : '<tr><td colspan="5" class="empty">No graduates yet. See the year through and your name goes up here.</td></tr>'}</tbody>`;
   }
   const key = e => { if (e.key === 'Escape') closeBoard(); };
   addEventListener('keydown', key); ctx.cleanups.push(() => removeEventListener('keydown', key));
