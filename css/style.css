@@ -1720,3 +1720,5 @@ body:has(#dialogue:not([hidden])) .sat-btn { opacity: .5; }
 .lc-card.spell { height: 380px; }
 .ln-score .post-note { text-align: center; margin-top: 10px; color: rgba(233, 220, 192, .75); }
 .ln-score .post-note .linkish { color: #ffe08a; }
+.tc-scores .vale { font-size: .72em; letter-spacing: .08em; text-transform: uppercase; color: #8a2a20; font-style: normal; margin-left: 6px; }
+.ln-score .sc-gpa { border-top: 1px solid rgba(255, 224, 138, .35); }

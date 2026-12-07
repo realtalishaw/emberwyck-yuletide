@@ -18,7 +18,7 @@
 //            hall's lights come back; the Headmaster's awards and the graduation; then the score of the whole year
 // Progress is kept in save.data.finale: { hall: true } after the dark hall, { maze: {...} } after the maze (maze.js
 // writes it), { done: true } at the end. The grounds map (grounds.js) picks up at the right one.
-import { el, esc, save, records, gradeOf, onBoard, graduated, postNote } from './core.js';
+import { el, esc, save, records, gradeOf, onBoard, graduated, postNote, gpa, gpaText } from './core.js';
 import { world } from './world.js';
 import { sfx, sound, recorded } from './sfx.js';
 import { hudTitle, setBackdrop, banner, floatText, makeCaster, castHelp, helpButton } from './ui.js';
@@ -763,7 +763,7 @@ async function scoreCard(ctx, stage) {
         el('p', { class: 'sc-name', text: (d.name || 'Student') + (H ? ` · ${H.name}` : '') })),
       el('div', { class: 'sc-total' }, el('b', { text: String(d.points) }), el('span', { text: H ? `points won for ${H.name}` : 'house points' }))),
     el('div', { class: 'sc-grid' },
-      el('div', { class: 'sc-col' }, el('h3', { text: 'Your marks' }), el('ul', { class: 'sc-list', html: (marks + exam) || '<li><span>No marks yet</span></li>' })),
+      el('div', { class: 'sc-col' }, el('h3', { text: 'Your marks' }), el('ul', { class: 'sc-list', html: (marks + exam) ? marks + exam + `<li class="sc-exam sc-gpa"><span>Grade point average</span><b>${gpaText(gpa(d))}</b><i>of 4.00</i></li>` : '<li><span>No marks yet</span></li>' })),
       el('div', { class: 'sc-col' }, el('h3', { text: 'The Longest Night' }), el('ul', { class: 'sc-list', html: night })),
       el('div', { class: 'sc-col' }, el('h3', { text: 'Honours' }), el('ul', { class: 'sc-list sc-honours', html: honours || '<li>Every one of them still to win</li>' }))),
     el('div', { class: 'sc-cup' }, el('h3', { text: 'The House Cup' }), el('div', { class: 'sc-houses', html: '<p class="sc-wait">Asking the trophy room…</p>' })),

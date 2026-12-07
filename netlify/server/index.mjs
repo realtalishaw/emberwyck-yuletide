@@ -5,7 +5,7 @@
 // answers with the House Cup and the honours board, and holds a connection open to every game
 // that is watching, so that the moment anyone wins or loses points the cup moves on every screen.
 //
-//   PUT /api/students/<id>   a student's standing: { house, points, [posted, name, score, grade] }
+//   PUT /api/students/<id>   a student's standing: { house, points, [posted, name, score (GPA x100), grade] }
 //   GET /api/board           { houses: [...], scores: [...] }
 //   GET /api/live            the live feed: a WebSocket, or Server-Sent Events for plain requests.
 //                            Each message is JSON: { board, here } on arrival, then
@@ -100,7 +100,7 @@ function clean(b) {
   if (b.posted === true) {
     const name = text(b.name, 24);
     if (!name || typeof b.score !== 'number' || !Number.isFinite(b.score)) return null;
-    Object.assign(s, { posted: true, name, score: whole(b.score, 0, 5000), grade: text(b.grade, 20) });
+    Object.assign(s, { posted: true, name, score: whole(b.score, 0, 400), grade: text(b.grade, 20) });   // a grade point average, x100
   }
   return s;
 }

@@ -1,6 +1,6 @@
 // Title, how to play, the wand shop (quiz + camera fitting), the school
 // timetable, and graduation.
-import { $, el, esc, save, records, gradeOf, doses, clamp, pick, onBoard, graduated, postNote as boardNote } from './core.js';
+import { $, el, esc, save, records, gradeOf, doses, clamp, pick, onBoard, graduated, postNote as boardNote, gpaText } from './core.js';
 import { fx } from './fx.js';
 import { world } from './world.js';
 import * as tracker from './tracker.js';
@@ -508,7 +508,7 @@ async function graduation(ctx) {
 // ---------- the trophy room: the House Cup and the honours board ----------
 // A lit trophy case (media/trophy.webp, rendered in Blender; media/trophy.json says where each plaque is on it),
 // every house's points under its own cup, live, from the school's records. The honours board on the wall beside
-// it opens the posted C.R.O.W. scores.
+// it opens the graduates, ranked by grade point average.
 const TROPHY_FALLBACK = {                       // where things sit on the drawn case when the picture is missing
   size: [1600, 900], cup: [.35, .36], board: [.72, .2, .9, .78],
   cups: Object.fromEntries(HOUSE_IDS.map((id, i) => [id, { plaque: [.14 + i * .14, .74], top: [.14 + i * .14, .5] }])),
@@ -586,9 +586,9 @@ async function cup(ctx, params = {}) {
   function fillBoard() {
     const tb = sheet && sheet.querySelector('table');
     if (!tb) return;
-    tb.innerHTML = `<thead><tr><th></th><th>Student</th><th>House</th><th>Grade</th><th>Points</th></tr></thead><tbody>${board.scores.length
-      ? board.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="empty">No graduates yet. See the year through and your name goes up here.</td></tr>'}</tbody>`;
+    tb.innerHTML = `<thead><tr><th></th><th>Student</th><th>House</th><th>Grade</th><th>GPA</th></tr></thead><tbody>${board.scores.length
+      ? board.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}${i === 0 ? ' <em class="vale">Valedictorian</em>' : i === 1 ? ' <em class="vale">Salutatorian</em>' : ''}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${gpaText(r.score / 100)}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="empty">No graduates yet. See the year through to the Longest Night, and your name goes up here.</td></tr>'}</tbody>`;
   }
   const key = e => { if (e.key === 'Escape') closeBoard(); };
   addEventListener('keydown', key); ctx.cleanups.push(() => removeEventListener('keydown', key));
