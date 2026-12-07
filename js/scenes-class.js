@@ -490,7 +490,7 @@ async function exam(ctx) {
     `${save.data.name || 'Candidate'}. This is your Certified Rank of Ordinary Wizardry examination.`,
     'One duel. I will use every kind of attack you have met, I will not tell you how to answer them, and I will get faster as I tire.',
     'If you strike my shield with a stunner, expect it back. You are marked on your health at the end, your counters and perfect blocks, the range of magic you use, and your speed.',
-    'Your full satchel of potions is on your belt. Salute when you are ready.',
+    'Whatever potions you have clipped to your belt, you may use. Salute when you are ready.',
   ]);
   const cfg = {
     oppName: 'Examiner Vane’s wand', oppHP: 170, spells: knownSpells([]), hints: false, reflect: true, shieldDur: 2.0, staggerDur: 2.6,
@@ -503,7 +503,8 @@ async function exam(ctx) {
   };
   for (;;) {
     await bow(ctx);
-    const r = await runDuel(ctx, { ...cfg, potions: satchel(true) });
+    const kit = satchel(), brought = Object.values(kit || {}).reduce((n, v) => n + (+v || 0), 0);
+    const r = await runDuel(ctx, { ...cfg, potions: kit });
     if (!r.won) {
       givePoints(-10, 'a failed examination');
       const again = await choice(ctx, { title: 'Not this time', html: '<p>Examiner Vane lowers her wand. “You may resit — most do.”</p><p class="fine">Tip: block first, strike in the gaps, and save Unmitten for when her wand is staggered.</p>', options: ['Resit the exam', 'Back to the grounds'] });
@@ -515,7 +516,8 @@ async function exam(ctx) {
       ['Health remaining', r.hp * 3],
       ['Perfect blocks & counters', (r.stats.perfect + r.stats.counters) * 40],
       ['Range of spells used', r.stats.used.size * 20],
-      ['Potions used wisely', Math.min(3, r.stats.potions) * 15],
+      // potions you did not have to bring cost you nothing: an empty belt is marked as if they were used well
+      brought ? ['Potions used wisely', Math.min(3, r.stats.potions + Math.max(0, 3 - brought)) * 15] : ['Fought without potions', 45],
       ['Speed', Math.max(0, Math.round(200 - r.time * 1.2))],
     ];
     const score = parts.reduce((s, p) => s + p[1], 0);

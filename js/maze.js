@@ -1049,7 +1049,7 @@ async function maze(ctx) {
     if (run.recipe) out.push({ id: 'recipe', name: 'A scorched page', pic: flaskImg('phoenix', 76, { color: PHOENIX.hex }),
       text: 'The recipe for the Phoenix Flame: ' + PHOENIX.steps.map(stepText).join(', then ') + '. Brew it at the old cauldron.', act: 'Read it', go: () => recipeCard() });
     if (run.scroll) out.push({ id: 'scroll', name: 'Glassveil scroll', pic: `<span class="bag-medal">${medallion('glassveil', 70)}</span>`,
-      text: 'Draw this shape and the snow-knights cannot see you for a while (the Rime Warden can). Cast it before you step into a knight’s cone of sight.' });
+      text: 'Draw this shape and the wandering snow-knights cannot see you for a while. Only the Rime Warden sees through it, so it must be duelled. Cast it before you step into a knight’s cone of sight.' });
     for (const id of ['healing', 'focus', 'thunder']) {
       const n = run.potions[id] || 0;
       if (!n) continue;
@@ -1318,6 +1318,7 @@ async function maze(ctx) {
   async function chamber() {
     if (inChamber) return;
     inChamber = true; busy = true; leg = null; auto = false; caster.active = false; help.hide();
+    ctl.hidden = true; leanL.hidden = true; leanR.hidden = true;     // no more walking: the chamber is watched and cast in
     checkpoint('chamber');
     const cc = st.chamberCentre, a = { x: view.x, z: view.z }, b = { x: cc.x, z: cc.z + 6.3 }, y0 = view.yaw;
     sfx.whoosh();

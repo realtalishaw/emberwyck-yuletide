@@ -769,9 +769,10 @@ async function scoreCard(ctx, stage) {
     el('div', { class: 'sc-cup' }, el('h3', { text: 'The House Cup' }), el('div', { class: 'sc-houses', html: '<p class="sc-wait">Asking the trophy room…</p>' })),
     el('details', { class: 'sc-credits' }, el('summary', { text: 'Credits' }),
       el('div', { html: '<p><b>Emberwyck Academy: The Yuletide Ball</b>, an original game made for Netlify Unwrapped 2026.</p>'
-        + '<p>Every hall, film and figure built in code and rendered in Blender. The castle, the maze and the duels drawn live with Three.js. '
+        + '<p>Every hall and film built in code and rendered in Blender. The castle, the maze, the duels and the flying drawn live with Three.js. '
+        + 'The students are from the KayKit Adventurers pack by Kay Lousberg (CC0), dressed for Emberwyck. '
         + 'Music, voices and sounds made with ElevenLabs. Spells drawn with your mouse, finger or wand, and read in your own browser. '
-        + 'The House Cup and the live duels run on a Netlify Server.</p><p>Thank you for playing.</p>' })),
+        + 'The House Cup, the live duels and the live Galehoop races run on a Netlify Server.</p><p>Thank you for playing.</p>' })),
     el('div', { class: 'sc-buttons' },
       el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } }),
       el('button', { class: 'btn ghost', 'data-wand': true, text: 'The trophy room', onclick: () => { sfx.click(); ctx.go('cup'); } })));
