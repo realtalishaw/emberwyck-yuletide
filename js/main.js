@@ -104,6 +104,7 @@ async function boot() {
   if (REPLAY) replay();
   // a game with a student pass: pick up where it was left, wherever that was (but do not wait long)
   if (save.data.pass) await Promise.race([records.pass.refresh(), new Promise(r => setTimeout(r, 2500))]);
+  records.flush();       // anything the records office has not heard yet (a graduate's score, say) goes now
   applyWand();
   fx.resize(); world.resize();
   addEventListener('resize', () => { fx.resize(); world.resize(); });

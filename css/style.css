@@ -79,6 +79,8 @@ body.is-wracking::after { opacity: 1; background: radial-gradient(ellipse at cen
 .panel h2 { font-size: 26px; color: var(--wine); margin-bottom: 12px; }
 .panel h3 { font-size: 21px; color: var(--wine); }
 .fine { font-size: 15px; color: var(--ink-soft); font-style: italic; }
+.linkish { background: none; border: 0; padding: 0 2px; font: inherit; font-style: italic; color: var(--ink, #3a1a10); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkish:hover, .linkish:focus-visible { color: #8a2a20; }
 .center-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, 88vw); padding: 34px 40px 30px; text-align: center; animation: rise .45s ease-out; }
 .center-panel.small { width: min(460px, 88vw); }
 .center-panel .panel-body { text-align: left; font-size: 19px; line-height: 1.45; }

@@ -1,6 +1,6 @@
 // Title, how to play, the wand shop (quiz + camera fitting), the school
 // timetable, and graduation.
-import { $, el, esc, save, records, gradeOf, doses, clamp, pick } from './core.js';
+import { $, el, esc, save, records, gradeOf, doses, clamp, pick, onBoard } from './core.js';
 import { fx } from './fx.js';
 import { world } from './world.js';
 import * as tracker from './tracker.js';
@@ -474,6 +474,20 @@ async function wandshop(ctx, params = {}) {
 // (The school grounds, the map you choose classes from, are in grounds.js.)
 
 // ---------- graduation ----------
+// Under the certificate: a line saying the score is on the honours board, and a way to take it down (or put it back).
+function postNote(d) {
+  const p = el('p', { class: 'fine noprint post-note' });
+  const draw = () => {
+    const up = onBoard(d);
+    p.replaceChildren(
+      document.createTextNode(up ? 'Your name, house and score are on the honours board, where everyone who plays can see them. ' : 'Your score is not on the honours board. '),
+      el('button', { class: 'linkish', 'data-wand': true, text: up ? 'Take my score down' : 'Put it back up', onclick: () => {
+        sfx.click(); if (up) d.unposted = true; else delete d.unposted; save.store(); records.flush(); draw();
+      } }));
+  };
+  draw();
+  return p;
+}
 async function graduation(ctx) {
   setBackdrop('night'); world.night(); hudTitle(`${SCHOOL} · Graduation`);
   const d = save.data, ex = d.exam || { score: 0, grade: 'Passable' };
@@ -492,10 +506,11 @@ async function graduation(ctx) {
     el('p', { class: 'sig', text: 'Ambrose Marrowmere' }), el('p', { class: 'fine', text: 'Headmaster' }),
     el('p', { class: 'dip-line noprint', html: d.house ? `${crestSVG(d.house, 26)} <b>${HOUSES[d.house].name}</b> · ${d.points} house points earned` : '' }),
     el('div', { class: 'row noprint' },
-      el('button', { class: 'btn', 'data-wand': true, text: d.posted ? 'See the leaderboard' : 'Post my score on the leaderboard', onclick: async () => { sfx.click(); d.posted = true; save.store(); await records.flush(); ctx.go('cup', { from: 'graduation' }); } }),
+      el('button', { class: 'btn', 'data-wand': true, text: 'See the honours board', onclick: async () => { sfx.click(); await records.flush(); ctx.go('cup', { from: 'graduation', board: true }); } }),
       el('button', { class: 'btn ghost', 'data-wand': true, text: 'The grounds', onclick: () => ctx.go('hub') }),
       el('button', { class: 'btn ghost', text: 'Print', onclick: () => window.print() })),
-    records.shared && !d.posted ? el('p', { class: 'fine noprint', text: 'Posting puts your name, house and score on a board that everyone who plays can see.' }) : null));
+    records.shared ? postNote(d) : null));
+  records.flush();       // a graduate's score goes up on the honours board by itself; send it now rather than waiting
   let t = 0;
   ctx.onUpdate(dt => {
     t += dt;
@@ -577,7 +592,7 @@ async function cup(ctx, params = {}) {
         el('button', { class: 'pc-x', 'aria-label': 'Close', 'data-wand': true, text: '×', onclick: closeBoard }),
         el('h2', { text: 'Honours Board' }),
         el('table', { class: 'board' }),
-        d.exam && !d.posted ? el('p', { class: 'fine', text: `Your best score, ${d.exam.score}, is not up yet. Post it from your graduation certificate.` }) : null));
+        d.exam && !onBoard(d) ? el('p', { class: 'fine', text: `Your score, ${d.exam.score}, is not on the board. You took it down; put it back from your graduation certificate.` }) : null));
     room.append(sheet);
     fillBoard();
   }
@@ -587,10 +602,11 @@ async function cup(ctx, params = {}) {
     if (!tb) return;
     tb.innerHTML = `<thead><tr><th></th><th>Student</th><th>House</th><th>Rank</th><th>Score</th></tr></thead><tbody>${board.scores.length
       ? board.scores.slice(0, 10).map((r, i) => `<tr class="${r.id === d.id ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${HOUSES[r.house] ? `<i style="background:${HOUSES[r.house].color}"></i>${HOUSES[r.house].name}` : '—'}</td><td>${esc(r.grade || '')}</td><td>${r.score}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="empty">No scores posted yet. Post yours from your graduation certificate.</td></tr>'}</tbody>`;
+      : '<tr><td colspan="5" class="empty">No graduates yet. Pass your C.R.O.W. and your score goes up here.</td></tr>'}</tbody>`;
   }
   const key = e => { if (e.key === 'Escape') closeBoard(); };
   addEventListener('keydown', key); ctx.cleanups.push(() => removeEventListener('keydown', key));
+  if (params.board) openBoard();          // come from the certificate to see the board: it is open already
 
   // the numbers, live: each one counts up to its new value
   function show(b) {

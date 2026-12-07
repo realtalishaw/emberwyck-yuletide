@@ -18,7 +18,7 @@
 //            hall's lights come back; the Headmaster's awards and the graduation; then the score of the whole year
 // Progress is kept in save.data.finale: { hall: true } after the dark hall, { maze: {...} } after the maze (maze.js
 // writes it), { done: true } at the end. The grounds map (grounds.js) picks up at the right one.
-import { el, esc, save, records, gradeOf } from './core.js';
+import { el, esc, save, records, gradeOf, onBoard } from './core.js';
 import { world } from './world.js';
 import { sfx, sound, recorded } from './sfx.js';
 import { hudTitle, setBackdrop, banner, floatText, makeCaster, castHelp, helpButton } from './ui.js';
@@ -752,7 +752,7 @@ async function scoreCard(ctx, stage) {
     club.matchWins ? `Galehoop: ${club.matchWins} won of ${club.matches}` : null,
     club.wins ? `Practice duels: ${club.wins} won of ${club.duels}` : null,
     club.liveWins ? `Live duels: ${club.liveWins} won of ${club.live}` : null,
-    d.posted ? 'On the Honours Board' : null,
+    onBoard(d) ? 'On the Honours Board' : null,
   ].filter(Boolean).map(t => `<li>${t}</li>`).join('');
   const card = el('section', { class: 'ln-score', role: 'dialog', 'aria-label': 'Your year at Emberwyck' },
     el('div', { class: 'sc-head' },

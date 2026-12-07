@@ -313,7 +313,7 @@ async function maze(ctx) {
     if (n.find(o => o.t.c === 'C')) return { title: 'An old cauldron', text: run.recipe ? 'Cast Hearthflare at the cauldron and brew the Phoenix Flame, just as you brewed in Potions: the recipe you found has the steps.' : 'A shelf of bottles and a cold cauldron, but nothing to brew yet. Somewhere in these passages is a recipe worth brewing here.' };
     if (st.light < .32) return { title: 'Your light is failing', text: 'Cast Candelume, or find a brazier and light it.' };
     if (torchesNear().length) return { title: 'A cold torch', text: 'Light it with Hearthflare. Once lit it burns on, so you can see where you have been.' };
-    return { title: 'The frozen passages', text: 'Find the Eternal Flame. ' + (holdMode() ? 'Hold ↑ (or W) to walk, and let go to stop. Hold ← or → (A / D) to turn, at a fork or anywhere, and ↓ (S) turns you right round. The buttons at the bottom do the same.' : 'You walk on by yourself: at a fork, point to the left or right of the view (or hold ← / →) as you come up to it, to take that way. ↓ turns you back; the space bar stops and starts you.') + ' Hearthflare lights the cold torches on the walls.' };
+    return { title: 'The frozen passages', text: 'Find the Eternal Flame. ' + (holdMode() ? 'Hold ↑ (or W) to walk, and let go to stop. Hold ← or → (A / D) to turn, at a fork or anywhere, and ↓ (S) turns you right round. The buttons at the bottom do the same.' : 'You walk on by yourself. Point to the left or right of the view (or hold ← / →) to turn that way, and back to the middle to walk straight on. Where the way divides you stop and wait for you to point. ↓ turns you round; the space bar (or Halt) stops and starts you.') + ' Hearthflare lights the cold torches on the walls.' };
   }
 
   // ---------- walking ----------
@@ -365,20 +365,18 @@ async function maze(ctx) {
     run.d = dir;
   }
   // set off the way you face, if the way is open
+  // (everyone walks freely now, in roam below: with the keys ↑ held walks you, and with a finger or a wand this sets
+  // you walking on by yourself)
   function go() {
     if (busy || turning || flying || inChamber) return;
-    if (holdMode() && !fwdHeld) { if (!halted) setHalt(true); return; }
+    if (holdMode()) { if (!halted) setHalt(true); return; }
     if (halted) setHalt(false);
-    if (leg) { auto = true; return; }
-    const n = at(dir);
-    if (!passable(n.x, n.y) || barred(n.x, n.y)) { auto = false; return; }
-    auto = true; leg = legTo(dir);
   }
   // about turn, and back the way you came
   async function turnBack() {
     if (busy || turning || flying || inChamber) return;
-    if (holdMode()) {                                     // walking freely: an about turn, smoothly, where you stand
-      sfx.click(); auto = false; leg = null; turnV = 0;
+    {                                                     // walking freely: an about turn, smoothly, where you stand
+      sfx.click(); auto = false; leg = null; turnV = 0; bend = -1;
       turning = true;
       const from = view.yaw, to = yawOf(rev(axisDir()));
       await tween(.45, k => { view.yaw = from + wrap(to - from) * k; });
@@ -656,22 +654,57 @@ async function maze(ctx) {
     if (t && t.c === 'C' && cauldronOpen() && !t.cauldron.lit)
       hint(run.recipe ? 'An old cauldron, and a shelf of bottles. Cast Hearthflare at the cold hearth under it, and brew the Phoenix Flame from your scorched page.' : 'An old cauldron, and a shelf of bottles, but nothing worth brewing yet. Somewhere in these passages there must be a recipe.', null, 'cauldron');
   }
+  // With a finger or a wand you walk on by yourself (the space bar or Halt stops you), and steer by pointing: to the
+  // left or right of the view and you turn that way, smoothly, for as long as you point there; back to the middle and
+  // you straighten up along the nearest passage. A bend with only one way on is taken by itself; where the way
+  // divides, or ends, you stop and wait for you to point.
+  const WALK_AUTO = 2.6, TURN_POINT = 1.9;
+  let pLean = 0, bend = -1, waitSaid = false;
+  function pointLean() {
+    // the pointer to one side of the view, and not up among the lights or down among the buttons; a little give either
+    // side of the line, so a wand held near it does not flicker
+    if (!wand.visible || caster.cap.drawing || wand.y < .1 || wand.y > .8) return (pLean = 0);
+    const lo = pLean < 0 ? .32 : .27, hi = pLean > 0 ? .68 : .73;
+    return (pLean = wand.x < lo ? -1 : wand.x > hi ? 1 : 0);
+  }
   function roam(dt) {
+    const keys = holdMode();
+    const steer = keyLean || (keys ? 0 : pointLean());
     // turning: eased in and out, so the view never jerks round
-    turnV += (keyLean * TURN_MAX - turnV) * Math.min(1, dt * (keyLean ? 7 : 11));
+    turnV += (steer * (keys || keyLean ? TURN_MAX : TURN_POINT) - turnV) * Math.min(1, dt * (steer ? 7 : 11));
     if (Math.abs(turnV) < .002) turnV = 0;
     view.yaw -= turnV * dt;
+    // walking on by yourself: what lies ahead
+    let want = keys ? (fwdHeld ? WALK_FREE : 0) : halted ? 0 : WALK_AUTO;
+    if (!keys) {
+      const c = cellAt(), ad = axisDir(), f = at(ad, c);
+      if (steer || halted) bend = -1;
+      if (bend >= 0) {                                       // rounding a bend: on round it, a little slower
+        const off = wrap(yawOf(bend) - view.yaw), r = TURN_POINT * 1.15 * dt;
+        view.yaw += clamp(off, -r, r);
+        if (Math.abs(off) < .02) { view.yaw += off; bend = -1; }
+        want *= .6;
+      } else if (!steer && solid(f.x, f.y) && Math.abs(wrap(view.yaw - yawOf(ad))) < .3) {
+        const sides = [(ad + 3) % 4, (ad + 1) % 4].filter(e => { const n = at(e, c); return !solid(n.x, n.y); });
+        const a = ahead(c, ad);
+        if (sides.length === 1 && a < 1.3) bend = sides[0];  // only one way on: take it
+        else if (a < .25) {                                  // the way divides, or ends: stop, and wait to be told
+          want = 0;
+          if (sides.length > 1 && !waitSaid && v < .3) { waitSaid = true; banner('The way divides. Point left or right to choose.', 2600); }
+        }
+      }
+      want *= 1 - .45 * Math.min(1, Math.abs(turnV) / TURN_MAX);
+    }
     // walking: speeding up and slowing down rather than starting and stopping dead
-    const want = fwdHeld ? WALK_FREE : 0;
     v += clamp(want - v, -BRAKE * 1.3 * dt, ACC * dt);
+    const x0 = view.x, z0 = view.z, fx = -Math.sin(view.yaw), fz = -Math.cos(view.yaw);
     if (v > 1e-3) {
-      const fx = -Math.sin(view.yaw), fz = -Math.cos(view.yaw);
       view.x += fx * v * dt; view.z += fz * v * dt;
       view.bob += v * dt * 2.3;
-      if (!keyLean) {
+      if (!steer && bend < 0) {
         // nearly along a passage: straighten up, and drift to its middle if there is stone either side
         const ad = axisDir(), off = wrap(view.yaw - yawOf(ad));
-        if (Math.abs(off) < .62) view.yaw -= off * Math.min(1, dt * 5 * Math.min(1, v / 1.2));
+        if (Math.abs(off) < (keys ? .62 : .8)) view.yaw -= off * Math.min(1, dt * 5 * Math.min(1, v / 1.2));   // (pointing, any way you were nearer to)
         const c = cellAt(), C = st.centre(c.x, c.y), l = at((ad + 3) % 4, c), r = at((ad + 1) % 4, c);
         if (solid(l.x, l.y) && solid(r.x, r.y)) {
           const k = Math.min(1, dt * 3 * v / WALK_FREE);
@@ -681,11 +714,19 @@ async function maze(ctx) {
     } else {
       v = 0;
       // standing, having let go of a turn: settle gently square to the nearest way
-      if (!keyLean && Math.abs(turnV) < .3) { const off = wrap(view.yaw - yawOf(axisDir())); if (Math.abs(off) < .35) view.yaw -= off * Math.min(1, dt * 3); }
+      if (!steer && bend < 0 && Math.abs(turnV) < .3) { const off = wrap(view.yaw - yawOf(axisDir())); if (Math.abs(off) < (keys ? .35 : .8)) view.yaw -= off * Math.min(1, dt * 3); }
     }
     collide();
+    // up against stone, or a brazier: you are not getting anywhere, so you are not walking (no trudging on the spot)
+    if (v > .4 && dt > 0) { const prog = ((view.x - x0) * fx + (view.z - z0) * fz) / dt; if (prog < v * .5) v = Math.max(0, prog); }
     dir = axisDir(); run.d = dir;
     const c = cellAt();
+    if (!keys) {
+      // the arrows at the sides: lit the way you point; where you have stopped, the open ways glow
+      const stopped = v < .2 && !steer;
+      leanL.classList.toggle('on', steer < 0); leanR.classList.toggle('on', steer > 0);
+      for (const [e, s] of [[leanL, 3], [leanR, 1]]) { const n = at((dir + s) % 4, c); e.classList.toggle('can', stopped && !solid(n.x, n.y)); }
+    }
     if (c.x !== here.x || c.y !== here.y) { reach(c.x, c.y); entered(c); if (inChamber || busy) return; }
     // walk up to a flask or a find, and it is yours
     const t = T[key(here.x, here.y)];
@@ -1769,8 +1810,8 @@ async function maze(ctx) {
     hud.classList.toggle('low', st.light < .32);
     // walking (and while you walk, your eyes are kept off the walls)
     st.margin = !inChamber && !flying && !duelling ? .95 : 0;
-    const free = holdMode();
-    leanL.hidden = leanR.hidden = free || inChamber;
+    const free = true;            // (every way of playing walks freely now; the old walk-along-the-passages is kept below)
+    leanL.hidden = leanR.hidden = holdMode() || inChamber;
     if (!inChamber && !flying && !duelling && free) {
       if (!busy && !turning) roam(dt); else { v = 0; turnV = 0; }
     } else if (!inChamber && !flying && !duelling) {
@@ -1887,7 +1928,7 @@ async function maze(ctx) {
   }
   if (first) {
     // how to walk, once (how to play, not what to do)
-    banner(holdMode() ? 'Hold ↑ (or W) to walk, and let go to stop. Hold ← / → to turn, and ↓ turns you round.' : 'You walk on by yourself. Point left or right to choose your way.', 5200);
+    banner(holdMode() ? 'Hold ↑ (or W) to walk, and let go to stop. Hold ← / → to turn, and ↓ turns you round.' : 'You walk on by yourself. Point to the left or right of the view to turn, and back to the middle to walk straight.', 5200);
   }
   if (holdMode()) setHalt(true); else go();
 }

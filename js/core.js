@@ -66,9 +66,11 @@ const SENT_KEY = 'emberwyck-sent-v2';
 const whole = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
 const getJSON = path => fetch(path, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null), () => null);
 
+// a C.R.O.W. passed goes up on the honours board by itself (unless the student took it down)
+export const onBoard = d => !!(d && d.exam && !d.unposted && d.name && String(d.name).trim());
 function standing(d) {
   const s = { house: d.house, points: whole(d.points, -500, 5000) };
-  if (d.posted && d.exam && d.name && String(d.name).trim()) Object.assign(s, { posted: true, name: String(d.name).trim().slice(0, 24), score: whole(d.exam.score, 0, 5000), grade: String(d.exam.grade || '').slice(0, 20) });
+  if (onBoard(d)) Object.assign(s, { posted: true, name: String(d.name).trim().slice(0, 24), score: whole(d.exam.score, 0, 5000), grade: String(d.exam.grade || '').slice(0, 20) });
   return s;
 }
 async function push(d) {
@@ -202,8 +204,11 @@ export const records = {
   shared: true,        // the records are shared by everyone who plays
   ok: null,            // did the last save reach the records? (null: nothing sent yet)
   // Send any waiting save now, and wait until it has landed.
+  // (always: what was last sent is remembered, so nothing goes twice, and a send that failed is tried again)
   flush() {
-    if (syncT) { clearTimeout(syncT); syncT = 0; const d = save.data; if (d.name) syncing = syncing.then(() => push(d)).then(ok => { records.ok = ok; }); }
+    clearTimeout(syncT); syncT = 0;
+    const d = save.data;
+    if (d.name) syncing = syncing.then(() => push(d)).then(ok => { records.ok = ok; });
     return syncing;
   },
   // Saved games stay in each player's own browser, so there are none to list or pick up here.
