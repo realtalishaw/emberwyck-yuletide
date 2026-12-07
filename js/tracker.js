@@ -47,7 +47,7 @@ export const wand = {
   seen: false,       // was the wand itself found in the latest frame (true), or are we coasting on the hand (false)?
   net: false,        // is the trained wand finder loaded?
   style: 'finger',   // 'finger' or 'wand': what the camera follows (see the top of this file)
-  play: 'finger',    // 'finger' | 'wand' | 'mouse': the way to play the player chose
+  play: 'mouse',     // 'finger' | 'wand' | 'mouse': the way to play the player chose (the mouse and keys unless they choose otherwise)
   // The other hand, the one not steering: { pose, since, at }, pose 'open' (fingers spread), 'fist' or 'other';
   // since = when it took that pose, at = when it was last seen. The broom reads it (flight.js): an open hand
   // charges, a fist boosts. With the 'wand' style the hands are only looked for while watchFree is on.

@@ -6,7 +6,7 @@
 import { el } from './core.js';
 import { fx } from './fx.js';
 import { sfx } from './sfx.js';
-import { film, play, picture, notes, cover, contain, still } from './films.js';
+import { film, play, picture, notes, cover, contain, still, skipper } from './films.js';
 
 const NOTES = {};
 for (const n of ['storefront', 'shopfloor', 'wandbox']) notes(n + '.json').then(j => { NOTES[n] = j; });
@@ -42,7 +42,9 @@ export async function storefront(ctx, stage) {
   if (v && !still()) {
     stage.append(v);
     v.addEventListener('playing', () => front.remove(), { once: true });
-    await play(v);
+    const skip = skipper(stage, 'Skip');
+    await skip.race(play(v));
+    skip.remove(); v.pause();
   }
   // the last of the doorway is a warm gold light: the inside of the shop fades up out of it
   const flash = el('div', { class: 'shop-flash' });

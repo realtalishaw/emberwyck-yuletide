@@ -12,6 +12,18 @@ export const LINES = {
   glow: 'My wand will glow before it strikes, and the ring above it shows how long you have. Block with Frostguard. Strike back with Snowbolt between my attacks.',
   'potions-wand': 'Your potions are on your belt, bottom left. Hold your wand over one to drink it.',
   'potions-click': 'Your potions are on your belt, bottom left. Click one to drink it.',
+  // the potion lesson (W3): the satchel, the belt clip, and drinking mid-duel
+  'belt-satchel': 'Potions. Your satchel is in the corner. Open it, and clip a Peppermint Cocoa to your belt. Only what is on your belt comes into a duel.',
+  'belt-gift': 'No cocoa? Take one of mine. Next time, brew your own.',
+  'belt-again': 'On your belt, not in the bag. Open the satchel again and clip it on.',
+  'belt-drink': 'In this first duel you start hurt. Drink the cocoa before anything else. And remember: drunk is gone. When your belt runs dry, the Potions bench will brew you more.',
+  // he names each spell, says what it does, then shows you (casting it himself, from beside you), before you try it
+  'show-frostguard': 'Frostguard. A shield of ice, raised in a heartbeat, and it stops a hex dead. I will raise one before you, and strike it. Watch.',
+  'cast-frostguard': 'Frostguard!',
+  'show-snowbolt': 'Snowbolt. A bolt of packed snow that knocks your opponent back. Your first strike, and your most faithful. Watch.',
+  'cast-snowbolt': 'Snowbolt!',
+  'show-unmitten': 'Unmitten. It strikes the wand clean out of your opponent’s mittens, but only while they are off balance. Watch what it does to mine.',
+  'cast-unmitten': 'Unmitten!',
   'lost-1': 'On your feet. Watch the ring above my wand, and slash straight down for Frostguard before it closes. Again.',
   stagger: 'Good. One down. When you block perfectly, or turn my own spell against me, my wand staggers. That is your opening, and this is what you do with it.',
   unmitten: 'Unmitten only bites when your opponent is off balance. Use Snowbolt the rest of the time.',

@@ -180,9 +180,10 @@ def knit():
     return fadeable(m)
 
 def yarn(name, color):
-    m = mat(name, color, .92, sheen=.9, sheen_roughness=.3)
+    # the same yarn as the knit (its colour, as the knit's own colour variation leaves it, and its sheen)
+    m = mat(name, color, .9, sheen=.5, sheen_roughness=.35)
     n, l, p = nodes(m)
-    p.inputs['Sheen Tint'].default_value = (1, .97, .92, 1)
+    p.inputs['Sheen Tint'].default_value = (1, .96, .9, 1)
     p.inputs['Specular IOR Level'].default_value = .06
     noise_bump(m, scale=600, strength=.45)
     return fadeable(m)
@@ -190,7 +191,7 @@ def yarn(name, color):
 WOOL, FELT, GILT, ENAMEL, KNIT = wool(), felt(), gilt(), enamel(), knit()
 LINING = velvet('Lining', (.16, .004, .02))
 BAND = velvet('Band', (.20, .005, .024))
-YARN_CREAM, YARN_GREEN = yarn('YarnCream', CREAM), yarn('YarnGreen', GREEN)
+YARN_CREAM = yarn('YarnCream', tuple(c * .89 for c in CREAM))
 
 def appear(o, keys):
     """keys: [(frame, value)]: fades an object in."""
@@ -636,32 +637,34 @@ def end_droop_signs():
     return out
 
 def fringe_mesh(name, droop):
-    """Thin twisted tassels in cream and green at both ends, curving down a little, in the scarf's rest space."""
+    """The fringe at both ends: plump strands of the scarf's own cream yarn, growing out of the knit (each starts
+    inside the end of the scarf, so none floats free of it) and hanging down, in the scarf's rest space."""
     bm = bmesh.new()
-    n, segs, length = 22, 6, .095
+    n, segs, length = 30, 7, .085
+    rnd = random.Random(7)
     for end in (-1, 1):
         for k in range(n):
-            x = ((k + .5) / n - .5) * SW * .95
-            ln = length * (1 + .12 * math.sin(k * 2.7))
-            curl = .010 * math.sin(k * 1.9)
+            x = ((k + .5 + rnd.uniform(-.3, .3)) / n - .5) * SW * .95
+            ln = length * rnd.uniform(.8, 1.15)
+            curl = rnd.uniform(-.012, .012)
+            sag = rnd.uniform(.03, .055)
             ring = 5
             prev = None
             for s in range(segs + 1):
                 t = s / segs
-                cy = end * (SL / 2 - .012 + ln * t)
-                cz = droop[end] * .045 * t * t
+                cy = end * (SL / 2 - .022 + (ln + .022) * t)
+                cz = droop[end] * sag * t ** 1.6
                 cx = x + curl * t * t
-                rad = .0036 * (1 - .35 * t)
+                rad = .0046 * (1 - .4 * t)
                 cur = [bm.verts.new((cx + rad * math.cos(2 * math.pi * q / ring), cy, cz + rad * math.sin(2 * math.pi * q / ring))) for q in range(ring)]
                 if prev:
                     for q in range(ring):
                         f = bm.faces.new((prev[q], prev[(q + 1) % ring], cur[(q + 1) % ring], cur[q]) if end > 0 else
                                          (cur[q], cur[(q + 1) % ring], prev[(q + 1) % ring], prev[q]))
-                        f.material_index = (k // 2) % 2
                 prev = cur
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     o = link(bpy.data.objects.new(name, me))
-    o.data.materials.append(YARN_CREAM); o.data.materials.append(YARN_GREEN)
+    o.data.materials.append(YARN_CREAM)
     return o
 
 def bind(objs):

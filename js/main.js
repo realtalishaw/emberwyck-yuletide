@@ -2,6 +2,7 @@
 import { $, el, save, LOCAL, records, REPLAY, SAVE_KEY } from './core.js';
 import { SPELLS } from './gestures.js';
 import { openBook } from './spellbook.js';
+import { satchelButton } from './satchel.js';
 import { HOUSES } from './school.js';
 import { fx } from './fx.js';
 import { world } from './world.js';
@@ -21,8 +22,9 @@ import { scenes as mazeScenes } from './maze.js';
 import { scenes as wardrobeScenes } from './wardrobe.js';
 import { scenes as treeScenes } from './tree-game.js';
 import { scenes as bellScenes } from './bells-game.js';
+import { scenes as benchScenes } from './bench.js';
 
-const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale, ...mazeScenes, ...wardrobeScenes, ...treeScenes, ...bellScenes };
+const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale, ...mazeScenes, ...wardrobeScenes, ...treeScenes, ...bellScenes, ...benchScenes };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 
@@ -33,13 +35,14 @@ async function go(name, p = {}) {
   await new Promise(r => setTimeout(r, 360));
   fx.stroke = null; fx.parts.length = 0; fx.showCursor = true;
   document.body.classList.remove('is-dark');
-  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'mazebrew', 'dawn', 'tree', 'belltower'].includes(name);
-  $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : ['versus', 'duelclub', 'tree', 'belltower'].includes(name) ? 'Leave' : 'Leave class';
+  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'hooprace', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'mazebrew', 'dawn', 'tree', 'belltower', 'brewbench'].includes(name);
+  $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : ['versus', 'duelclub', 'tree', 'belltower', 'hooprace'].includes(name) ? 'Leave' : 'Leave class';
   ctx = makeCtx(go);
   document.body.dataset.scene = name;
   // the spellbook is to hand on the grounds, in every duel and down in the frozen passages, once there is a spell in it
   $('#btn-book').hidden = !(save.data.spells || []).length || !['hub', 'dada', 'exam', 'advDada', 'duelclub', 'versus', 'maze', 'mazebrew'].includes(name);
   $('#btn-book').disabled = false;
+  satchelButton(name);                       // your satchel, to hand everywhere once you are sorted (js/satchel.js)
   fade.classList.remove('on');
   Promise.resolve().then(() => scenes[name](ctx, p)).catch(e => console.error(e));
 }

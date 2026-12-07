@@ -54,7 +54,7 @@ export const LINES = {
   'veil-task-2': 'Cast Glassveil on yourself, slip past him, and fetch my tin before the charm wears off.',
   spotted: 'Spotted! Wexley never misses a thing. Cast it again, and be quicker.',
   'veil-done': 'Not a feather ruffled. You may keep one mince pie. One.',
-  hithercall: 'Next, Hithercall. Point at a thing, and it comes to your hand. Observe: my bell.',
+  hithercall: 'Next, Advenio. Point at a thing, and it comes to your hand. Observe: my bell.',
   'word-hithercall': 'Advenio!',
   'call-task': 'My shelf is a disgrace. Fetch down whatever I ask for. Cast first, then point.',
   'want-teapot': 'The teapot, if you would.',

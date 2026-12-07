@@ -207,11 +207,22 @@ async function bouts(ctx, line) {
   }
 }
 
-async function versus(ctx) {
-  setBackdrop(''); hudTitle('The Duelling Club');
+async function versus(ctx, p = {}) {
+  setBackdrop(''); hudTitle(p.practice ? 'Practice Duels' : 'The Duelling Club');
   world.set('hall');
   let line = null;
   ctx.cleanups.push(() => { if (line) line.close(); });
+  // Practice Duels sends you here for a clockwork duellist: choose how hard, duel, and back to the list
+  if (p.practice) {
+    for (;;) {
+      const L = await pickLevel(ctx); if (!ctx.alive) return;
+      if (!L) { ctx.go('duelclub'); return; }
+      line = await meet(ctx, { ai: L.id }); if (!ctx.alive) return;
+      if (!line || line === 'computer') { line = null; continue; }
+      await bouts(ctx, line); if (!ctx.alive) return;
+      line.close(); line = null;
+    }
+  }
   if (!('WebSocket' in window)) {
     await choice(ctx, { title: 'The club is shut', html: '<p>Duels need a browser that can hold a live connection, and this one cannot.</p>', options: ['Back to the grounds'] });
     ctx.go('hub'); return;
@@ -220,16 +231,15 @@ async function versus(ctx) {
   for (;;) {
     const i = await choice(ctx, {
       title: 'Duelling Club',
-      html: `<p>Duel another student, live, or practise against a clockwork duellist.</p>
-${d.done.dada ? '' : '<p class="fine">New to duelling? Take <b>Defence</b> first.</p>'}
+      html: `<p>Duel another student, live, from wherever they are.</p>
+${d.done.dada ? '<p class="fine">To practise against a classmate or a clockwork duellist, go to <b>Practice Duels</b> in the Courtyard.</p>' : '<p class="fine">New to duelling? Take <b>Defence</b> first.</p>'}
 <p class="fine">A live win is ${WIN_POINTS} house points. Rivals see your house, never your name.</p>`,
-      options: ['Find a duel', 'Practice', 'Open a room', 'Join a room'],
+      options: ['Find a duel', 'Open a room', 'Join a room'],
       cls: 'club-card',
     });
     if (!ctx.alive) return;
     let query = null;
-    if (i === 1) { const L = await pickLevel(ctx); if (!ctx.alive) return; if (!L) continue; query = { ai: L.id }; }
-    else if (i === 3) { const code = await askCode(ctx); if (!ctx.alive) return; if (!code) continue; query = { room: code }; }
+    if (i === 2) { const code = await askCode(ctx); if (!ctx.alive) return; if (!code) continue; query = { room: code }; }
     else query = i === 0 ? { quick: 1 } : {};
     line = await meet(ctx, query);
     if (!ctx.alive) return;
@@ -247,3 +257,5 @@ ${d.done.dada ? '' : '<p class="fine">New to duelling? Take <b>Defence</b> first
 }
 
 export const scenes = { versus };
+// the line to a rival, and asking for a room code, are shared with the live Galehoop race (scenes-extra.js)
+export { openLine, askCode, WHY };

@@ -45,7 +45,13 @@ void main(){
 
 const hex = s => { const n = parseInt((s || '#ffd27a').slice(1, 7), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 
+// Each flame holds a WebGL context, and the browser keeps only about sixteen: when one gets too many it drops the
+// oldest, which can be the hall's own 3D. So a flame whose canvas has left the page gives its context back.
+const live = new Set();
+const sweep = () => { for (const f of live) if (f.shown && !f.node.isConnected) f.dispose(); };
+
 export function makeFlame(w = 120) {
+  sweep();
   const cv = document.createElement('canvas');
   cv.className = 'flame';
   const gl = cv.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
@@ -77,7 +83,11 @@ export function makeFlame(w = 120) {
     },
     // jump there at once (a colour change that should not blend through the ones between)
     set({ color, power }) { if (color) now.col = goal.col = hex(color); if (power !== undefined) now.power = goal.power = power; },
+    shown: false,
+    dispose() { live.delete(f); gl.getExtension('WEBGL_lose_context')?.loseContext(); },
     tick(dt) {
+      if (gl.isContextLost()) return;
+      if (cv.isConnected) f.shown = true;
       t += dt;
       const k = 1 - Math.exp(-dt * goal.rate), kc = 1 - Math.exp(-dt * Math.max(goal.rate, 3));
       now.power += (goal.power - now.power) * k; now.lean += (goal.lean - now.lean) * k;
@@ -90,5 +100,6 @@ export function makeFlame(w = 120) {
     },
   };
   f.size(w);
+  live.add(f);
   return f;
 }

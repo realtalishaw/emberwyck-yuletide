@@ -10,7 +10,7 @@ import { el, save } from './core.js';
 import { SPELLS, medallion } from './gestures.js';
 import { sfx } from './sfx.js';
 import { POTIONS } from './duel.js';
-import { RECIPES, stepHTML, ING } from './scenes-class.js';
+import { RECIPES, stepHTML, ING } from './cauldron.js';
 import { DISCOVERIES } from './brews.js';
 import { flaskImg } from './flasks.js';
 
@@ -97,7 +97,7 @@ export function openBook({ tab = lastTab } = {}) {
     // ---------- the potions page ----------
     const brewed = new Set(brewsKnown());
     const potionPage = el('div', { class: 'sb-potions' },
-      el('p', { class: 'fine', text: 'Every potion you have brewed in class, and how it is made.' }),
+      el('p', { class: 'fine', text: 'Every potion you have brewed in class, how it is made, and how many you carry. Brew more at the Potions bench.' }),
       el('div', { class: 'sb-pgrid' }, ...RECIPES.map(rec => {
         const p = POTIONS[rec.id] || {}, c = p.color || '#' + rec.color.toString(16).padStart(6, '0');
         if (!brewed.has(rec.id)) return el('div', { class: 'sb-pcard locked', 'aria-label': `${rec.name}, not yet learned` },
@@ -107,6 +107,7 @@ export function openBook({ tab = lastTab } = {}) {
           el('span', { class: 'sb-flask', html: flaskImg(rec.id, 96) }),
           el('div', { class: 'sb-ptext' },
             el('b', { text: rec.name }),
+            el('small', { class: 'sb-carry', text: `×${(save.data.satchel || {})[rec.id] || 0} in your satchel` }),
             el('span', { class: 'sb-does', text: [p.does ? p.does + ', in a duel.' : rec.use, MORE[rec.id]].filter(Boolean).join(' ') }),
             el('ol', { class: 'sb-steps' }, ...rec.steps.map(st => el('li', { html: stepHTML(st) })))));
       })),

@@ -63,15 +63,15 @@ function places(d) {
     : { go: 'longnight', btn: 'Back to the hall', stat: 'The hall lies dark, and the Headmaster needs you' };
   return [
     { id: 'charms', where: 'The Charms Tower', title: 'Charms', prof: 'Professor Quillby', desc: 'Your first lesson. Learn five charms by the shape your wand draws and the word you say: light, lift, untangle, warm and thaw.', open: true, core: true },
-    { id: 'potions', where: 'The Dungeons', title: 'Potions', prof: 'Professor Nettlewort', desc: 'Down by the loch, brew three winter potions, then keep them in your satchel for the duels to come.', open: d.done.charms, core: true, lock: 'Finish Charms to open it.' },
+    { id: 'potions', where: 'The Dungeons', title: 'Potions', prof: 'Professor Nettlewort', desc: 'Down by the loch, brew three winter potions, then keep them in your satchel for the duels to come.', open: d.done.charms, core: true, lock: 'Finish Charms to open it.', also: d.done.potions ? { btn: 'Brew more potions', go: 'brewbench' } : null },
     { id: 'dada', where: 'The Defence Tower', title: 'Defence', prof: 'Professor Ironwood', desc: 'Shield, stun and disarm. Win three duels against Professor Ironwood’s duelling dummy, his own wand in its hand.', open: d.done.potions, core: true, lock: 'Finish Potions to open it.' },
     { id: 'flying', where: 'The Broom Shed', title: 'Flying', prof: 'Coach Gale', desc: 'Take a broom up over the snowy field and fly it through the rings.', open: true, core: true },
-    { id: 'advCharms', where: 'The Observatory', title: 'Advanced Charms', prof: 'Professor Quillby', desc: 'Three charms you will not find in first year: Glassveil to vanish from sight, Hithercall to bring things flying to your hand, and Lanternsight to show what is hidden.', open: top('charms'), lock: need('charms', 'Charms'), adv: true },
-    { id: 'advPotions', where: 'The Glasshouses', title: 'Advanced Potions', prof: 'Professor Nettlewort', desc: 'Master recipes from the high shelf, called down with Hithercall and poured with Driftaloft, and an extra dose of every brew. Then, for extra credit, the Goldenhour Elixir.', open: top('potions') && (d.spells || []).includes('hithercall'), lock: !top('potions') ? need('potions', 'Potions') : 'The ingredients are on the high shelf. Learn Hithercall in Advanced Charms to open it.', adv: true, stat: d.luck ? 'Goldenhour Elixir brewed' : null },
+    { id: 'advCharms', where: 'The Observatory', title: 'Advanced Charms', prof: 'Professor Quillby', desc: 'Three charms you will not find in first year: Glassveil to vanish from sight, Advenio to bring things flying to your hand, and Lanternsight to show what is hidden.', open: top('charms'), lock: need('charms', 'Charms'), adv: true },
+    { id: 'advPotions', where: 'The Glasshouses', title: 'Advanced Potions', prof: 'Professor Nettlewort', desc: 'Master recipes from the high shelf, called down with Advenio and poured with Driftaloft, and two flasks of every brew for your satchel. Then, for extra credit, the Goldenhour Elixir.', open: top('potions') && (d.spells || []).includes('hithercall'), lock: !top('potions') ? need('potions', 'Potions') : 'The ingredients are on the high shelf. Learn Advenio in Advanced Charms to open it.', adv: true, stat: d.luck ? 'Goldenhour Elixir brewed' : null },
     { id: 'advDada', where: 'The Old Watchtower', title: 'Advanced Defence', prof: 'Professor Ironwood', desc: 'Three new spells: Stillstrike to stun, Rimebind to freeze, and Wrackthorn, a curse that costs you as much as it hurts them. No hints this time.', open: top('dada'), lock: need('dada', 'Defence'), adv: true },
     { id: 'galehoop', where: 'The Galehoop Pitch', title: 'Galehoop', prof: 'House match', desc: 'The broom sport of Emberwyck. Fly for your house and win it points.', open: d.done.flying, lock: 'Finish Flying to open it.', stat: live.matches ? `${live.matchWins} won of ${live.matches}` : null },
-    { id: 'versus', where: 'The Duelling Hall', title: 'Duelling Club', prof: 'Live · or practice', desc: 'Duel another student, live, from wherever they are, or a clockwork duellist that thinks for itself: four levels, Easy to Expert.', open: true, live: true, stat: live.live || live.bot ? `${(live.liveWins || 0) + (live.botWins || 0)} won of ${(live.live || 0) + (live.bot || 0)}` : null },
-    { id: 'duelclub', where: 'The Courtyard', title: 'Practice Duels', prof: 'After lessons', desc: 'Practise duelling against a partner you choose, as often as you like.', open: d.done.dada, lock: 'Finish Defence to open it.', stat: live.duels ? `${live.wins} won of ${live.duels}` : null },
+    { id: 'versus', where: 'The Duelling Hall', title: 'Duelling Club', prof: 'Live', desc: 'Duel another student, live, from wherever they are: find a rival, or open a room and give a friend the code.', open: true, live: true, stat: live.live ? `${live.liveWins || 0} won of ${live.live}` : null },
+    { id: 'duelclub', where: 'The Courtyard', title: 'Practice Duels', prof: 'After lessons', desc: 'Practise against a classmate you choose, or a clockwork duellist that thinks for itself: four levels, Easy to Expert. Lose, and nothing is lost.', open: d.done.dada, lock: 'Finish Defence to open it.', stat: live.duels || live.bot ? `${(live.wins || 0) + (live.botWins || 0)} won of ${(live.duels || 0) + (live.bot || 0)}` : null },
     { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'See which house is winning the cup, live.', open: true, cup: true },
     { id: 'hall', where: 'The Great Hall', ...ball, done: 'ball', title: 'The Yuletide Ball', prof: 'The last night of term', desc: 'The hall is dressed for the ball, the great tree is lit and the instruments play themselves. Finish every class and you are invited, to the longest night of the year.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.` },
     { id: 'tree', where: 'The Great Hall', title: 'Dressing the Tree', prof: 'Before the Ball', desc: 'The great tree stands bare in the hall. Float eight glass ornaments onto its hooks with Driftaloft, send up the star, then light it with Candelume, in your house’s colours.', open: !!d.done.charms, lock: 'Finish Charms to open it: you will need Driftaloft and Candelume.', passed: !!yule.tree, stat: yule.tree ? `Dressed · best ${gradeOf(yule.tree.best)}, ${yule.tree.best}%` : d.done.charms ? 'Optional · for house points' : null, btn: yule.tree ? 'Dress it again' : 'Go in' },
@@ -172,7 +172,8 @@ async function hub(ctx) {
       status ? el('p', { class: 'pc-status' + (passed ? ' passed' : '') + (p.open ? '' : ' locked'), text: status }) : null,
       p.open
         ? el('button', { class: 'btn pc-go', 'data-wand': true, text: p.id === 'gate' ? 'Go in' : p.btn ? p.btn : p.cup ? 'Open the trophy room' : passed && (p.core || p.adv) ? 'Take it again' : 'Go in', onclick: go })
-        : el('p', { class: 'pc-locknote', html: `${LOCK}<span>${esc(p.lock || 'Not open yet.')}</span>` }));
+        : el('p', { class: 'pc-locknote', html: `${LOCK}<span>${esc(p.lock || 'Not open yet.')}</span>` }),
+      p.open && p.also ? el('button', { class: 'btn ghost pc-go pc-also', 'data-wand': true, text: p.also.btn, onclick: () => { sfx.click(); ctx.go(p.also.go); } }) : null);   // e.g. the Potions bench (js/bench.js)
     stage.append(card);
     cardFor = p; b.classList.add('chosen');
     placeCard();
@@ -215,6 +216,33 @@ async function hub(ctx) {
   ctx.onUpdate(dt => steps.tick(dt));
 
   // a hint along the bottom, once
+  // ---------- a notice pinned up when an advanced class opens (or, after a pass, what it takes to open one) ----------
+  const seen = d.advSeen && typeof d.advSeen === 'object' ? d.advSeen : (d.advSeen = {});
+  const BASE = { advCharms: 'charms', advPotions: 'potions', advDada: 'dada' };
+  const opened = P.filter(p => p.adv && p.open && seen[p.id] !== 'open');
+  const waiting = opened.length ? null : P.find(p => p.adv && !p.open && d.done[BASE[p.id]] && !seen[p.id]);
+  for (const p of opened) { const b = pins.find(([q]) => q === p)[1]; b.classList.add('fresh'); }
+  if (opened.length || waiting) {
+    for (const p of opened) seen[p.id] = 'open';
+    if (waiting) seen[waiting.id] = 'told';
+    save.store();
+    const first = opened[0] || waiting;
+    const names = opened.map(p => `<b>${esc(p.title)}</b>`);
+    const what = opened.length
+      ? `${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]} ${names.length > 1 ? 'are' : 'is'} open to you now. ${esc(first.desc)}`
+      : `You have passed ${esc(places(d).find(p => p.id === BASE[waiting.id]).title)}. There is more to learn: <b>${esc(waiting.title)}</b>. ${esc(waiting.lock)}`;
+    const notice = el('div', { class: 'adv-notice', role: 'dialog', 'aria-label': opened.length ? 'An advanced class is open' : 'An advanced class is waiting', onclick: e => e.stopPropagation() },
+      el('p', { class: 'an-kicker', text: opened.length ? 'Notice · from the Headmaster’s office' : 'Notice · for the ambitious' }),
+      el('h2', { text: opened.length ? (opened.length > 1 ? 'Advanced classes unlocked' : 'Advanced class unlocked') : 'An advanced class awaits' }),
+      el('p', { html: what }),
+      el('div', { class: 'row' },
+        el('button', { class: 'btn', 'data-wand': true, text: opened.length ? 'Take a look' : 'Show me on the map', onclick: () => { gone(); const b = pins.find(([q]) => q === first)[1]; open(first, b); } }),
+        el('button', { class: 'btn ghost', 'data-wand': true, text: 'Later', onclick: () => { sfx.click(); gone(); } })));
+    const gone = () => { notice.classList.add('going'); setTimeout(() => notice.remove(), 260); };
+    const t = setTimeout(() => { if (ctx.alive) { stage.append(notice); sfx.chime(); } }, 1100);
+    ctx.cleanups.push(() => clearTimeout(t));
+  }
+
   const how = wand.mode === 'camera' ? 'Hold your wand over a seal' : 'Click a seal';
   stage.append(el('p', { class: 'grounds-tip', html: next ? `${how} to see what is there. ${next.id === 'hall' ? 'Tonight' : 'Your next lesson'}: <b>${esc(next.title)}</b>, in ${esc(next.where.replace(/^The /, 'the '))}.` : `${how} to see what is there.` }));
 }

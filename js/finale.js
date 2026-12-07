@@ -38,6 +38,26 @@ import { RECIPES } from './scenes-class.js';
 const CLOCK = MEDIA + 'clock-strike.mp3', STROKES = [1.452, 3.193, 4.978, 6.654, 8.311], LAST = 10.002;
 const GLASS = MEDIA + 'glass-break.mp3';
 
+// The fade to black after the Ball's films: a curtain of true black over everything (outside the scene, so it
+// holds while the next one loads), drawn slowly over the last frame of the flight with the music going down with
+// it; it rises again only once the dark hall is there to be seen.
+let curtainEl = null;
+function curtain() {
+  curtainEl?.remove();
+  const c = curtainEl = el('div', { class: 'fin-black', 'aria-hidden': 'true' });
+  document.body.append(c);
+  void c.offsetWidth; c.classList.add('on');
+  setTimeout(() => liftCurtain(), 15000);                     // (never left over everything, whatever happens)
+  return c;
+}
+function liftCurtain() {
+  const c = curtainEl;
+  if (!c) return;
+  curtainEl = null;
+  c.classList.add('lift'); c.classList.remove('on');
+  setTimeout(() => c.remove(), 2600);
+}
+
 function skipper(stage, text) {
   let go;
   const p = new Promise(r => { go = r; });
@@ -153,11 +173,12 @@ async function yuleball(ctx) {
     stage.prepend(end);
     stage.querySelectorAll('video').forEach(v => v.remove());
   } else if (!stage.querySelector('video')) world.night?.();
-  if (score.a) score.level(0, 3.2);
-  await ctx.wait(1.2);
-  stage.classList.add('fin-out');
-  await ctx.wait(2.4);
-  if (ctx.alive) ctx.go('longnight');
+  if (score.a) score.level(0, 3.4);
+  await ctx.wait(.5);
+  if (!ctx.alive) return;
+  curtain();
+  await ctx.wait(3.4);                                          // all the way to black, and a breath of it
+  if (ctx.alive) ctx.go('longnight'); else liftCurtain();
 }
 
 // The great tree, dressed by the student before the Ball (tree-game.js), glows in their house's colour while the
@@ -338,6 +359,8 @@ async function longnight(ctx) {
   ctx.wait(8.1).then(() => { if (ctx.alive) settle(); });
   const storm = wind(ctx, .5);
   const P = await hallPlates(ctx, stage, ['ice-moon', 'ice-wand', 'free']);
+  ctx.wait(.3).then(liftCurtain);                               // the black after the Ball lifts on the dark hall
+  ctx.cleanups.push(liftCurtain);
   if (!P) return;
   const N = P.N, lit = P['ice-wand'], calm = still();
   const cl = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -715,7 +738,7 @@ async function scoreCard(ctx, stage) {
     ['Snow-knights defeated', m.knights ?? '—'],
     m.sneaked != null ? ['Knights slipped past unseen', m.sneaked] : null,
     m.crossed ? ['The chasm', 'crossed on your broom'] : null,
-    m.brewed ? ['Brewed from memory', (RECIPES.find(r => r.id === m.brewed) || {}).name || 'a potion'] : null,
+    m.brewed ? ['Brewed in the dark', m.brewed === 'phoenix' ? 'the Phoenix Flame' : (RECIPES.find(r => r.id === m.brewed) || {}).name || 'a potion'] : null,
     ['Spells cast below', m.spells ?? '—'],
     ['Guesses at the Eternal Flame', m.flameTries ?? '—'],
     ['Goldenhour Elixir', m.luckUsed ? 'drunk, and lucky' : d.luck ? 'kept in your satchel' : 'not brewed'],
@@ -747,7 +770,7 @@ async function scoreCard(ctx, stage) {
     el('details', { class: 'sc-credits' }, el('summary', { text: 'Credits' }),
       el('div', { html: '<p><b>Emberwyck Academy: The Yuletide Ball</b>, an original game made for Netlify Unwrapped 2026.</p>'
         + '<p>Every hall, film and figure built in code and rendered in Blender. The castle, the maze and the duels drawn live with Three.js. '
-        + 'Music, voices and sounds made with ElevenLabs. Spells read from your finger or wand by the webcam, in your own browser. '
+        + 'Music, voices and sounds made with ElevenLabs. Spells drawn with your mouse, finger or wand, and read in your own browser. '
         + 'The House Cup and the live duels run on a Netlify Server.</p><p>Thank you for playing.</p>' })),
     el('div', { class: 'sc-buttons' },
       el('button', { class: 'btn', 'data-wand': true, text: 'Back to the grounds', onclick: () => { sfx.click(); ctx.go('hub'); } }),

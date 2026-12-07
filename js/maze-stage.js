@@ -26,7 +26,9 @@ export const CELL = 4, HIGH = 4.5, EYE = 1.62;
 // a dead end whose far wall is not a wall (H); beyond it a ledge (L) over a chasm (~), and the far ledge (Q) with
 // your broom frozen to it; then fallen beams (B) with a knight behind them, the great knight (G)
 // and the chamber's arch (E). Braziers (R), a potion (P) and an old cauldron (C) wait down the side passages, and
-// two finds: Turnback Draughts (T), a second chance at whatever goes wrong, and an old map scroll (M).
+// the finds, in the order you come to them: a spell scroll (W, Glassveil) just past the stair, the scorched page
+// with the Phoenix Flame's recipe (Y) at the far end of the knight's hall, the old map (M) beyond the ice, and
+// Turnback Draughts (T), a second chance at whatever goes wrong.
 export const MAP = [
   '###E#########',
   '###G#########',
@@ -40,15 +42,15 @@ export const MAP = [
   '######~~~####',
   '######~~~####',
   '######~~~####',
-  '#P#####L#####',
-  '#T#####H#####',
+  '#T#####L#####',
+  '#M#####H#####',
   '#.......#####',
   '####I######C#',
-  '####.######.#',
+  '####.######P#',
   '#......K....#',
-  '#.########.##',
+  '#Y########.##',
   '#R########.##',
-  '##RM.....D.##',
+  '##RW.....D.##',
   '######.######',
   '######S######',
 ];
@@ -65,7 +67,7 @@ export function parseMap(rows = MAP) {
     const c = at(x, y);
     if (c === 'S') start = { x, y };
     else if (c === 'E') goal = { x, y };
-    else if ('IDBHKGRPCLQTM'.includes(c)) things.push({ x, y, c });
+    else if ('IDBHKGRPCLQTMWY'.includes(c)) things.push({ x, y, c });
   }
   // how many cells each is from the stair (through everything but solid wall): what faces you, faces that way
   const dist = {};
@@ -335,9 +337,10 @@ export function maze({ map = MAP } = {}) {
           art.material.map?.dispose(); art.material.map = tex; art.material.opacity = 1; art.material.needsUpdate = true;
         });
       };
-    } else if (c === 'T' || c === 'M') {
-      // the finds: a Turnback Draught (a slim flask of silver-violet, swirling the wrong way round) or an old map,
-      // rolled and tied. Each bobs and glows like the potions (t.flask), and goes when you walk over it.
+    } else if (c === 'T' || c === 'M' || c === 'W' || c === 'Y') {
+      // the finds: a Turnback Draught (a slim flask of silver-violet, swirling the wrong way round), an old map,
+      // rolled and tied, a spell scroll sealed in blue, or a scorched recipe page. Each bobs and glows like the
+      // potions (t.flask), and goes when you walk over it.
       const flask = new THREE.Group(); flask.position.y = .9; g.add(flask);
       const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .05, transmission: .6, thickness: .2, transparent: true, opacity: .7 });
       let col;
@@ -347,6 +350,20 @@ export function maze({ map = MAP } = {}) {
         add(flask, new THREE.CylinderGeometry(.04, .05, .14, 10), glass, [0, .23, 0]);
         add(flask, new THREE.CylinderGeometry(.075, .115, .28, 12), std(col, { emissive: col, emissiveIntensity: .9 }), [0, -.02, 0]);
         add(flask, new THREE.CylinderGeometry(.045, .045, .05, 8), std(0x6a4528), [0, .31, 0]);
+      } else if (c === 'W') {
+        // a spell scroll: pale vellum, rolled, sealed with a blue wax seal that glows
+        col = 0x9fd8ff;
+        const vellum = std(0xf2ead6, { roughness: .85, emissive: 0x1a2a3a, emissiveIntensity: .5 });
+        add(flask, new THREE.CylinderGeometry(.08, .08, .46, 14), vellum, [0, 0, 0], [0, 0, Math.PI / 2]);
+        add(flask, new THREE.TorusGeometry(.085, .016, 6, 16), std(0x3a6ad0, { emissive: 0x2a5ad0, emissiveIntensity: .8 }), [0, 0, 0], [0, Math.PI / 2, 0]);
+        add(flask, new THREE.CylinderGeometry(.06, .06, .03, 12), std(0x2a5ad0, { emissive: 0x4a8aff, emissiveIntensity: 1 }), [0, 0, .09], [Math.PI / 2, 0, 0]);
+      } else if (c === 'Y') {
+        // the recipe: a single page, scorched at the edges, the flame drawn on it glowing ember-red
+        col = 0xff8a3a;
+        const page = new THREE.Group(); flask.add(page); page.rotation.set(-.25, 0, .1);
+        add(page, new THREE.PlaneGeometry(.42, .54), std(0xe8d2a0, { roughness: .9, side: THREE.DoubleSide, emissive: 0x3a1a08, emissiveIntensity: .5 }), [0, 0, 0]);
+        add(page, new THREE.PlaneGeometry(.46, .58), std(0x2a1408, { roughness: 1, side: THREE.DoubleSide }), [0, 0, -.004]);
+        add(page, new THREE.CircleGeometry(.09, 3), new THREE.MeshBasicMaterial({ color: 0xff6a1a, side: THREE.DoubleSide }), [0, .06, .004], [0, 0, Math.PI / 2]);
       } else {
         col = 0xffe2a0;
         const paper = std(0xe9dcb8, { roughness: .9, emissive: 0x3a2c10, emissiveIntensity: .4 });
@@ -647,12 +664,25 @@ export function maze({ map = MAP } = {}) {
     }
     return { x, z };
   }
+  // the follow camera: how far back and how high, and how far it can go back from (x, z) along (dx, dz) before a
+  // wall (or a hidden way still shut) gets in the way
+  const TP_BACK = 3.9, TP_UP = 3.05, TP_LOOK = 1.35, TP_AHEAD = 5.5, tpCam = new THREE.PerspectiveCamera(),   // (a camera, so lookAt points its -Z)
+     WAND_AT = wandLight.position.clone();
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  function room(x, z, dx, dz, max) {
+    for (let s = .25; s <= max + .6; s += .2) {
+      const gx = Math.round((x + dx * s) / CELL), gy = Math.round((z + dz * s) / CELL);
+      if (shut(gx, gy)) return Math.max(.7, s - .65);          // (over the chasm there is room: it is open air)
+    }
+    return max;
+  }
   const bursts = [];                                          // torches catching: a flare that swells and fades
   let duel = null;                                            // { t, knight, opp } while a duel is on
   const st = {
     scene, camera, root, map: M, things, flames, sconces, plinths, eternal: eternalS, chamber, chamberCentre: cc, lantern, lanternGlass,
     cavern, broom, crust,
     view, light: 1, shake: 0, veil: 0, noWand: false, margin: 0,
+    tp: 0, avatar: null, avatarTip: null, camYaw: null, TP: { back: TP_BACK, up: TP_UP, look: TP_LOOK, ahead: TP_AHEAD },     // third person: how far into it (0..1), your figure, its wand
     centre, CELL, rock,
     opp: null,
     // light a flame (torch, brazier, plinth or the Eternal Flame itself)
@@ -664,8 +694,10 @@ export function maze({ map = MAP } = {}) {
       bursts.push({ S, g, t: 0 });
     },
     // the duel: move the maze so you stand where the duelling hall's camera does, the knight 4 m in front
-    startDuel(t) {
-      const kn = t.knight, p = centre(t.x, t.y), d = dirTo(t), yaw0 = view.yaw;
+    // (at: { x, y, d }, a knight met away from where it first stood: the cell it is in, and the way you face it)
+    startDuel(t, at = null) {
+      const kn = t.knight, p = at ? centre(at.x, at.y) : centre(t.x, t.y), d = at ? at.d : dirTo(t), yaw0 = view.yaw;
+      if (at) { kn.g.position.set(p.x - t.g.position.x, 0, p.z - t.g.position.z); kn.g.rotation.set(0, faceTo((d + 2) % 4), 0); kn.moving = 0; }
       // your cell is one back from the knight's; face the knight
       const me = V(p.x - DIRS[d][0] * CELL, 0, p.z - DIRS[d][1] * CELL);
       root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.updateMatrixWorld();
@@ -710,6 +742,30 @@ export function maze({ map = MAP } = {}) {
       const eye = eyeAt();
       camera.position.set(eye.x + sx, EYE + view.y + Math.sin(view.bob) * .045 + sy, eye.z);
       camera.rotation.set(view.pitch, view.yaw, Math.sin(view.bob * .5) * .006 + view.roll, 'YXZ');
+      // third person (st.tp 1): your own figure walks the passage where your eyes would be, and the camera follows
+      // a little behind and above it, swinging round after it at the corners and drawing in where a wall is close
+      const tp = duel ? 0 : clamp(st.tp, 0, 1), A = st.avatar;
+      if (A) {
+        A.visible = tp > .35;
+        A.position.set(view.x, 0, view.z); A.rotation.y = view.yaw + Math.PI;
+      }
+      if (tp > 0) {
+        if (st.camYaw === null) st.camYaw = view.yaw;
+        st.camYaw += wrap(view.yaw - st.camYaw) * Math.min(1, dt * 3.2);
+        const fx = -Math.sin(st.camYaw), fz = -Math.cos(st.camYaw);
+        const back = room(view.x, view.z, -fx, -fz, TP_BACK);
+        tpCam.position.set(view.x - fx * back + sx, TP_UP + (TP_BACK - back) * .35 + sy, view.z - fz * back);
+        tpCam.lookAt(view.x + fx * TP_AHEAD, TP_LOOK, view.z + fz * TP_AHEAD);
+        const k = tp * tp * (3 - 2 * tp);
+        camera.position.lerp(tpCam.position, k);
+        camera.quaternion.slerp(tpCam.quaternion, k);
+      } else st.camYaw = null;
+      // your light: the tip of your wand, in your own hand when you are seen from behind
+      if (tp > 0 && st.avatarTip) {
+        camera.updateMatrixWorld(true);
+        const p = st.avatarTip.getWorldPosition(V(0, 0, 0)); p.y += .25;
+        wandLight.position.copy(camera.worldToLocal(p)).lerp(WAND_AT, 1 - tp);
+      } else wandLight.position.copy(WAND_AT);
       // your light: brighter and further the more there is of it
       const L = clamp(st.light, 0, 1);
       wandLight.intensity = (2.2 + L * 9) * (1 + Math.sin(t * 9) * .03);
@@ -832,9 +888,10 @@ function makeKnight(big = false) {
     if (!P.idle) return;
     made.visible = false; body.add(c2); poses = P;
   });
+  let stride = 0;
   const K = {
     g, big, chest, head: headRef, tip, fallen: false, fade: 1,
-    pose: 'idle', wind: 0, lean: 0,
+    pose: 'idle', wind: 0, lean: 0, moving: 0,            // moving: 0..1, how fast it is walking its rounds (maze.js)
     update(dt, t, opp) {
       if (K.fallen) {
         K.fade = Math.max(0, K.fade - dt * .5);
@@ -855,6 +912,12 @@ function makeKnight(big = false) {
         off.rotation.x = -.15 - K.lean * .6;
         body.rotation.x = -K.lean * .22 + Math.sin(t * 1.1) * .015;
         body.position.x = opp ? clamp((opp.group.position.x - opp.base.x) * .4, -.2, .2) : Math.sin(t * .5) * .03;
+      }
+      // walking its rounds: a heavy, rolling tread
+      if (!opp) {
+        stride += dt * 5.2 * K.moving;
+        body.position.y = Math.abs(Math.sin(stride)) * .07 * K.moving;
+        body.rotation.z = Math.sin(stride) * .05 * K.moving;
       }
       ice.emissive.setHex(frozen ? 0x2a6a8a : look === 'wrack' ? 0x5a0a2a : 0x10283a);
       aura.material.opacity = .14 + K.wind * .25 + Math.sin(t * 2) * .03;

@@ -13,7 +13,7 @@ import { fx } from './fx.js';
 import { world } from './world.js';
 import { sfx } from './sfx.js';
 import { hudTitle, setBackdrop, choice, voiceOver } from './ui.js';
-import { film, play, picture, notes, cover, still, score, LOUD, SOFT, UNDER } from './films.js';
+import { film, play, picture, notes, cover, still, score, skipper, LOUD, SOFT, UNDER } from './films.js';
 import { makeFlame } from './flame.js';
 import { line, LINES } from './marrowmere.js';
 import { HOUSES, HOUSE_IDS, crestSVG, classAward, CLASS_WORTH } from './school.js';
@@ -22,13 +22,14 @@ const SCHOOL = 'Emberwyck Academy', HM = 'Headmaster Marrowmere', GOLD = '#ffcf7
 const KEY_HOUSE = Object.fromEntries(HOUSE_IDS.map(id => [HOUSES[id].key, id]));
 const shuffled = list => list.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
 
-// A Skip button: race anything against it.
-function skipper(stage, text) {
-  let done = false, go;
-  const p = new Promise(r => { go = r; });
-  const b = el('button', { class: 'title-link intro-skip', text, onclick: () => { done = true; sfx.click(); go(); b.remove(); } });
-  stage.append(b);
-  return { get done() { return done; }, race: q => Promise.race([q, p]), remove: () => b.remove() };
+// What the Great Hall needs, fetched while the castle is still on screen, so the doors can open the moment
+// the journey ends (no gap, no hall flashing up before them): the plates, their notes and the doors' film.
+let ahead = null;
+function fetchHall() {
+  return ahead || (ahead = {
+    plates: Promise.all([picture('hall.webp', 'film-full hall-plate'), picture('hall-hush.webp', 'film-full hall-plate hush'), notes('hall.json')]),
+    doors: film('doors', 'film film-full hall-doors'),
+  });
 }
 
 // ---------- the journey ----------
@@ -59,8 +60,9 @@ async function journey(ctx) {
   black.classList.add('gone');
   if (!ctx.alive) return;
 
-  // the castle, rising across the frozen loch
+  // the castle, rising across the frozen loch (and the hall's pictures and doors loading behind it)
   if (!skip.done) {
+    fetchHall();
     world.stage?.view?.('arrive');
     const name = el('p', { class: 'castle-name', html: `<b>${SCHOOL}</b><span>The Yuletide Ball</span>` });
     stage.append(name);
@@ -71,7 +73,11 @@ async function journey(ctx) {
     await skip.race(ctx.wait(.8));
   }
   if (!ctx.alive) return;
-  ctx.go('sorting', { doors: !skip.done });
+  // into the dark of the entrance hall: the screen dims slowly, and the great doors come up out of it
+  const doors = !skip.done;
+  if (doors) { stage.append(black); requestAnimationFrame(() => black.classList.remove('gone')); await ctx.wait(1.5); }
+  if (!ctx.alive) return;
+  ctx.go('sorting', { doors });
 }
 
 // ---------- the Lantern's questions ----------
@@ -136,19 +142,88 @@ function cssFlame(i) {
   };
 }
 
+// The four house banners hanging from the hammer beams, laid over the plate exactly where Blender hung them
+// (hall.json: each one's outline and the disc its emblem sits in). Three layers of shapes over each:
+//   shade  darkens it, so it hangs unseen in the shadows until its house is named
+//   glow   its house colour, screened over it, flaring as it lights and settling to a warm sheen
+//   dress  a colour wash in YOUR house's colour, once you are sorted (it keeps the cloth's folds and light)
+// and on each disc a crest that blazes up as it lights (and, dressed, shows your house's crest).
+//   dim()        all four fall into shadow
+//   light(id)    that house's banner lights, crest and all (no id: any still dark light together)
+//   dress(id)    every banner turns to that house
+const SVGNS = 'http://www.w3.org/2000/svg';
+function hallBanners(ctx, hall, plate, N) {
+  const ids = HOUSE_IDS.filter(id => N.banners[id]);
+  const layer = cls => { const s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('class', 'hall-banners ' + cls); s.setAttribute('aria-hidden', 'true'); hall.append(s); return s; };
+  const dressL = layer('hb-dress'), shadeL = layer('hb-shade'), glowL = layer('hb-glow');
+  const B = Object.fromEntries(ids.map(id => {
+    const mk = (L, fill) => { const g = document.createElementNS(SVGNS, 'polygon'); g.setAttribute('fill', fill); L.append(g); return g; };
+    const crest = el('div', { class: 'hb-crest', html: crestSVG(id, 120) });
+    hall.append(crest);
+    return [id, { dress: mk(dressL, HOUSES[id].color), shade: mk(shadeL, '#05040a'), glow: mk(glowL, HOUSES[id].color), crest, lit: true }];
+  }));
+  const place = () => {
+    const r = hall.getBoundingClientRect();
+    for (const L of [dressL, shadeL, glowL]) { L.setAttribute('width', r.width); L.setAttribute('height', r.height); L.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`); }
+    for (const id of ids) {
+      const b = N.banners[id], o = B[id];
+      const pts = b.poly.map(([x, y]) => { const [sx, sy] = cover(plate, N.size, x, y); return `${(sx - r.left).toFixed(1)},${(sy - r.top).toFixed(1)}`; }).join(' ');
+      for (const g of [o.dress, o.shade, o.glow]) g.setAttribute('points', pts);
+      const [cx, cy] = cover(plate, N.size, b.disc[0], b.disc[1]), [ex] = cover(plate, N.size, b.disc[0] + b.disc[2], b.disc[1]);
+      const w = Math.max(16, (ex - cx) * 2 * 1.05);
+      Object.assign(o.crest.style, { left: (cx - r.left - w / 2) + 'px', top: (cy - r.top - w * 1.105 / 2) + 'px', width: w + 'px' });
+      o.at = [cx, cy]; o.size = w;
+    }
+  };
+  place(); requestAnimationFrame(place);
+  addEventListener('resize', place); ctx.cleanups.push(() => removeEventListener('resize', place));
+  const light = id => {
+    for (const k of id ? [id] : ids.filter(k => !B[k].lit)) {
+      const o = B[k]; if (!o) continue;
+      o.lit = true;
+      o.shade.classList.remove('on');
+      o.glow.classList.remove('flare'); void o.glow.getBoundingClientRect(); o.glow.classList.add('flare');
+      o.crest.classList.remove('blaze'); void o.crest.offsetWidth; o.crest.classList.add('blaze');
+      if (o.at) for (let i = 0; i < 3; i++) setTimeout(() => ctx.alive && fx.sparkle(o.at[0], o.at[1], { n: 22, speed: 120 + i * 70, life: 1.2, size: 2.2, grav: 30, color: i % 2 ? '#fff1c8' : HOUSES[k].color }), i * 120);
+    }
+  };
+  return {
+    dim() { for (const id of ids) { B[id].lit = false; B[id].shade.classList.add('on'); } },
+    light,
+    dress(own) {
+      const h = HOUSES[own];
+      ids.forEach((id, i) => setTimeout(() => {
+        if (!ctx.alive) return;
+        const o = B[id];
+        o.shade.classList.remove('on');
+        o.dress.setAttribute('fill', h.color); o.dress.classList.add('on');
+        o.glow.setAttribute('fill', h.color); o.glow.classList.remove('flare'); void o.glow.getBoundingClientRect(); o.glow.classList.add('flare');
+        o.crest.innerHTML = crestSVG(own, 120);
+        o.crest.classList.remove('blaze'); void o.crest.offsetWidth; o.crest.classList.add('blaze', 'stay');
+        if (o.at) fx.sparkle(o.at[0], o.at[1], { n: 30, speed: 200, life: 1.4, size: 2.4, grav: 30, color: h.color });
+      }, 350 + i * 260));
+    },
+  };
+}
+
 async function sorting(ctx, p = {}) {
   setBackdrop('night'); hudTitle(`${SCHOOL} · The Great Hall`);
   const d = save.data;
   const stage = el('div', { class: 'arrival hall' });
   ctx.ui.append(stage);
+  // coming in through the doors, the screen stays dark (as the journey left it) until they are ready to open
+  const black = p.doors ? el('div', { class: 'journey-black hall-black' }) : null;
+  if (black) stage.append(black);
+  const got = fetchHall(); ahead = null;
 
   // the hall, in two lights: the feast, and the hush before a house is named
-  const [normal, hush, n] = await Promise.all([picture('hall.webp', 'film-full hall-plate'), picture('hall-hush.webp', 'film-full hall-plate hush'), notes('hall.json')]);
+  const [normal, hush, n] = await got.plates;
   if (!ctx.alive) return;
   const hall = normal ? el('div', { class: 'hall-floor', 'data-light': 'normal' }, normal, hush || '') : null;
   const light = s => { if (hall) hall.dataset.light = s; };
-  if (hall) { world.clear(); stage.append(hall); document.body.classList.add('in-hall'); ctx.cleanups.push(() => document.body.classList.remove('in-hall')); }
+  if (hall) { world.clear(); stage.prepend(hall); document.body.classList.add('in-hall'); ctx.cleanups.push(() => document.body.classList.remove('in-hall')); }
   else world.night('aside');
+  const banners = hall && n && n.banners ? hallBanners(ctx, hall, normal, n) : null;
 
   // the Lantern of Four Flames, and the light it throws across the hall
   const glow = el('div', { class: 'hall-glow' }), halo = el('div', { class: 'flame-halo' });
@@ -185,28 +260,34 @@ async function sorting(ctx, p = {}) {
   if (!score.a || score.a.paused) { score.load(); score.play(SOFT, 3); }
   ctx.cleanups.push(() => score.stop(3));
 
-  // in through the great doors, which open on their own
+  // in through the great doors, which open on their own, up out of the dark the journey left
   if (p.doors) {
-    const doors = await film('doors', 'film film-full hall-doors');
+    const doors = await got.doors;
     if (!ctx.alive) return;
     if (doors && !still()) {
-      stage.append(doors);
-      doors.addEventListener('playing', () => sfx.doors(), { once: true });
+      const skip = skipper(stage, 'Skip');
+      stage.insertBefore(doors, black);
+      doors.addEventListener('playing', () => { sfx.doors(); black.classList.add('gone'); }, { once: true });
       score.level(SOFT, 4);
-      await play(doors);
+      await skip.race(play(doors));
+      skip.remove(); if (skip.done) doors.pause();
+      black.classList.add('gone');
       doors.classList.add('fade-out', 'slow'); setTimeout(() => doors.remove(), 1600);
-      await ctx.wait(1);
-    }
+      if (!skip.done) await ctx.wait(1);
+    } else black.classList.add('gone');
+    setTimeout(() => black.remove(), 1600);
   }
   if (!ctx.alive) return;
 
   // the Headmaster names the four houses; the flame takes each one's colour in turn
   const ORDER = ['emberhart', 'quillmoor', 'hearthwell', 'duskthorn'];
   score.level(UNDER, 1.5);
+  banners?.dim();                                   // the banners fall into shadow as he rises to speak…
   await ctx.say(HM, [line('welcome'), line('belong'), ...ORDER.map(h => line(h)), line('lantern'), line('answer')], {
     onLine: i => {
       const h = ORDER[i - 2];
-      if (h) { flame.to({ color: HOUSES[h].color, power: 1.3, rate: 3 }); burst(HOUSES[h].color); sfx.sparkle(); }
+      if (h) { flame.to({ color: HOUSES[h].color, power: 1.3, rate: 3 }); burst(HOUSES[h].color); sfx.sparkle(); banners?.light(h); }   // …and each lights as he names it
+      else if (i === 6) banners?.light();
       else flame.to({ color: GOLD, power: i === 6 ? 1.2 : 1, rate: 2 });
     },
   });
@@ -254,6 +335,7 @@ async function sorting(ctx, p = {}) {
   for (let i = 0; i < 4; i++) setTimeout(() => burst(i % 2 ? '#fff4d6' : h.color, { n: 70, speed: 260 + i * 110, life: 1.8, size: 2.6, grav: 30 }), i * 180);
   hushVoice(); voiceOver(line('name-' + id).voice);
   cap.textContent = `${h.name}!`; cap.style.setProperty('--h', h.color); cap.classList.add('named');
+  banners?.dress(id);                               // every banner in the hall turns to your house
   d.house = id; save.store();
   await ctx.wait(2.6);
   flame.to({ power: 1.15, rate: 1.2 });

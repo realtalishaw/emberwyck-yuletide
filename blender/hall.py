@@ -874,11 +874,15 @@ def tree(name, x, y, z0, H, Rb, n_bulbs, n_baubles, star=True, light=150.0):
     # lights wound round, and baubles nestled among the branches
     kb = Kit()
     for i in range(n_bulbs):
-        u = i / n_bulbs; t = 1 - math.sqrt(1 - u * .97)
+        u = i / n_bulbs; t = 1 - math.sqrt(1 - u * .995)       # (to .93 of the way up: the lights reach the top now)
         a = i * 2.39996 + R.uniform(-.1, .1)
         rr = Rad(t) * R.uniform(.86, 1.0)
-        zz = .35 + t * H * .9
+        zz = .35 + t * H * .95
         kb.lathe(ball(.032 * (Rb / 2.3) ** .4, 4), MAT['bulb'] if i % 3 else MAT['bulb_gold'], loc=(rr * math.cos(a), rr * math.sin(a), zz), n=6)
+    for i in range(max(8, n_bulbs // 24)):                     # and a last little crown of them round the tip, up to the star
+        t = .9 + .08 * i / max(8, n_bulbs // 24); a = i * 2.39996 + .7
+        rr = Rad(t) * .95; zz = t * H * .985
+        kb.lathe(ball(.03 * (Rb / 2.3) ** .4, 4), MAT['bulb'] if i % 2 else MAT['bulb_gold'], loc=(rr * math.cos(a), rr * math.sin(a), zz), n=6)
     for i in range(n_baubles):
         u = (i + .5) / n_baubles; t = 1 - math.sqrt(1 - u * .93)
         a = i * 2.39996 + 1.1 + R.uniform(-.2, .2)
@@ -911,7 +915,7 @@ def tree(name, x, y, z0, H, Rb, n_bulbs, n_baubles, star=True, light=150.0):
         lathe_o = Kit(); lathe_o.lathe([(0, -.4), (.05, -.38), (.03, -.2), (0, -.18)], MAT['gilt'], n=8)
         so = lathe_o.build(name + ' star stem'); so.location = (x, y, z0 + H + .32)
         point_light(name + ' star light', (x, y - .45, z0 + H + .32), 60, (1, .72, .38), .3, 'tree')
-    for j, f in enumerate((.12, .3, .5, .7)):
+    for j, f in enumerate((.12, .3, .5, .7, .86)):
         point_light(f'{name} inner light {j}', (x, y - Rad(f) * .3, z0 + f * H), light * (1.3 - f), (1, .66, .32), Rad(f) * .5, 'tree')
     return root
 
@@ -1563,7 +1567,16 @@ def lantern_json(cam):
     c0 = world_to_camera_view(S, cam, FLAME)
     a = world_to_camera_view(S, cam, FLAME + Vector((0, 0, FLAME_H / 2)))
     b = world_to_camera_view(S, cam, FLAME - Vector((0, 0, FLAME_H / 2)))
-    return {'size': [1920, 1080], 'lantern': [round(c0.x, 4), round(1 - c0.y, 4)], 'flame': round(a.y - b.y, 4)}
+    # where each house banner hangs on screen (its outline, two tails and all, and the disc its emblem sits in),
+    # so the game can light them one by one as the Headmaster names the houses, and dress them all in yours
+    ban = {}
+    for name, main, dark, kind, sgn, yb in HOUSES:
+        bx = sgn * 5.35; by = yb - .32; z0 = WALL - .35 - BH
+        def at(x, z): p = world_to_camera_view(S, cam, Vector((bx + x, by, z0 + z))); return [round(p.x, 4), round(1 - p.y, 4)]
+        poly = [at(-BW / 2, BH), at(BW / 2, BH), at(BW / 2, 0), at(0, TAIL), at(-BW / 2, 0)]
+        c, e = at(0, BH * .64), at(.61, BH * .64)
+        ban[name.lower()] = {'poly': poly, 'disc': [c[0], c[1], round(abs(e[0] - c[0]), 4)]}
+    return {'size': [1920, 1080], 'lantern': [round(c0.x, 4), round(1 - c0.y, 4)], 'flame': round(a.y - b.y, 4), 'banners': ban}
 
 # ---------- build ----------
 SIDE_GLASS = glass_mat('Side window glass', (3.2, 2.2), WIN_W, SPRING + 1.4 - SILL, .22, .8)

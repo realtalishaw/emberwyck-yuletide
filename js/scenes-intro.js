@@ -5,7 +5,7 @@ import { fx } from './fx.js';
 import { world } from './world.js';
 import * as tracker from './tracker.js';
 import { wand } from './tracker.js';
-import { sfx } from './sfx.js';
+import { sfx, sound } from './sfx.js';
 import { hudTitle, setBackdrop, banner, choice, reach, voiceOver } from './ui.js';
 import { storefront, shopfloor, wandBox, boxTip, glint, mishap, blaze } from './shop.js';
 import { LINES, line, WOOD_KEY, CORE_KEY } from './alderwick.js';
@@ -48,11 +48,12 @@ const WOOD_ART = { Hawthorn: 'hawthorn', 'Silver Birch': 'birch', Applewood: 'ap
 const wandLabel = w => `${w.wood} and ${w.core}, ${w.length} inches`;
 
 // ---------- getting ready to play ----------
-// Three ways to play: with a finger or a wand (both through the webcam), or with the mouse (no camera).
+// Three ways to play: the mouse and keys (recommended: no camera, nothing to set up), or a finger or a
+// wand in front of the webcam, for anyone who wants to stand up and cast for real.
 const WAYS = [
+  { id: 'mouse', title: 'Mouse & keys', text: 'Draw spells with the pointer', camera: false, best: true },
   { id: 'finger', title: 'Finger', text: 'Point at your webcam', camera: true },
   { id: 'wand', title: 'Wand', text: 'Wave any stick or pencil', camera: true },
-  { id: 'mouse', title: 'Mouse', text: 'Just move the pointer', camera: false },
 ];
 const cameraOn = () => wand.mode === 'camera';
 const fingerOn = () => cameraOn() && wand.style === 'finger';
@@ -130,11 +131,13 @@ async function title(ctx) {
     },
       el('span', { class: 'pick-art', html: playArt(w.id) }),
       el('span', { class: 'pick-cam' + (w.camera ? '' : ' off'), html: `<svg viewBox="0 0 18 12" width="15" height="10" aria-hidden="true"><rect x="1" y="1.500" width="11" height="9" rx="2.200" fill="currentColor"/><path d="M12.500 5 17 2.200v7.600L12.500 7z" fill="currentColor"/></svg>${w.camera ? 'Webcam' : 'No camera'}` }),
+      w.best ? el('span', { class: 'pick-best', text: 'Recommended' }) : null,
       el('span', { class: 'pick-text' }, el('b', { text: w.title }), el('span', { text: w.text })))));
     const screen = el('div', { class: 'choose' },
       el('h2', { class: 'foil', text: 'How would you like to play?' }),
       cards,
-      el('p', { class: 'choose-note' }, 'You can switch at any time. The camera picture never leaves your computer.',
+      el('p', { class: 'choose-note', html: '<b>Mouse &amp; keys</b> is the way the game is meant to be played: draw each spell’s shape with the pointer, click to choose, and use the keys for the rest (<kbd>B</kbd> your spellbook, <kbd>Esc</kbd> to skip a film). Prefer to cast for real? Pick <b>Finger</b> or <b>Wand</b> and your webcam follows your hand instead.' }),
+      el('p', { class: 'choose-note' }, 'You can switch at any time, from the “Play with” button. The camera picture never leaves your computer.',
         records.shared ? el('details', { class: 'privacy' },
           el('summary', { text: 'How your information is used' }),
           el('ul', {},
@@ -338,9 +341,25 @@ async function wandshop(ctx, params = {}) {
   const d = save.data;
   const stage = el('div', { class: 'arrival shop' });
   ctx.ui.append(stage);
-  let hush = () => {};                                      // Mr. Alderwick's remarks during the fitting
+  let hush = () => {}, said = Promise.resolve();          // Mr. Alderwick's remarks during the fitting
   ctx.cleanups.push(() => hush());
-  const say = (k, show) => { hush(); hush = voiceOver(line(k).voice); if (show) show.textContent = LINES[k]; };
+  // say a remark; `said` settles when he has finished it (so the next wand waits for him, not cutting him off)
+  const say = (k, show) => {
+    hush();
+    const names = line(k).voice;
+    let stop = false, a = null, end;
+    said = new Promise(r => { end = r; });
+    const go = j => {
+      if (stop || j >= names.length) { end(); return; }
+      a = sound.track(new Audio('media/' + names[j] + '.mp3'));
+      a.onended = a.onerror = () => go(j + 1);
+      a.play().catch(() => end());
+    };
+    go(0);
+    hush = () => { stop = true; if (a) a.pause(); end(); };
+    if (show) show.textContent = LINES[k];
+  };
+  const heard = (most = 6) => Promise.race([said, ctx.wait(most)]);
 
   // Outside on Lantern Row, then in through the door (not when you come back to have it fitted again).
   const flash = params.recal ? null : await storefront(ctx, stage);
@@ -392,7 +411,8 @@ async function wandshop(ctx, params = {}) {
         box.classList.add('gone');
       }
       sfx.chime();
-      await ctx.wait(.4);
+      await Promise.all([ctx.wait(.4), heard(7)]);                  // he finishes what he is saying before you try it
+      if (!ctx.alive) return false;
       return !!box;
     },
     async onReact(i, w, card) {
@@ -403,7 +423,7 @@ async function wandshop(ctx, params = {}) {
       const tip = world.wandTip();
       if (tip) fx.sparkle(tip.x, tip.y, i < 2 ? { n: 14, speed: 160, life: .6, size: 2, grav: 200, color: i ? '#7fb0ff' : '#ff6a4a' } : { n: 40, speed: 300, life: 1.2, color: w.spark });
       say(['no1', 'no2', 'yes'][i], card.said);
-      if (i < 2) { await Promise.all([mishap(ctx, stage, shop, i ? 'papers' : 'boxes'), ctx.wait(2.4)]); return; }
+      if (i < 2) { await Promise.all([mishap(ctx, stage, shop, i ? 'papers' : 'boxes'), ctx.wait(2.4), heard()]); return; }
       // the one: up it goes, and the light pours out of it
       world.raiseWand(true);
       await ctx.wait(.45);

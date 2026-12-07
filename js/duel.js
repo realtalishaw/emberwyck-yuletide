@@ -9,6 +9,7 @@ import { SPELLS, medallion } from './gestures.js';
 import { makeCaster, floatText, reach, flashVignette } from './ui.js';
 import { loadout, openBook, book as bookBus, bookOpen } from './spellbook.js';
 import { flaskImg } from './flasks.js';
+import { usePotion } from './satchel.js';
 import { cameo } from './me.js';
 
 const V = world.V;
@@ -103,7 +104,7 @@ function weighted(w) {
   return keys[0];
 }
 
-// cfg: { oppName, oppHP, spells[], potions{}, hints, shapes, reflect, shieldDur, staggerDur, dmg{}, phases[] }
+// cfg: { oppName, oppHP, spells[], potions{} (the belt; consume:false keeps the satchel whole), hints, shapes, reflect, shieldDur, staggerDur, dmg{}, phases[] }
 // `shapes: false` (advanced classes) lists the spells by name only, without drawing how to cast them.
 // Resolves { won, hp, time, stats }.
 //
@@ -128,6 +129,7 @@ export function runDuel(ctx, cfg) {
     const O = { hp: cfg.oppHP, max: cfg.oppHP, state: 'idle', timer: 2.4 * PACE, aloft: 0, strong: -9, shield: -9, lastShield: -9, stagger: 0, burn: 0, away: 0, A: null, last: null, flash: 0, look: null };
     const stats = { perfect: 0, counters: 0, used: new Set(), potions: 0, hits: 0 };
     const stock = { ...cfg.potions };
+    let lessonWait = false, lessonEl = null;              // cfg.lesson 'potion': the Defence class's potion lesson (below)
     const bolts = [];
     const canDisarm = cfg.spells.includes('unmitten');
     let T = 0, over = false, phaseIx = 0, msgT = 0, rockFly = null;
@@ -175,7 +177,10 @@ export function runDuel(ctx, cfg) {
     // ----- potions -----
     function drink(id) {
       if (over || !stock[id]) return;
+      if (lessonWait && id !== 'healing') { msg('Not that one: the Peppermint Cocoa mends you.'); sfx.fizz(); return; }
+      if (lessonWait) { lessonWait = false; lessonEl?.remove(); potionBtns.healing.b.classList.remove('want'); caster.active = !W; setTimeout(() => !over && msg('Good. Now: duel.'), 1900); }
       stock[id]--; stats.potions++;
+      if (cfg.consume !== false) usePotion(id);      // drunk is gone: out of your satchel and off your belt (js/satchel.js)
       potionBtns[id].count.textContent = '×' + stock[id];
       if (!stock[id]) potionBtns[id].b.disabled = true;
       sfx.gulp(); tell({ k: 'potion', id }); me.react('drink');
@@ -199,7 +204,7 @@ export function runDuel(ctx, cfg) {
     // a duel with a practice partner waits while the spellbook is open; a live one does not
     const onBook = () => { if (!net) paused = true; caster.active = false; };
     const offBook = () => {
-      paused = false; caster.active = !W;
+      paused = false; caster.active = !W && !lessonWait;
       book.querySelectorAll('.slot').forEach(e => e.remove());            // the four to hand may have changed
       book.prepend(...loadout(cfg.spells).map(slot));
     };
@@ -403,7 +408,7 @@ export function runDuel(ctx, cfg) {
     if (net) { net.onMove = heard; ctx.cleanups.push(() => { if (net.onMove === heard) net.onMove = null; }); }
 
     // ----- the quick moves: a spark, a snap shield, a sidestep -----
-    function canMove() { return !over && !paused && !W && T >= P.stun && T >= P.frozen; }
+    function canMove() { return !over && !paused && !lessonWait && !W && T >= P.stun && T >= P.frozen; }
     function spark() {
       if (!canMove()) { if (!over && !paused) sfx.fizz(); return; }
       if (T < P.lock) { sfx.fizz(); msg('Your wand is sealed — Ribbonundo first!', 1.1); return; }
@@ -563,6 +568,15 @@ export function runDuel(ctx, cfg) {
       }
     }
     const caster = makeCaster(ctx, { allowed: () => cfg.spells, onCast: cast, hold: .26 });
+    // The potion lesson (Defence class): you start the duel hurt, the dummy holds still, and the Peppermint Cocoa
+    // on your belt glows until you drink it. Drunk, it mends you, it is gone from your satchel, and the duel begins.
+    if (cfg.lesson === 'potion' && potionBtns.healing) {
+      lessonWait = true; caster.active = false;
+      P.hp = 38; meBar.fill.style.width = '38%';
+      potionBtns.healing.b.classList.add('want');
+      lessonEl = el('div', { class: 'duel-teach', role: 'status', html: `<b>You are hurt.</b> Drink the Peppermint Cocoa on your belt: ${wand.mode === 'camera' ? 'hold your wand over it' : 'click it, or press <kbd>1</kbd>'}.` });
+      root.append(lessonEl);
+    }
     if (location.hostname === 'localhost') window.__duel = { cast, spark, dodge, quickGuard, O, P, get W() { return W; }, get T() { return T; }, caster };   // for testing
     const offShield = ctx.onDraw(shieldDrawer(() => (st.fx ? 0 : clamp((P.shieldUntil - T) / .35, 0, 1))));     // the stage draws your shield itself
     function endWrack(text) {
@@ -591,7 +605,7 @@ export function runDuel(ctx, cfg) {
 
     // ----- main loop -----
     const offU = ctx.onUpdate(dt => {
-      if (over || paused) return;
+      if (over || paused || lessonWait) return;
       T += dt;
       const ds = dt * (T < P.focus ? .5 : 1);
       if (O.burn > 0) { O.burn -= dt; hurtOpp(3 * dt, true); }

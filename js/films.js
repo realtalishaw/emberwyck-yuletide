@@ -1,7 +1,7 @@
 // The short films rendered in Blender (blender/ in the repository) and kept in media/: the flying letter,
 // the school things, Alderwick's shop. Played over the live game, mostly with transparent backgrounds.
 import { el } from './core.js';
-import { sound } from './sfx.js';
+import { sound, sfx } from './sfx.js';
 
 export const MEDIA = 'media/';
 // Safari plays transparent video only as HEVC; Chrome, Edge and Firefox only as VP9 WebM.
@@ -23,6 +23,25 @@ export function film(name, cls = 'film') {
     v.src = src.src; v.load();
   });
 }
+// ---------- Skip ----------
+// Every film and cutscene can be skipped: with its Skip button (bottom right), or with the Escape key, which
+// presses whichever Skip button is showing (any scene's: they all share the .intro-skip / .list-skip look).
+// skipper(stage, text) makes one: race anything against it; `done` says whether it was pressed.
+export function skipper(stage, text = 'Skip') {
+  let done = false, go;
+  const p = new Promise(r => { go = r; });
+  const b = el('button', { class: 'title-link intro-skip', text, 'aria-keyshortcuts': 'Escape', onclick: () => { if (done) return; done = true; sfx.click(); go(); b.remove(); } });
+  stage.append(b);
+  return { get done() { return done; }, race: q => Promise.race([q, p]), then: (f, g) => p.then(f, g), remove: () => b.remove() };
+}
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.repeat || e.defaultPrevented) return;
+  const menu = document.getElementById('play-menu');
+  if (menu && !menu.hidden) return;                                  // Escape closes that menu first
+  const b = [...document.querySelectorAll('.intro-skip, .list-skip')].filter(n => n.offsetParent && !n.disabled).at(-1);
+  if (b) { e.preventDefault(); b.click(); }
+});
+
 // Play a film to its end (or until it cannot play).
 export const play = v => new Promise(res => {
   v.addEventListener('ended', res, { once: true });

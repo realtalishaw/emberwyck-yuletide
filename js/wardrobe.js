@@ -1,6 +1,7 @@
 // The fitting mirror: after the school list, the new student tries on the uniform and sees themself in the
-// glass, and chooses how they look: skin, hair (its style and colour), eyes, what they wear, and whether the
-// hat goes on. The robe is charcoal and grey until the Sorting, when it takes the house's colours.
+// glass, and chooses how they look: skin, hair (its style and colour), eyes, which cut of the school uniform they
+// wear (the robe over a jumper with a skirt, trousers or shorts), and whether the hat goes on. The robe and tie
+// are charcoal and grey until the Sorting, when they take the house's colours.
 // From the grounds, the Mirror button brings them back to change it.
 //
 // Laid out the way character creators in games are: the figure large in the glass; a row of picture tabs
@@ -13,7 +14,7 @@ import { sfx } from './sfx.js';
 import { setBackdrop, hudTitle } from './ui.js';
 import { world } from './world.js';
 import { HOUSES } from './school.js';
-import { SKIN, HAIR, HAIR_NAMES, EYES, EYE_NAMES, STYLES, OUTFITS, defaultLook, randomLook, mirror, preload, portrait } from './avatar.js';
+import { SKIN, HAIR, HAIR_NAMES, EYES, EYE_NAMES, STYLES, OUTFITS, defaultLook, randomLook, fixLook, mirror, preload, portrait } from './avatar.js';
 
 const svg = (inner, vb = '0 0 48 48') => `<svg viewBox="${vb}" aria-hidden="true">${inner}</svg>`;
 const ICON = {
@@ -29,7 +30,7 @@ async function wardrobe(ctx, p = {}) {
   const back = p.back || 'wandshop';
   setBackdrop('night'); world.night(); hudTitle(back === 'hub' ? 'The Fitting Mirror' : 'Lantern Row · The Fitting Mirror');
   preload();
-  const look = { ...defaultLook(), ...(d.look || {}) };
+  const look = fixLook({ ...defaultLook(), ...(d.look || {}) });
   const house = d.house || null, H = house && HOUSES[house];
 
   const canvas = el('canvas', { class: 'mirror-canvas', 'aria-label': 'You, in the fitting mirror. Drag to turn round.' });
@@ -119,7 +120,7 @@ async function wardrobe(ctx, p = {}) {
   function show() {
     tabs.querySelectorAll('.wd-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.id === tab.id)));
     for (const s of strips) for (const b of s.track.children) if (b.chosen) b.setAttribute('aria-checked', String(b.chosen()));
-    note.innerHTML = H ? `In <b style="color:${H.color}">${H.name}</b> colours.` : look.outfit === 'robe' ? 'Plain charcoal for now: the robe takes your house’s colours at the Sorting.' : 'Your cloth takes your house’s colours at the Sorting.';
+    note.innerHTML = H ? `In <b style="color:${H.color}">${H.name}</b> colours.` : 'Charcoal for now: robe and tie take your house’s colours at the Sorting.';
     draw();
   }
   function open(t, quiet = false) {

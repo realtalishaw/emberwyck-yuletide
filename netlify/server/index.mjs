@@ -24,6 +24,9 @@
 //                            the rival has left.
 //                            ?ai=easy|medium|hard|expert pairs the player with the Duelling Club's
 //                            computer opponent instead (duelbot.mjs): Claude, thinking in this server.
+//                            ?game=race is a live Galehoop race instead of a duel: paired only with
+//                            other racers (rooms and quick alike), and both are told the same course
+//                            ({ k: 'ready', rival: { house, seed } }); then each one's flight is passed on.
 //
 // Memory is the working copy; every change is also written to Netlify Blobs (store.mjs), because
 // instances stop when the school is empty and a new one must pick up where the last left off.
@@ -176,7 +179,7 @@ function openStream(req, res) {
 // the room is gone.
 const duels = new WebSocketServer({ noServer: true, maxPayload: 512 });
 const rooms = new Map();                                    // room code -> the player waiting in it
-let waiting = null;                                         // the player waiting to duel anyone
+const waiting = { duel: null, race: null };                // the player waiting for anyone, for each game
 const MAX_DUELLISTS = 60, MAX_ROOMS = 24, MOVES_A_SECOND = 40, ROOM_WAIT = 10 * 60 * 1000;
 const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';                // no vowels, so a code never spells anything
 const ATTACKS = ['bolt', 'fire', 'rubble', 'dark', 'disarm', 'spark'];
@@ -188,7 +191,7 @@ const within = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Mat
 const tell = (ws, m) => { if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
 
 // A move sent by one duellist, reduced to what a move may hold. null: not a move.
-function move(m) {
+function move(m, a = {}) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   switch (m.k) {
     case 'go': case 'again': case 'lost': return { k: m.k };
@@ -198,13 +201,23 @@ function move(m) {
     case 'potion': return POTIONS.includes(m.id) ? { k: 'potion', id: m.id } : null;
     case 'hp': { const hp = within(m.hp, 0, 100); return hp === null ? null : { k: 'hp', hp: Math.round(hp) }; }
     case 'dmg': { const n = within(m.n, 0, 60); return n === null ? null : { k: 'dmg', n: Math.round(n) }; }
+    default: return a.game === 'race' ? raceMove(m) : null;
+  }
+}
+// A Galehoop race: where each flyer is and how far down the course, what they carry, and their score.
+function raceMove(m) {
+  switch (m.k) {
+    case 'fly': { const x = within(m.x, -12, 12), y = within(m.y, -2, 14), t = within(m.t, 0, 120), b = m.b ? 1 : 0;
+      return x === null || y === null || t === null ? null : { k: 'fly', x: +x.toFixed(2), y: +y.toFixed(2), t: +t.toFixed(2), b }; }
+    case 'carry': case 'score': case 'done': { const n = within(m.n, 0, 5000); return n === null ? null : { k: m.k, n: Math.round(n) }; }
     default: return null;
   }
 }
 function pair(a, b) {
   a.rival = b; b.rival = a;
-  tell(a, { k: 'ready', rival: { house: b.house } });
-  tell(b, { k: 'ready', rival: { house: a.house } });
+  const seed = a.game === 'race' ? randomInt(1, 2 ** 31 - 1) : undefined;   // the same course for both racers
+  tell(a, { k: 'ready', rival: { house: b.house, seed } });
+  tell(b, { k: 'ready', rival: { house: a.house, seed } });
 }
 function newCode() {
   for (;;) {
@@ -217,11 +230,11 @@ const turnAway = (ws, why) => { tell(ws, { k: why }); ws.close(1000, why); };
 
 duels.on('connection', (ws, req) => {
   const q = new URL(req.url, 'http://school').searchParams;
-  Object.assign(ws, { alive: true, house: HOUSES.includes(q.get('house')) ? q.get('house') : null, rival: null, room: null, opened: Date.now(), moves: 0, second: 0 });
+  Object.assign(ws, { alive: true, house: HOUSES.includes(q.get('house')) ? q.get('house') : null, game: q.get('game') === 'race' ? 'race' : 'duel', rival: null, room: null, opened: Date.now(), moves: 0, second: 0 });
   ws.on('pong', () => { ws.alive = true; });
   ws.on('error', () => {});
   ws.on('close', () => {
-    if (waiting === ws) waiting = null;
+    if (waiting[ws.game] === ws) waiting[ws.game] = null;
     if (ws.room) rooms.delete(ws.room);
     if (ws.bot) { ws.bot.stop(); ws.bot = null; bots--; }
     const r = ws.rival;
@@ -232,13 +245,13 @@ duels.on('connection', (ws, req) => {
     if (now - ws.second >= 1000) { ws.second = now; ws.moves = 0; }
     if (++ws.moves > MOVES_A_SECOND || (!ws.rival && !ws.bot)) return;
     let m;
-    try { m = move(JSON.parse(data.toString('utf8'))); } catch { return; }
+    try { m = move(JSON.parse(data.toString('utf8')), ws); } catch { return; }
     if (!m) return;
     if (ws.bot) ws.bot.hear(m); else tell(ws.rival, m);
   });
 
   // the Duelling Club's computer opponent: ready at once
-  const level = q.get('ai');
+  const level = ws.game === 'duel' ? q.get('ai') : null;
   if (level !== null) {
     if (!LEVELS[level]) return turnAway(ws, 'none');
     if (bots >= MAX_AI) return turnAway(ws, 'full');
@@ -251,11 +264,12 @@ duels.on('connection', (ws, req) => {
 
   const code = (q.get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
   if (q.has('quick')) {
-    if (waiting && waiting.readyState === waiting.OPEN) { const first = waiting; waiting = null; pair(first, ws); }
-    else { waiting = ws; tell(ws, { k: 'waiting' }); }
+    const first = waiting[ws.game];
+    if (first && first.readyState === first.OPEN) { waiting[ws.game] = null; pair(first, ws); }
+    else { waiting[ws.game] = ws; tell(ws, { k: 'waiting' }); }
   } else if (q.has('room')) {
     const host = rooms.get(code);
-    if (!host || host.readyState !== host.OPEN) return turnAway(ws, 'none');
+    if (!host || host.readyState !== host.OPEN || host.game !== ws.game) return turnAway(ws, 'none');
     rooms.delete(code); host.room = null;
     pair(host, ws);
   } else {

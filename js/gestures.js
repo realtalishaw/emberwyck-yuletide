@@ -75,7 +75,7 @@ export const SPELLS = {
     path: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]],
   },
   hithercall: {
-    name: 'Hithercall', words: 'Advenio', say: 'ad-VEN-ee-oh', kind: 'advanced', color: '#ffcf8a',
+    name: 'Advenio', words: 'Advenio', say: 'ad-VEN-ee-oh', kind: 'advanced', color: '#ffcf8a',
     does: 'Calls the thing you point at into your hand.', hint: 'A spiral, winding inward, the way you reel in a line.',
     path: Array.from({ length: 71 }, (_, i) => { const t = i / 70, a = -t * PI * 2.6, r = .5 * (1 - t * .8); return [.5 + r * Math.cos(a), .5 + r * Math.sin(a)]; }),
   },
