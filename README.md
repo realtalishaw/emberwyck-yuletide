@@ -25,6 +25,11 @@ a pencil), or use the **mouse**. The camera picture never leaves your computer.
 
 ## How it uses Netlify Server
 
+![How the game uses Netlify Server: every player's game talks to one long-lived Netlify Server, the school's records office, which runs the live House Cup, live duels and broom races, a Claude duellist, the honours board and student passes, and writes every change through to Netlify Blobs](docs/how-it-uses-netlify-server.png)
+
+![What the server does, live: the House Cup moves on every screen; duel and race your friends; a duellist that thinks; the honours board](docs/what-the-server-does.jpg)
+
+
 The live House Cup and the live duels are run by a [Netlify Server](https://docs.netlify.com/build/server/):
 one long-lived Node.js process, in [netlify/server/index.mjs](netlify/server/index.mjs), that every
 player's game talks to. Both need what a server has and a function does not: memory that lasts
@@ -111,3 +116,9 @@ the Netlify CLI (27.17 or later, run with Node.js 24 or later): `netlify deploy 
 This is the holiday edition of [Emberwyck Academy](https://github.com/realtalishaw/emberwyck-academy).
 The optional trained wand finder is not in this repository; without it, wand play follows the
 hand that holds the wand.
+
+## License
+
+The code is under the [MIT License](LICENSE). The music (*Winter Majesty*), the recorded voices, and the
+rendered films and pictures in `media/` are the author's own and are not covered by it: all rights
+reserved. The student models are from the KayKit Adventurers pack by Kay Lousberg (CC0).
