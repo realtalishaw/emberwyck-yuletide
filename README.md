@@ -3,13 +3,14 @@
 **Play it: https://emberwyck-yuletide.netlify.app**
 
 A holiday game for the browser, played on a desktop or laptop. The castle is under snow, the
-halls are hung with pine, and each of the four houses has put up a tree. Get your wand, be
+halls are hung with pine and the great tree is waiting to be dressed. Get your wand, be
 sorted into a house, learn winter charms, brew Peppermint Cocoa, duel with snow bolts, fly a
 broom over the drifts, dance at the Yuletide Ball, and see the Longest Night through, down in the
 frozen passages under the castle.
 
-Every point anyone wins lights their house's tree a little more **on every player's screen, the
-moment it is won**. The house with the brightest tree takes the House Cup.
+Every point anyone wins is announced **on every player's screen, the moment it is won**, and
+counts up on that house's plaque in the trophy room. The house with the most points takes the
+House Cup.
 
 And in the duelling hall, two players anywhere can **duel each other live**: open a room, send a
 friend the four-letter code (or ask to duel anyone), bow, and cast. Each spell you draw is wound
@@ -37,8 +38,9 @@ between requests, and connections that stay open in both directions.
 
 - It keeps every student's standing in memory, so the cup is one shared tally and not a query.
 - It holds a connection open to each game that is watching (a WebSocket, with Server-Sent Events
-  and plain polling as fallbacks) and tells all of them when points move. That is what lights
-  the trees, re-sorts the trophy room and puts "25 points to Quillmoor" on everyone's screen.
+  and plain polling as fallbacks) and tells all of them when points move. That is what counts
+  up the plaques in the trophy room, moves the glow to the leading house's cup and puts
+  "25 points to Quillmoor" on everyone's screen.
 - It counts who is in the castle right now.
 - It keeps the duelling rooms. It pairs two players, by a room code or with whoever else is
   waiting, and carries each one's moves to the other over a WebSocket, checking every move on the
