@@ -1,7 +1,7 @@
 // Emberwyck Academy's records office: a Netlify Server.
 //
 // One long-lived Node.js process that every player's game talks to. It keeps each student's
-// standing (house, points and, once they choose to post it, their name and exam score) in memory,
+// standing (house, points and, once they graduate, their name and grade point average) in memory,
 // answers with the House Cup and the honours board, and holds a connection open to every game
 // that is watching, so that the moment anyone wins or loses points the cup moves on every screen.
 //

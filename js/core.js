@@ -57,7 +57,7 @@ export const LOCAL = HOST === 'localhost' || HOST === '127.0.0.1' || HOST === '[
 
 // ---------- the school's records ----------
 // Every player's saved game is kept in their own browser. What goes to the records office is a
-// student's "standing": their house and points and, once they choose to post their exam score,
+// student's "standing": their house and points and, once they graduate (unless they take it down),
 // their name and that score. A player who asks for a student pass also has a copy of their whole
 // game kept there, so that it can be picked up on another computer (see `records.pass`). The office adds everyone's up into the House Cup and the honours
 // board, and tells every game that is watching the moment anything changes.

@@ -144,7 +144,7 @@ async function title(ctx) {
             el('li', { text: 'Your game is saved in this browser.' }),
             el('li', { text: 'If you ask for a student pass, the school keeps a copy too.' }),
             el('li', { text: 'Your house and points join the shared House Cup.' }),
-            el('li', { text: 'Your name is shared only if you post your score.' }),
+            el('li', { text: 'When you graduate, your name, house and grade point average go up on the honours board. You can take them down from your end-of-year card.' }),
             el('li', { text: 'The camera picture never leaves your computer.' }))) : null),
       el('div', { class: 'row' },
         el('button', { class: 'btn', text: 'Continue', onclick: () => { sfx.unlock(); sfx.click(); ctx.go('letter'); } }),

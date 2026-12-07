@@ -5,7 +5,8 @@
 A holiday game for the browser, played on a desktop or laptop. The castle is under snow, the
 halls are hung with pine, and each of the four houses has put up a tree. Get your wand, be
 sorted into a house, learn winter charms, brew Peppermint Cocoa, duel with snow bolts, fly a
-broom over the drifts, and sit the C.R.O.W. exam.
+broom over the drifts, dance at the Yuletide Ball, and see the Longest Night through, down in the
+frozen passages under the castle.
 
 Every point anyone wins lights their house's tree a little more **on every player's screen, the
 moment it is won**. The house with the brightest tree takes the House Cup.
@@ -13,6 +14,11 @@ moment it is won**. The house with the brightest tree takes the House Cup.
 And in the duelling hall, two players anywhere can **duel each other live**: open a room, send a
 friend the four-letter code (or ask to duel anyone), bow, and cast. Each spell you draw is wound
 up and telegraphed on your rival's screen, and they have a moment to answer it with the right one.
+The same rooms run live Galehoop broom races, and the Duelling Club's computer opponent is Claude,
+thinking inside the server.
+
+Every graduate goes up on the **honours board**, ranked by grade point average: the top of the
+year is Valedictorian.
 
 Three ways to play: point with a **finger** in front of your webcam, wave a **wand** (a stick or
 a pencil), or use the **mouse**. The camera picture never leaves your computer.
@@ -37,20 +43,21 @@ between requests, and connections that stay open in both directions.
 
 | | |
 |---|---|
-| `PUT /api/students/<id>` | a student's standing: house and points, and their name and exam score only once they choose to post it |
+| `PUT /api/students/<id>` | a student's standing: house and points, and, once they graduate, their name, grade and grade point average |
 | `GET /api/board` | the House Cup and the honours board |
 | `GET /api/live` | the live feed |
 | `PUT /api/saves/<id>` | keep a copy of a student's whole game, for a student pass; answers with the pass |
 | `GET /api/saves/<id>`, `GET /api/passes/<pass>` | that game back, by its id or by its pass |
-| `GET /api/duel` | a live duel (WebSocket): open a room, join one with `?room=<code>`, or `?quick=1` to duel anyone |
+| `GET /api/duel` | a live duel (WebSocket): open a room, join one with `?room=<code>`, or `?quick=1` to duel anyone; `?game=race` for a Galehoop race, `?ai=<level>` for the computer opponent |
 
 The pages themselves (`index.html`, `css/`, `js/`) are static and served from Netlify's CDN.
 
 ## What the game stores
 
 Progress is saved in the player's own browser. The server is sent a random id made by that
-browser, the player's house and their points. A name, exam score and rank are sent only if the
-player presses "post my score". Ids are never sent on to other players. Nothing from the camera
+browser, the player's house and their points. Once a player graduates, their name, grade and grade
+point average are sent too, for the honours board; the end-of-year card says so and has a link to
+take them down. Ids are never sent on to other players. Nothing from the camera
 is sent anywhere. In a live duel your rival is told your house, never your name.
 
 **The student pass.** A player who wants to carry on from another computer can ask, in the Great
