@@ -29,6 +29,8 @@ const ICON = {
   duelclub: '<path d="M4 20 16 8"/><path d="M20 20 8 8"/><path d="M16 8l2.5-2.5M8 8 5.5 5.5"/><circle cx="12" cy="17.5" r="3"/><path d="M12 16v3M10.5 17.5h3"/>',
   cup: '<path d="M7.5 3.5h9v4.5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5H4.5c0 3 1.3 4.5 3.4 4.8M16.5 5h3c0 3-1.3 4.5-3.4 4.8"/><path d="M12 12.5v4M8.5 21h7l-1-4.5h-5z"/>',
   hall: '<path d="M2 9.5 12 5l10 4.5L12 14z"/><path d="M6 11.3v4.7c2 2 10 2 12 0v-4.7"/><path d="M21 10v5.5"/><circle cx="21" cy="16.5" r="1"/>',
+  tree: '<path d="M12 2.5l.9 1.9 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z"/><path d="M12 9 7.5 14h2.7L6 19.5h12L13.8 14h2.7z"/><path d="M12 19.5V22"/><circle cx="10" cy="16.5" r=".6" fill="currentColor"/><circle cx="14" cy="13" r=".6" fill="currentColor"/>',
+  bells: '<path d="M12 2.5v2"/><path d="M6.5 16.5c1.2-1.2 1.5-3 1.5-6.5a4 4 0 0 1 8 0c0 3.5.3 5.3 1.5 6.5z"/><path d="M5 16.5h14"/><circle cx="12" cy="19" r="1.5"/><path d="M3 9.5c.3-1.6 1-3 2-4M21 9.5c-.3-1.6-1-3-2-4"/>',
   gate: '<path d="M4 21V9a8 8 0 0 1 16 0v12"/><path d="M8 21v-9a4 4 0 0 1 8 0v9"/><path d="M2 21h20"/><path d="M12 8v13"/>',
 };
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.3" r="1.4" fill="currentColor"/></svg>';
@@ -40,6 +42,7 @@ const SPOTS = {
   hall: [.5, .42], charms: [.38, .3], potions: [.33, .6], dada: [.62, .3], flying: [.78, .62], galehoop: [.7, .74],
   advCharms: [.47, .23], advPotions: [.22, .45], advDada: [.84, .38], exam: [.56, .52], versus: [.66, .45],
   duelclub: [.44, .55], cup: [.58, .37], gate: [.24, .72],
+  tree: [.448, .612], bells: [.552, .612],          // (not in the map's notes: the two Yuletide games before the Ball, by the hall's door)
 };
 
 // ---------- what is where ----------
@@ -50,6 +53,7 @@ function places(d) {
   const missing = CORE.filter(([id]) => !d.done[id]).map(([, n]) => n);
   const list = missing.length > 1 ? missing.slice(0, -1).join(', ') + ' and ' + missing.at(-1) : missing[0];
   const live = d.club || {};
+  const yule = d.yule && typeof d.yule === 'object' ? d.yule : {};      // the games before the Ball (tree-game.js, bells-game.js)
   // the finale goes on where it was left: the ball's films, the dark hall, the frozen passages, the dawn
   const fin = d.finale && typeof d.finale === 'object' ? d.finale : {};
   const ball = !d.done.ball ? { go: 'yuleball', btn: 'Go to the ball' }
@@ -70,6 +74,8 @@ function places(d) {
     { id: 'duelclub', where: 'The Courtyard', title: 'Practice Duels', prof: 'After lessons', desc: 'Practise duelling against a partner you choose, as often as you like.', open: d.done.dada, lock: 'Finish Defence to open it.', stat: live.duels ? `${live.wins} won of ${live.duels}` : null },
     { id: 'cup', where: 'The Trophy Room', title: 'The House Cup', prof: 'Live', desc: 'See which house is winning the cup, live.', open: true, cup: true },
     { id: 'hall', where: 'The Great Hall', ...ball, done: 'ball', title: 'The Yuletide Ball', prof: 'The last night of term', desc: 'The hall is dressed for the ball, the great tree is lit and the instruments play themselves. Finish every class and you are invited, to the longest night of the year.', open: !missing.length, core: true, lock: `Finish every class first. Still to go: ${list}.` },
+    { id: 'tree', where: 'The Great Hall', title: 'Dressing the Tree', prof: 'Before the Ball', desc: 'The great tree stands bare in the hall. Float eight glass ornaments onto its hooks with Driftaloft, send up the star, then light it with Candelume, in your house’s colours.', open: !!d.done.charms, lock: 'Finish Charms to open it: you will need Driftaloft and Candelume.', passed: !!yule.tree, stat: yule.tree ? `Dressed · best ${gradeOf(yule.tree.best)}, ${yule.tree.best}%` : d.done.charms ? 'Optional · for house points' : null, btn: yule.tree ? 'Dress it again' : 'Go in' },
+    { id: 'bells', where: 'The Bell Tower', go: 'belltower', title: 'The Yuletide Bells', prof: 'Before the Ball', desc: 'Five great bells and a tune of the season. Ring each bell as its glowing snowflake reaches it, and the castle will know the Ball is near.', open: true, passed: !!yule.bells, stat: yule.bells ? `Rung · best ${gradeOf(yule.bells.best)}, ${yule.bells.best}%` : 'Optional · for house points', btn: yule.bells ? 'Ring them again' : 'Go in' },
     { id: 'gate', where: 'The Gatehouse', go: 'pass', title: 'Records Office', prof: 'Student passes', desc: 'Make a student pass: eight letters that pick up your game on another computer.', open: true, stat: d.pass ? 'You have a pass' : null },
   ];
 }
@@ -132,7 +138,7 @@ async function hub(ctx) {
 
   // the seals
   const pins = P.map((p, i) => {
-    const passed = d.done[p.done || p.id] || (d.grades[p.id] || 0) > 0;
+    const passed = p.passed ?? (d.done[p.done || p.id] || (d.grades[p.id] || 0) > 0);
     const b = el('button', {
       class: 'seal' + (p.open ? '' : ' locked') + (passed ? ' passed' : '') + (p === next ? ' next' : '') + (p.adv ? ' adv' : ''),
       'data-wand': true, 'data-id': p.id, style: `--i:${i}`, 'aria-label': `${p.where}: ${p.title}${p.open ? '' : ' (locked)'}`,
@@ -153,7 +159,7 @@ async function hub(ctx) {
     if (cardFor === p) { close(); return; }
     close();
     sfx.click(); if (!p.open) sfx.tick();
-    const passed = d.done[p.done || p.id] || (d.grades[p.id] || 0) > 0;
+    const passed = p.passed ?? (d.done[p.done || p.id] || (d.grades[p.id] || 0) > 0);
     const grade = d.grades[p.id] || 0;
     const status = p.stat || (!p.open ? 'Locked' : passed ? `Passed · ${gradeOf(grade || 60)}` : p === next ? (p.id === 'hall' ? 'You are invited' : 'Your next lesson') : p.core || p.adv ? 'Open' : '');
     const go = () => { sfx.click(); ctx.go(p.go || p.id, p.params); };

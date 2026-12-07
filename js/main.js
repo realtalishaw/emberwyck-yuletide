@@ -19,8 +19,10 @@ import { scenes as grounds } from './grounds.js';
 import { scenes as finale } from './finale.js';
 import { scenes as mazeScenes } from './maze.js';
 import { scenes as wardrobeScenes } from './wardrobe.js';
+import { scenes as treeScenes } from './tree-game.js';
+import { scenes as bellScenes } from './bells-game.js';
 
-const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale, ...mazeScenes, ...wardrobeScenes };
+const scenes = { ...intro, ...arrival, ...sorting, ...classes, ...extra, ...live, ...grounds, ...finale, ...mazeScenes, ...wardrobeScenes, ...treeScenes, ...bellScenes };
 const params = new URLSearchParams(location.search);
 let ctx = null, last = performance.now(), shownPlay = null;
 
@@ -31,8 +33,8 @@ async function go(name, p = {}) {
   await new Promise(r => setTimeout(r, 360));
   fx.stroke = null; fx.parts.length = 0; fx.showCursor = true;
   document.body.classList.remove('is-dark');
-  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'mazebrew', 'dawn'].includes(name);
-  $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : ['versus', 'duelclub'].includes(name) ? 'Leave' : 'Leave class';
+  $('#btn-leave').hidden = !['charms', 'potions', 'dada', 'exam', 'flying', 'galehoop', 'advCharms', 'advPotions', 'advDada', 'duelclub', 'versus', 'longnight', 'maze', 'mazebrew', 'dawn', 'tree', 'belltower'].includes(name);
+  $('#btn-leave').textContent = ['longnight', 'maze', 'mazebrew', 'dawn'].includes(name) ? 'Leave for now' : ['versus', 'duelclub', 'tree', 'belltower'].includes(name) ? 'Leave' : 'Leave class';
   ctx = makeCtx(go);
   document.body.dataset.scene = name;
   // the spellbook is to hand on the grounds, in every duel and down in the frozen passages, once there is a spell in it

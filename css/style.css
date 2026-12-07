@@ -1539,3 +1539,43 @@ body.mz-brewing .mz-ctls, body.mz-brewing .mz-lean, body.mz-brewing .mz-belt { d
 @media (max-width: 700px) { .sc-head .me-cameo.in-score { width: 76px; height: 95px; } }
 .grad-film { z-index: 3; transition: opacity 1.6s ease; }
 .grad-film.grad-out { opacity: 0; }
+
+/* The Yuletide games before the Ball: Dressing the Great Tree (tree-game.js) and the Bell Tower (bells-game.js).
+   A rendered still covers the window; the effects canvas (#fx) draws the ornaments and the snowflakes over it. */
+.yule-plate { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #0d0806; }
+.yule-plate .yp-base, .yule-plate .yp-glow, .yule-plate .bt-snow { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.yule-plate .yp-glow { mix-blend-mode: screen; }
+.yule-plate .yp-glow.on { animation: ytTwinkle 3.2s ease-in-out infinite alternate; }
+@keyframes ytTwinkle { from { opacity: .9; filter: brightness(1); } to { opacity: 1; filter: brightness(1.12); } }
+.yule-plate .bt-bell { position: absolute; overflow: hidden; will-change: transform; }
+.yule-plate .bt-bell-img { position: absolute; max-width: none; }
+/* beside the tree, not over its crown, where the star goes */
+.yt-task.combo-wrap { left: clamp(20px, 3vw, 56px); top: 92px; transform: none; width: min(280px, 27vw); }
+.yt-task.combo-wrap .combo-title { white-space: nowrap; }
+.yt-task.combo-wrap .combo-help { max-width: none; }
+.yule-card .panel-body p + p { margin-top: 10px; }
+.yule-card .yule-note { font-size: 15px; font-style: italic; opacity: .8; }
+.yule-card .row { margin-top: 18px; justify-content: center; }
+.yule-stats { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin: 14px 0 6px; padding: 0; }
+.yule-stats li { display: flex; flex-direction: column; align-items: center; padding: 8px 6px; border-radius: 10px; background: rgba(90, 40, 20, .08); border: 1px solid rgba(120, 70, 30, .22); }
+.yule-stats span { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
+.yule-stats b { font-family: var(--display); font-size: 19px; margin-top: 2px; text-align: center; line-height: 1.2; }
+.bt-hud { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); text-align: center; pointer-events: none; }
+.bt-hud .bt-title { font-family: var(--display); font-size: 13px; letter-spacing: .24em; text-transform: uppercase; color: var(--gold); text-shadow: 0 2px 6px #000; }
+.bt-hud .bt-combo { margin-top: 6px; font-family: var(--display); font-size: 20px; color: #ffe9a8; text-shadow: 0 2px 8px #000; min-height: 1.3em; }
+@media (prefers-reduced-motion: reduce) { .yule-plate .yp-glow.on { animation: none; } }
+/* the tree the student dressed, glowing in their house's colour in the ball film (finale.js, treeGlow) */
+.finale .fin-treeglow { position: absolute; pointer-events: none; z-index: 2; border-radius: 50%; mix-blend-mode: screen; opacity: 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--h) 55%, transparent) 0%, color-mix(in srgb, var(--h) 30%, transparent) 55%, transparent 100%); }
+/* the tree and the bells keep their task panel at the top: their banners sit at the foot of the screen */
+body[data-scene="tree"] #banner, body[data-scene="belltower"] #banner { top: auto; bottom: 34px; transform: translate(-50%, 12px); }
+body[data-scene="tree"] #banner.on, body[data-scene="belltower"] #banner.on { transform: translate(-50%, 0); }
+.yule-plate .yp-orn { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* the two games before the Ball: the picture sits behind the 3D canvas, so your wand (world.js) is drawn over it */
+.yule-plate.yule-fixed { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: #07080b; }
+/* the tree: when a spell is to be drawn, its medallion (the shape to draw) glows */
+.yt-task .yt-how { font-size: 13px; opacity: .85; margin-top: 4px; }
+.yt-task.yt-draw .combo-item .medal { filter: drop-shadow(0 0 10px rgba(255, 226, 150, .85)); animation: ytDraw 1.4s ease-in-out infinite alternate; }
+@keyframes ytDraw { from { transform: scale(1); } to { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .yt-task.yt-draw .combo-item .medal { animation: none; } }
+.yt-task.combo-wrap { background: rgba(14, 9, 6, .62); border-radius: 16px; padding: 12px 14px 14px; box-shadow: 0 0 0 1px rgba(232, 200, 120, .22); }

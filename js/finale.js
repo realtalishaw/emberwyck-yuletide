@@ -63,6 +63,9 @@ function run(ctx, v, fps, events) {
 
 async function yuleball(ctx) {
   const d = save.data;
+  // what the student did before the Ball (tree-game.js, bells-game.js): the bells they rang peal as the doors open,
+  // and the tree they dressed glows in their house's colour as the camera goes down the hall to it
+  const yule = d.yule && typeof d.yule === 'object' ? d.yule : {};
   setBackdrop('night'); world.clear?.(); hudTitle('The Yuletide Ball');
   const stage = el('div', { class: 'finale' });
   ctx.ui.append(stage);
@@ -94,7 +97,10 @@ async function yuleball(ctx) {
         const lead = doors.duration || 100 / fpsB;
         music.currentTime = Math.max(0, Math.ceil(lead / BEAT) * BEAT - lead);
         score.play(SOFT, 1.5); score.level(LOUD, lead);
-        doors.addEventListener('playing', () => sfx.doors(), { once: true });
+        doors.addEventListener('playing', () => {
+          sfx.doors();
+          if (yule.bells) setTimeout(() => { if (ctx.alive) import('./bells-game.js').then(m => m.peal({ rounds: 1, gap: .3 })).catch(() => {}); }, 1400);
+        }, { once: true });
         await run(ctx, doors, fpsB, []);
         if (!ctx.alive) return;
       } else { music.currentTime = 0; score.play(LOUD, 1.5); }
@@ -118,6 +124,7 @@ async function yuleball(ctx) {
         [((B && B.whiteout) || 955) - 4, () => { if (flight) { flight.classList.remove('fin-hide'); flight.play().catch(() => {}); } }],
       ];
       if (doors) doors.remove();
+      if (yule.tree) treeGlow(ctx, stage, ball, B, HOUSES[yule.tree.house] || HOUSES[d.house]);
       await run(ctx, ball, fpsB, ev);
       if (!ctx.alive || !flight) return;
       ball.remove();
@@ -151,6 +158,32 @@ async function yuleball(ctx) {
   stage.classList.add('fin-out');
   await ctx.wait(2.4);
   if (ctx.alive) ctx.go('longnight');
+}
+
+// The great tree, dressed by the student before the Ball (tree-game.js), glows in their house's colour while the
+// ball film's camera goes down the hall to it (frames 1-240, the tree in the middle of the picture), then fades as
+// the camera lifts to the clock. Laid over the film as a soft coloured light; nothing in the film is changed.
+function treeGlow(ctx, stage, v, B, house) {
+  if (!house || !v) return;
+  const size = (B && B.size) || [1600, 900];
+  const box = el('div', { class: 'fin-treeglow', 'aria-hidden': 'true', style: `--h:${house.color}` });
+  stage.append(box);
+  // where the tree is in the film (fractions of the picture), at the frames between which it is eased
+  const KEY = [[1, .5, .585, .055, .2], [120, .5, .52, .07, .24], [240, .5, .5, .125, .42], [262, .5, .46, .14, .46]];
+  const off = ctx.onUpdate(() => {
+    if (!box.isConnected) { off(); return; }
+    const f = v.currentTime * ((B && B.fps) || 30) + 1;
+    let i = 0; while (i < KEY.length - 2 && f > KEY[i + 1][0]) i++;
+    const [f0, ...a] = KEY[i], [f1, ...b] = KEY[i + 1], t = Math.max(0, Math.min(1, (f - f0) / (f1 - f0)));
+    const [x, y, rx, ry] = a.map((q, j) => q + (b[j] - q) * t);
+    const k = Math.max(innerWidth / size[0], innerHeight / size[1]), w = size[0] * k, h = size[1] * k;
+    const left = (innerWidth - w) / 2, top = (innerHeight - h) / 2;
+    Object.assign(box.style, { left: left + (x - rx) * w + 'px', top: top + (y - ry) * h + 'px', width: rx * 2 * w + 'px', height: ry * 2 * h + 'px' });
+    const o = f < 20 ? (f - 1) / 19 : f > 236 ? Math.max(0, 1 - (f - 236) / 26) : 1;
+    box.style.opacity = String(Math.max(0, o));
+    if (f > 270) { off(); box.remove(); }
+  });
+  ctx.cleanups.push(() => { off(); box.remove(); });
 }
 
 // ---------- the Longest Night: the Great Hall in the dark (after the films) ----------
