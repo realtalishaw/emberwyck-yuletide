@@ -1287,6 +1287,12 @@ export const world = {
     canvas.style.opacity = 0;
     if (renderer) renderer.clear();
   },
+  // how sharp to draw: a heavy scene (the maze, with its many lights) asks for fewer pixels on a sharp screen
+  pixelRatio(max = 2) {
+    if (!renderer) return;
+    const r = Math.min(devicePixelRatio || 1, max);
+    if (Math.abs(renderer.getPixelRatio() - r) > .01) { renderer.setPixelRatio(r); renderer.setSize(innerWidth, innerHeight, false); }
+  },
   resize() {
     if (renderer) renderer.setSize(innerWidth, innerHeight, false);
     if (this.stage) { this.stage.camera.aspect = innerWidth / innerHeight; this.stage.camera.updateProjectionMatrix(); if (this.stage.resize) this.stage.resize(innerWidth, innerHeight); }

@@ -87,6 +87,20 @@ async function maze(ctx) {
   setBackdrop(''); hudTitle('The Longest Night · The Frozen Passages');
   const st = world.set('maze');
   const M = st.map, T = st.things, view = st.view;
+  // the passages are lit by many small lights: drawn a little less sharp on a sharp screen, and less again if the
+  // frames come slowly, so walking stays smooth (back to full sharpness when you leave)
+  {
+    let px = 1.25, slow = 0, seen = 0;
+    world.pixelRatio(px);
+    ctx.onUpdate(dt => {
+      if (document.hidden || dt > .25) return;
+      seen += dt; slow += dt > 1 / 40 ? dt : 0;
+      if (seen < 3) return;
+      if (slow / seen > .35 && px > 1) { px = 1; world.pixelRatio(px); }
+      seen = 0; slow = 0;
+    });
+    ctx.cleanups.push(() => world.pixelRatio(2));
+  }
   const F = save.data.finale = save.data.finale || {};
   // the potions you bring down with you: what is in your satchel (satchel.js), the three duelling ones
   const carriedIn = () => {
@@ -299,7 +313,7 @@ async function maze(ctx) {
     if (n.find(o => o.t.c === 'C')) return { title: 'An old cauldron', text: run.recipe ? 'Cast Hearthflare at the cauldron and brew the Phoenix Flame, just as you brewed in Potions: the recipe you found has the steps.' : 'A shelf of bottles and a cold cauldron, but nothing to brew yet. Somewhere in these passages is a recipe worth brewing here.' };
     if (st.light < .32) return { title: 'Your light is failing', text: 'Cast Candelume, or find a brazier and light it.' };
     if (torchesNear().length) return { title: 'A cold torch', text: 'Light it with Hearthflare. Once lit it burns on, so you can see where you have been.' };
-    return { title: 'The frozen passages', text: 'Find the Eternal Flame. ' + (holdMode() ? 'Hold ↑ (or W) to walk; let go to stop. At a fork, press ← or → (A / D) as you come up to it to take that way, and ↓ (S) turns you back. The buttons at the bottom do the same.' : 'You walk on by yourself: at a fork, point to the left or right of the view (or hold ← / →) as you come up to it, to take that way. ↓ turns you back; the space bar stops and starts you.') + ' Hearthflare lights the cold torches on the walls.' };
+    return { title: 'The frozen passages', text: 'Find the Eternal Flame. ' + (holdMode() ? 'Hold ↑ (or W) to walk, and let go to stop. Hold ← or → (A / D) to turn, at a fork or anywhere, and ↓ (S) turns you right round. The buttons at the bottom do the same.' : 'You walk on by yourself: at a fork, point to the left or right of the view (or hold ← / →) as you come up to it, to take that way. ↓ turns you back; the space bar stops and starts you.') + ' Hearthflare lights the cold torches on the walls.' };
   }
 
   // ---------- walking ----------
@@ -338,7 +352,8 @@ async function maze(ctx) {
     if (on === fwdHeld) return;
     fwdHeld = on;
     if (!holdMode()) { if (on) go(); return; }
-    if (on) { setHalt(false); go(); } else setHalt(true);
+    // with the keys you walk freely (roam, below): ↑ held is all it takes, and nothing walks you on by itself
+    if (!halted) setHalt(true);
   }
   async function turnTo(d) {
     if (d === dir && Math.abs(wrap(view.yaw - yawOf(d))) < .01) return;
@@ -362,6 +377,14 @@ async function maze(ctx) {
   // about turn, and back the way you came
   async function turnBack() {
     if (busy || turning || flying || inChamber) return;
+    if (holdMode()) {                                     // walking freely: an about turn, smoothly, where you stand
+      sfx.click(); auto = false; leg = null; turnV = 0;
+      turning = true;
+      const from = view.yaw, to = yawOf(rev(axisDir()));
+      await tween(.45, k => { view.yaw = from + wrap(to - from) * k; });
+      turning = false; dir = axisDir(); run.d = dir;
+      return;
+    }
     sfx.click(); auto = false;
     const L = leg; leg = null; v = 0;
     let nd = rev(dir), into = null;
@@ -598,6 +621,78 @@ async function maze(ctx) {
     }
     await turnTo(nd);
     if (!halted) go();
+  }
+
+  // ---------- walking freely, with the keys ----------
+  // With the mouse and keys you are not walked along the passages: ↑ (W) held walks you forward, ← / → (A / D) held
+  // turn you, smoothly, and the stone stops you. Walking nearly along a passage, the way straightens out and you
+  // drift to its middle, so you never scrape the walls; at a fork you simply turn and walk on.
+  const R_ME = .7, TURN_MAX = 2.4, WALK_FREE = 3.3;
+  let turnV = 0;
+  const axisDir = () => ((Math.round(-view.yaw / (Math.PI / 2)) % 4) + 4) % 4;
+  const solid = (x, y) => !passable(x, y) || barred(x, y);
+  const fired = new Set();                                   // finds already walked into, so each is taken once
+  function collide() {
+    for (let it = 0; it < 2; it++) {
+      const gx = Math.round(view.x / CELL), gy = Math.round(view.z / CELL);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const x = gx + dx, y = gy + dy, c = st.centre(x, y);
+        if ((dx || dy) && solid(x, y)) {
+          const h = CELL / 2, qx = clamp(view.x, c.x - h, c.x + h), qz = clamp(view.z, c.z - h, c.z + h);
+          const ox = view.x - qx, oz = view.z - qz, d = Math.hypot(ox, oz);
+          if (d < R_ME && d > 1e-5) { view.x += ox / d * (R_ME - d); view.z += oz / d * (R_ME - d); }
+        } else if ('RC'.includes(M.at(x, y))) {               // a brazier or the old cauldron, in the middle of its cell
+          const ox = view.x - c.x, oz = view.z - c.z, d = Math.hypot(ox, oz), r = R_ME + 1.0;
+          if (d < r && d > 1e-5) { view.x += ox / d * (r - d); view.z += oz / d * (r - d); }
+        }
+      }
+    }
+  }
+  // what happens as you step into a cell, and as you come up to what lies in it
+  function entered(c) {
+    const t = T[key(c.x, c.y)];
+    if (M.at(c.x, c.y) === 'E') { v = 0; chamber(); return; }
+    if (t && t.c === 'L' && !run.crossed) checkpoint('ledge');
+    if (t && t.c === 'C' && cauldronOpen() && !t.cauldron.lit)
+      hint(run.recipe ? 'An old cauldron, and a shelf of bottles. Cast Hearthflare at the cold hearth under it, and brew the Phoenix Flame from your scorched page.' : 'An old cauldron, and a shelf of bottles, but nothing worth brewing yet. Somewhere in these passages there must be a recipe.', null, 'cauldron');
+  }
+  function roam(dt) {
+    // turning: eased in and out, so the view never jerks round
+    turnV += (keyLean * TURN_MAX - turnV) * Math.min(1, dt * (keyLean ? 7 : 11));
+    if (Math.abs(turnV) < .002) turnV = 0;
+    view.yaw -= turnV * dt;
+    // walking: speeding up and slowing down rather than starting and stopping dead
+    const want = fwdHeld ? WALK_FREE : 0;
+    v += clamp(want - v, -BRAKE * 1.3 * dt, ACC * dt);
+    if (v > 1e-3) {
+      const fx = -Math.sin(view.yaw), fz = -Math.cos(view.yaw);
+      view.x += fx * v * dt; view.z += fz * v * dt;
+      view.bob += v * dt * 2.3;
+      if (!keyLean) {
+        // nearly along a passage: straighten up, and drift to its middle if there is stone either side
+        const ad = axisDir(), off = wrap(view.yaw - yawOf(ad));
+        if (Math.abs(off) < .62) view.yaw -= off * Math.min(1, dt * 5 * Math.min(1, v / 1.2));
+        const c = cellAt(), C = st.centre(c.x, c.y), l = at((ad + 3) % 4, c), r = at((ad + 1) % 4, c);
+        if (solid(l.x, l.y) && solid(r.x, r.y)) {
+          const k = Math.min(1, dt * 3 * v / WALK_FREE);
+          if (ad % 2 === 0) view.x += (C.x - view.x) * k; else view.z += (C.z - view.z) * k;
+        }
+      }
+    } else {
+      v = 0;
+      // standing, having let go of a turn: settle gently square to the nearest way
+      if (!keyLean && Math.abs(turnV) < .3) { const off = wrap(view.yaw - yawOf(axisDir())); if (Math.abs(off) < .35) view.yaw -= off * Math.min(1, dt * 3); }
+    }
+    collide();
+    dir = axisDir(); run.d = dir;
+    const c = cellAt();
+    if (c.x !== here.x || c.y !== here.y) { reach(c.x, c.y); entered(c); if (inChamber || busy) return; }
+    // walk up to a flask or a find, and it is yours
+    const t = T[key(here.x, here.y)];
+    if (t && !t.done && !fired.has(t) && ('P' === t.c || 'TMWY'.includes(t.c))) {
+      const C = st.centre(here.x, here.y);
+      if (Math.hypot(view.x - C.x, view.z - C.z) < 2.2) { fired.add(t); if (t.c === 'P') take(t); else find(t); }
+    }
   }
 
   // ---------- the snow-knights on their rounds, and what they see ----------
@@ -1631,8 +1726,8 @@ async function maze(ctx) {
     fig = f; f.root.scale.setScalar(.75); f.root.visible = false;
     // a soft lamp of your own over your shoulder (the wand's light is in front of you, so from behind you would be
     // only a shadow): short-ranged, so it lights you and not the passage
-    const rim = new THREE.PointLight(0xffd9a8, 7, 3, 2); rim.position.set(.4, 3.3, -1.3); f.root.add(rim);
-    const fill = new THREE.PointLight(0x9fb8ff, 4, 2.6, 1.4); fill.position.set(-.9, 2.2, 1.2); f.root.add(fill);
+    // (one lamp only: every light costs something on every stone in the passages)
+    const rim = new THREE.PointLight(0xffd9a8, 8, 3.4, 1.8); rim.position.set(.3, 3.0, -1.2); f.root.add(rim);
     st.scene.add(f.root); st.avatar = f.root; st.avatarTip = f.root.getObjectByName('1H_Wand') || null;
     ctx.cleanups.push(() => { st.avatar = null; st.avatarTip = null; f.dispose(); });
   }).catch(e => console.warn('figure', e));
@@ -1674,7 +1769,11 @@ async function maze(ctx) {
     hud.classList.toggle('low', st.light < .32);
     // walking (and while you walk, your eyes are kept off the walls)
     st.margin = !inChamber && !flying && !duelling ? .95 : 0;
-    if (!inChamber && !flying && !duelling) {
+    const free = holdMode();
+    leanL.hidden = leanR.hidden = free || inChamber;
+    if (!inChamber && !flying && !duelling && free) {
+      if (!busy && !turning) roam(dt); else { v = 0; turnV = 0; }
+    } else if (!inChamber && !flying && !duelling) {
       readLean(dt);
       // (halted, you slow to a stop where you are, rather than stopping dead)
       if (!busy && !turning && (!halted || v > 0)) {
@@ -1691,12 +1790,12 @@ async function maze(ctx) {
       if (veilT <= 0) { document.body.classList.remove('mz-veiled', 'mz-veil-ending'); sfx.shield?.(); }
     }
     // the snow-knights walk their rounds, and watch
-    const roam = !inChamber && !flying && !duelling;
-    if (graceT > 0 && roam && !busy) graceT -= dt;
+    const watching = !inChamber && !flying && !duelling;
+    if (graceT > 0 && watching && !busy) graceT -= dt;
     for (const t of knights) {
       if (t.done) { t.w.cone.visible = false; continue; }
-      t.w.cone.visible = roam;
-      if (!roam) continue;
+      t.w.cone.visible = watching;
+      if (!watching) continue;
       knightStep(t, dt);
       if (!busy && watch(t, dt)) duel(t);
       drawCone(t);
@@ -1788,7 +1887,7 @@ async function maze(ctx) {
   }
   if (first) {
     // how to walk, once (how to play, not what to do)
-    banner(holdMode() ? 'Hold ↑ (or W) to walk, and let go to stop. ← / → take a turning, ↓ turns you back.' : 'You walk on by yourself. Point left or right to choose your way.', 5200);
+    banner(holdMode() ? 'Hold ↑ (or W) to walk, and let go to stop. Hold ← / → to turn, and ↓ turns you round.' : 'You walk on by yourself. Point left or right to choose your way.', 5200);
   }
   if (holdMode()) setHalt(true); else go();
 }

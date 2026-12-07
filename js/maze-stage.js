@@ -666,7 +666,7 @@ export function maze({ map = MAP } = {}) {
   }
   // the follow camera: how far back and how high, and how far it can go back from (x, z) along (dx, dz) before a
   // wall (or a hidden way still shut) gets in the way
-  const TP_BACK = 3.9, TP_UP = 3.05, TP_LOOK = 1.35, TP_AHEAD = 5.5, tpCam = new THREE.PerspectiveCamera(),   // (a camera, so lookAt points its -Z)
+  const TP_BACK = 3.7, TP_UP = 2.35, TP_LOOK = 1.45, TP_AHEAD = 6.0, TP_SIDE = .62, tpCam = new THREE.PerspectiveCamera(),   // (a camera, so lookAt points its -Z)
      WAND_AT = wandLight.position.clone();
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   function room(x, z, dx, dz, max) {
@@ -750,12 +750,17 @@ export function maze({ map = MAP } = {}) {
         A.position.set(view.x, 0, view.z); A.rotation.y = view.yaw + Math.PI;
       }
       if (tp > 0) {
-        if (st.camYaw === null) st.camYaw = view.yaw;
-        st.camYaw += wrap(view.yaw - st.camYaw) * Math.min(1, dt * 3.2);
+        if (st.camYaw === null) { st.camYaw = view.yaw; st.camBack = TP_BACK; }
+        st.camYaw += wrap(view.yaw - st.camYaw) * Math.min(1, dt * 4);
         const fx = -Math.sin(st.camYaw), fz = -Math.cos(st.camYaw);
-        const back = room(view.x, view.z, -fx, -fz, TP_BACK);
-        tpCam.position.set(view.x - fx * back + sx, TP_UP + (TP_BACK - back) * .35 + sy, view.z - fz * back);
-        tpCam.lookAt(view.x + fx * TP_AHEAD, TP_LOOK, view.z + fz * TP_AHEAD);
+        // drawn in quickly where a wall comes up behind, let out again slowly: never a jump
+        const room0 = room(view.x, view.z, -fx, -fz, TP_BACK);
+        st.camBack += (room0 - st.camBack) * Math.min(1, dt * (room0 < st.camBack ? 9 : 2.2));
+        const back = Math.min(st.camBack, room0 + .35);
+        // over the right shoulder, so the way ahead shows past your figure (less of it where the passage is tight)
+        const rx = -fz, rz = fx, side = TP_SIDE * clamp((back - .8) / (TP_BACK - .8), 0, 1);
+        tpCam.position.set(view.x - fx * back + rx * side + sx, TP_UP + (TP_BACK - back) * .3 + sy, view.z - fz * back + rz * side);
+        tpCam.lookAt(view.x + fx * TP_AHEAD + rx * side * .5, TP_LOOK, view.z + fz * TP_AHEAD + rz * side * .5);
         const k = tp * tp * (3 - 2 * tp);
         camera.position.lerp(tpCam.position, k);
         camera.quaternion.slerp(tpCam.quaternion, k);
